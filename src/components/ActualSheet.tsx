@@ -15,7 +15,8 @@ import {
   getLocalizedRoleDef,
 } from "../utils/i18n";
 import { handleInputEnterKey } from "../utils/inputNavigation";
-import { formatCurrencyRM, resolveActualQty, resolveActualHours, resolveActualOverhead, calculateMaterialCost, calculateLaborCost } from "../utils/costCalculations";
+import { formatCurrencyRM, resolveActualQty, resolveActualHours, resolveActualOverhead, calculateMaterialCost, calculateLaborCost, roundToPrecision } from "../utils/costCalculations";
+import DecimalNumberInput from "./DecimalNumberInput";
 
 const presetsBahanEn = [
   { nama: "Crispy Spring Roll Wrappers", unit: "sheets", stdKuantitiPerUnit: 1.00, stdHargaPerUnit: 0.15 },
@@ -97,7 +98,7 @@ export default function ActualSheet({
   const lang: Language = systemLang || config.language || getStoredLanguage();
   const t = getTranslation(lang);
   const f = (val: number) => formatCurrencyRM(val, config.currency);
-  const fNum = (val: number) => formatLocalizedNumber(val, lang, { maximumFractionDigits: 2 });
+  const fNum = (val: number) => formatLocalizedNumber(roundToPrecision(val, 6), lang, { maximumFractionDigits: 4 });
   const unitLabel = formatUnitLabel(config.unitProduk, lang);
   const presetsBahan = lang === "en" ? presetsBahanEn : presetsBahanMs;
   const presetsBuruh = lang === "en" ? presetsBuruhEn : presetsBuruhMs;
@@ -302,8 +303,8 @@ export default function ActualSheet({
   };
 
   // Batch & Production settings
-  const batchQtyStd = Math.max(1, config.kuantitiPengeluaranPiawai || 1);
-  const batchQtyAct = Math.max(1, config.kuantitiPengeluaranSebenar || config.kuantitiPengeluaranPiawai || 1);
+  const batchQtyStd = Math.max(0.01, config.kuantitiPengeluaranPiawai || 1);
+  const batchQtyAct = Math.max(0.01, config.kuantitiPengeluaranSebenar || config.kuantitiPengeluaranPiawai || 1);
   const batchUnit = formatUnitLabel(config.unitPengeluaran || config.unitProduk, lang);
 
   // 1. Kos Bahan Mentah Sebenar = Kuantiti bahan sebenar × Harga sebenar bagi kelompok
@@ -315,6 +316,7 @@ export default function ActualSheet({
     const aq = item.sebenarKuantitiJumlah || 0;
     totalBahanActual += calculateMaterialCost(aq, unitActual, ap, priceUnitActual);
   });
+  totalBahanActual = roundToPrecision(totalBahanActual, 6);
 
   // 2. Kos Buruh Sebenar = Jam bekerja sebenar × Kadar upah sejam
   let totalBuruhActual = 0;
@@ -324,52 +326,54 @@ export default function ActualSheet({
     const ah = item.sebenarJamJumlah || 0;
     totalBuruhActual += calculateLaborCost(ah, unitMasa, ar);
   });
+  totalBuruhActual = roundToPrecision(totalBuruhActual, 6);
 
   // 3. Kos Overhead Berubah Sebenar
   let totalOHBActual = 0;
   overheadBerubah.forEach(item => {
     totalOHBActual += (item.sebenarKosJumlah || 0);
   });
+  totalOHBActual = roundToPrecision(totalOHBActual, 6);
 
   // 4. Kos Tetap Sebenar
-  const totalOHTActual = overheadTetap.reduce((sum, item) => sum + (item.sebenarKosJumlah || 0), 0);
-  const fixedOHPerBatchAct = Q_act > 0 ? (totalOHTActual / Q_act) * batchQtyAct : (totalOHTActual > 0 ? totalOHTActual : 0);
+  const totalOHTActual = roundToPrecision(overheadTetap.reduce((sum, item) => sum + (item.sebenarKosJumlah || 0), 0), 6);
+  const fixedOHPerBatchAct = roundToPrecision(Q_act > 0 ? (totalOHTActual / Q_act) * batchQtyAct : (totalOHTActual > 0 ? totalOHTActual : 0), 6);
 
   // Jumlah Kos Pengeluaran Sebenar = Bahan + Buruh + Overhed
-  const totalProductionCostActual = totalBahanActual + totalBuruhActual + totalOHBActual + fixedOHPerBatchAct;
-  const actualCostPerUnit = totalProductionCostActual / batchQtyAct;
-  const actualVariableCostPerBowl = (totalBahanActual + totalBuruhActual + totalOHBActual) / batchQtyAct;
-  const totalVariableActual = totalBahanActual + totalBuruhActual + totalOHBActual;
+  const totalProductionCostActual = roundToPrecision(totalBahanActual + totalBuruhActual + totalOHBActual + fixedOHPerBatchAct, 6);
+  const actualCostPerUnit = roundToPrecision(totalProductionCostActual / batchQtyAct, 6);
+  const actualVariableCostPerBowl = roundToPrecision((totalBahanActual + totalBuruhActual + totalOHBActual) / batchQtyAct, 6);
+  const totalVariableActual = roundToPrecision(totalBahanActual + totalBuruhActual + totalOHBActual, 6);
 
   // Standard benchmarks for batch comparison
-  const totalBahanStd = bahanMentah.reduce((sum, item) => sum + calculateMaterialCost(item.stdKuantitiPerUnit, item.unit, item.stdHargaPerUnit, item.hargaUnit), 0);
-  const totalBuruhStd = buruhLangsung.reduce((sum, item) => sum + calculateLaborCost(item.stdJamPerUnit, item.unitMasa || "jam", item.stdKadarPerJam), 0);
-  const totalOHBStd = overheadBerubah.reduce((sum, item) => sum + (item.stdKosPerUnit || 0), 0);
-  const totalOHTStd = overheadTetap.reduce((sum, item) => sum + (item.stdKosMingguan || 0), 0);
-  const fixedOHPerBatchStd = Q_act > 0 ? (totalOHTStd / Q_act) * batchQtyStd : (totalOHTStd > 0 ? totalOHTStd : 0);
-  const totalProductionCostStd = totalBahanStd + totalBuruhStd + totalOHBStd + fixedOHPerBatchStd;
-  const stdCostPerUnit = totalProductionCostStd / batchQtyStd;
+  const totalBahanStd = roundToPrecision(bahanMentah.reduce((sum, item) => sum + calculateMaterialCost(item.stdKuantitiPerUnit, item.unit, item.stdHargaPerUnit, item.hargaUnit), 0), 6);
+  const totalBuruhStd = roundToPrecision(buruhLangsung.reduce((sum, item) => sum + calculateLaborCost(item.stdJamPerUnit, item.unitMasa || "jam", item.stdKadarPerJam), 0), 6);
+  const totalOHBStd = roundToPrecision(overheadBerubah.reduce((sum, item) => sum + (item.stdKosPerUnit || 0), 0), 6);
+  const totalOHTStd = roundToPrecision(overheadTetap.reduce((sum, item) => sum + (item.stdKosMingguan || 0), 0), 6);
+  const fixedOHPerBatchStd = roundToPrecision(Q_act > 0 ? (totalOHTStd / Q_act) * batchQtyStd : (totalOHTStd > 0 ? totalOHTStd : 0), 6);
+  const totalProductionCostStd = roundToPrecision(totalBahanStd + totalBuruhStd + totalOHBStd + fixedOHPerBatchStd, 6);
+  const stdCostPerUnit = roundToPrecision(totalProductionCostStd / batchQtyStd, 6);
 
   // Per-unit breakdown comparisons
-  const actualBahanPerUnit = totalBahanActual / batchQtyAct;
-  const stdBahanPerUnit = totalBahanStd / batchQtyStd;
-  const actualBuruhPerUnit = totalBuruhActual / batchQtyAct;
-  const stdBuruhPerUnit = totalBuruhStd / batchQtyStd;
-  const actualOHBPerUnit = totalOHBActual / batchQtyAct;
-  const stdOHBPerUnit = totalOHBStd / batchQtyStd;
-  const stdVarCostPerUnit = stdBahanPerUnit + stdBuruhPerUnit + stdOHBPerUnit;
-  const costDiff = actualVariableCostPerBowl - stdVarCostPerUnit;
+  const actualBahanPerUnit = roundToPrecision(totalBahanActual / batchQtyAct, 6);
+  const stdBahanPerUnit = roundToPrecision(totalBahanStd / batchQtyStd, 6);
+  const actualBuruhPerUnit = roundToPrecision(totalBuruhActual / batchQtyAct, 6);
+  const stdBuruhPerUnit = roundToPrecision(totalBuruhStd / batchQtyStd, 6);
+  const actualOHBPerUnit = roundToPrecision(totalOHBActual / batchQtyAct, 6);
+  const stdOHBPerUnit = roundToPrecision(totalOHBStd / batchQtyStd, 6);
+  const stdVarCostPerUnit = roundToPrecision(stdBahanPerUnit + stdBuruhPerUnit + stdOHBPerUnit, 6);
+  const costDiff = roundToPrecision(actualVariableCostPerBowl - stdVarCostPerUnit, 6);
 
   // Scaled standard cost if actual batch quantity differs from standard
-  const scaledStdCost = stdCostPerUnit * batchQtyAct;
-  const batchVariance = totalProductionCostActual - scaledStdCost;
-  const isCostFavorable = batchVariance <= 0.005;
+  const scaledStdCost = roundToPrecision(stdCostPerUnit * batchQtyAct, 6);
+  const batchVariance = roundToPrecision(totalProductionCostActual - scaledStdCost, 6);
+  const isCostFavorable = batchVariance <= 0.00001;
 
-  const actualRevenue = config.hargaJualanSebenar * (Q_act > 0 ? Q_act : batchQtyAct);
-  const actualContributionMargin = actualRevenue - totalVariableActual;
-  const actualNetProfit = actualContributionMargin - totalOHTActual;
+  const actualRevenue = roundToPrecision(config.hargaJualanSebenar * (Q_act > 0 ? Q_act : batchQtyAct), 6);
+  const actualContributionMargin = roundToPrecision(actualRevenue - totalVariableActual, 6);
+  const actualNetProfit = roundToPrecision(actualContributionMargin - totalOHTActual, 6);
   const actualMarginPercent = config.hargaJualanSebenar > 0
-    ? ((config.hargaJualanSebenar - actualVariableCostPerBowl) / config.hargaJualanSebenar) * 100
+    ? roundToPrecision(((config.hargaJualanSebenar - actualVariableCostPerBowl) / config.hargaJualanSebenar) * 100, 4)
     : 0;
 
   return (
@@ -528,9 +532,9 @@ export default function ActualSheet({
               </div>
               <div className="pt-2 border-t border-emerald-200/60 text-[10px] font-mono flex justify-between items-center">
                 <span className="text-slate-500">{t.actualSheet.vsStd} {f(stdVarCostPerUnit)}</span>
-                <span className={`font-bold flex items-center gap-0.5 ${isCostFavorable ? 'text-emerald-700' : 'text-rose-700'}`}>
-                  {isCostFavorable ? '-' : '+'}{f(Math.abs(costDiff))}
-                  {isCostFavorable ? <ArrowDownRight className="w-3 h-3" /> : <ArrowUpRight className="w-3 h-3" />}
+                <span className={`font-bold flex items-center gap-0.5 ${Math.abs(costDiff) <= 0.00001 ? 'text-slate-600' : costDiff <= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
+                  {Math.abs(costDiff) <= 0.00001 ? '' : costDiff < 0 ? '-' : '+'}{f(Math.abs(costDiff))}
+                  {Math.abs(costDiff) <= 0.00001 ? null : costDiff < 0 ? <ArrowDownRight className="w-3 h-3" /> : <ArrowUpRight className="w-3 h-3" />}
                 </span>
               </div>
             </div>
@@ -693,13 +697,13 @@ export default function ActualSheet({
                     <td className="py-3.5 px-4">
                       <div className="flex flex-col gap-1 max-w-[150px] ml-auto">
                         <div className="flex items-center gap-1.5">
-                          <input
-                            type="number"
+                          <DecimalNumberInput
+                            min={0}
                             step="any"
-                            inputMode="decimal"
+                            emptyWhenZero
                             disabled={isReadOnly}
-                            value={item.sebenarKuantitiJumlah || ""}
-                            onChange={(e) => updateBahan(index, "sebenarKuantitiJumlah", parseFloat(e.target.value) || 0)}
+                            value={item.sebenarKuantitiJumlah}
+                            onChangeValue={(val) => updateBahan(index, "sebenarKuantitiJumlah", val)}
                             onKeyDown={(e) => handleInputEnterKey(e)}
                             className="w-full bg-slate-50 border border-slate-200 focus:bg-white focus:border-emerald-500 rounded-lg px-2.5 py-1.5 font-mono font-semibold text-slate-800 text-xs transition-all outline-hidden focus:ring-2 focus:ring-emerald-500/10 text-right tabular-nums"
                           />
@@ -708,9 +712,9 @@ export default function ActualSheet({
                         {/* Live variance tag */}
                         <div className="flex items-center justify-between text-[9px] px-1 font-mono">
                           <span className="text-slate-400">{t.actualSheet.stdLabel} {fNum(item.stdKuantitiPerUnit)}</span>
-                          {qtyDiff > 0.001 ? (
+                          {qtyDiff > 0.00001 ? (
                             <span className="text-rose-600 font-bold whitespace-nowrap">+{qtyPercentDiff.toFixed(0)}% ⚠️</span>
-                          ) : qtyDiff < -0.001 ? (
+                          ) : qtyDiff < -0.00001 ? (
                             <span className="text-emerald-600 font-bold whitespace-nowrap">-{Math.abs(qtyPercentDiff).toFixed(0)}% ✨</span>
                           ) : (
                             <span className="text-slate-400">{lang === "en" ? "Equal" : "Sama"}</span>
@@ -722,13 +726,13 @@ export default function ActualSheet({
                       <div className="flex flex-col gap-1 max-w-[150px] ml-auto">
                         <div className="relative">
                           <span className="absolute inset-y-0 left-0 flex items-center pl-2.5 text-slate-400 font-mono text-xs">{config.currency}</span>
-                          <input
-                            type="number"
+                          <DecimalNumberInput
+                            min={0}
                             step="any"
-                            inputMode="decimal"
+                            emptyWhenZero
                             disabled={isReadOnly}
-                            value={item.sebenarHargaPerUnit || ""}
-                            onChange={(e) => updateBahan(index, "sebenarHargaPerUnit", parseFloat(e.target.value) || 0)}
+                            value={item.sebenarHargaPerUnit}
+                            onChangeValue={(val) => updateBahan(index, "sebenarHargaPerUnit", val)}
                             onKeyDown={(e) => handleInputEnterKey(e)}
                             className="w-full pl-8 pr-2 py-1.5 bg-slate-50 border border-slate-200 focus:bg-white focus:border-emerald-500 rounded-lg font-mono font-semibold text-slate-800 text-xs transition-all outline-hidden focus:ring-2 focus:ring-emerald-500/10 text-right tabular-nums"
                           />
@@ -736,10 +740,10 @@ export default function ActualSheet({
                         {/* Live variance tag */}
                         <div className="flex items-center justify-between text-[9px] px-1 font-mono">
                           <span className="text-slate-400 whitespace-nowrap">{t.actualSheet.stdLabel} {f(item.stdHargaPerUnit)}</span>
-                          {priceDiff > 0.005 ? (
-                            <span className="text-rose-600 font-bold whitespace-nowrap">+{config.currency}{priceDiff.toFixed(2)}</span>
-                          ) : priceDiff < -0.005 ? (
-                            <span className="text-emerald-600 font-bold whitespace-nowrap">-{config.currency}{Math.abs(priceDiff).toFixed(2)}</span>
+                          {priceDiff > 0.00001 ? (
+                            <span className="text-rose-600 font-bold whitespace-nowrap">+{f(priceDiff)}</span>
+                          ) : priceDiff < -0.00001 ? (
+                            <span className="text-emerald-600 font-bold whitespace-nowrap">-{f(Math.abs(priceDiff))}</span>
                           ) : (
                             <span className="text-slate-400">{lang === "en" ? "Equal" : "Sama"}</span>
                           )}
@@ -820,13 +824,13 @@ export default function ActualSheet({
                     )}
                   </td>
                   <td className="py-3 px-4 text-right">
-                    <input
-                      type="number"
+                    <DecimalNumberInput
+                      min={0}
                       step="any"
-                      inputMode="decimal"
+                      emptyWhenZero
                       placeholder="0.00"
-                      value={newBahan.sebenarKuantitiJumlah || ""}
-                      onChange={(e) => setNewBahan({ ...newBahan, sebenarKuantitiJumlah: parseFloat(e.target.value) || 0 })}
+                      value={newBahan.sebenarKuantitiJumlah}
+                      onChangeValue={(val) => setNewBahan({ ...newBahan, sebenarKuantitiJumlah: val })}
                       onKeyDown={(e) => handleInputEnterKey(e)}
                       className="w-full bg-white border border-slate-200 focus:border-emerald-500 rounded-lg px-2.5 py-1.5 font-mono outline-hidden text-right tabular-nums text-sm"
                     />
@@ -834,20 +838,20 @@ export default function ActualSheet({
                   <td className="py-3 px-4 text-right">
                     <div className="relative">
                       <span className="absolute inset-y-0 left-0 flex items-center pl-2.5 text-slate-400 font-mono text-xs">{config.currency}</span>
-                      <input
-                        type="number"
+                      <DecimalNumberInput
+                        min={0}
                         step="any"
-                        inputMode="decimal"
+                        emptyWhenZero
                         placeholder="0.00"
-                        value={newBahan.sebenarHargaPerUnit || ""}
-                        onChange={(e) => setNewBahan({ ...newBahan, sebenarHargaPerUnit: parseFloat(e.target.value) || 0 })}
+                        value={newBahan.sebenarHargaPerUnit}
+                        onChangeValue={(val) => setNewBahan({ ...newBahan, sebenarHargaPerUnit: val })}
                         onKeyDown={(e) => handleInputEnterKey(e, addBahan)}
                         className="w-full pl-8 pr-2 py-1.5 bg-white border border-slate-200 focus:border-emerald-500 rounded-lg font-mono outline-hidden text-right tabular-nums text-sm"
                       />
                     </div>
                   </td>
                   <td className="py-3 px-4 font-mono font-bold text-slate-500 bg-slate-50/10 text-xs text-right tabular-nums whitespace-nowrap">
-                    {f(newBahan.sebenarKuantitiJumlah * newBahan.sebenarHargaPerUnit)}
+                    {f(calculateMaterialCost(newBahan.sebenarKuantitiJumlah, newBahan.unit, newBahan.sebenarHargaPerUnit))}
                   </td>
                   <td className="py-3 px-4 text-center">
                     <button
@@ -909,19 +913,19 @@ export default function ActualSheet({
                       <label className="text-[10px] font-mono font-bold text-slate-500 uppercase text-left">
                         {t.actualSheet.actualQty} ({item.unit})
                       </label>
-                      {qtyDiff > 0.001 ? (
+                      {qtyDiff > 0.00001 ? (
                         <span className="text-rose-600 font-bold text-[9px] font-mono">+{qtyPercentDiff.toFixed(0)}% ⚠️</span>
-                      ) : qtyDiff < -0.001 ? (
+                      ) : qtyDiff < -0.00001 ? (
                         <span className="text-emerald-600 font-bold text-[9px] font-mono">-{Math.abs(qtyPercentDiff).toFixed(0)}% ✨</span>
                       ) : null}
                     </div>
-                    <input
-                      type="number"
+                    <DecimalNumberInput
+                      min={0}
                       step="any"
-                      inputMode="decimal"
+                      emptyWhenZero
                       disabled={isReadOnly}
-                      value={item.sebenarKuantitiJumlah || ""}
-                      onChange={(e) => updateBahan(index, "sebenarKuantitiJumlah", parseFloat(e.target.value) || 0)}
+                      value={item.sebenarKuantitiJumlah}
+                      onChangeValue={(val) => updateBahan(index, "sebenarKuantitiJumlah", val)}
                       className="w-full bg-white dark:bg-[#132238] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 font-mono font-semibold text-[16px] text-slate-800 dark:text-slate-100 tabular-nums outline-hidden focus:border-emerald-500"
                     />
                   </div>
@@ -931,19 +935,19 @@ export default function ActualSheet({
                       <label className="text-[10px] font-mono font-bold text-slate-500 uppercase text-left">
                         {t.common.price} ({config.currency})
                       </label>
-                      {priceDiff > 0.005 ? (
-                        <span className="text-rose-600 font-bold text-[9px] font-mono">+{priceDiff.toFixed(2)}</span>
-                      ) : priceDiff < -0.005 ? (
-                        <span className="text-emerald-600 font-bold text-[9px] font-mono">-{Math.abs(priceDiff).toFixed(2)}</span>
+                      {priceDiff > 0.00001 ? (
+                        <span className="text-rose-600 font-bold text-[9px] font-mono">+{f(priceDiff)}</span>
+                      ) : priceDiff < -0.00001 ? (
+                        <span className="text-emerald-600 font-bold text-[9px] font-mono">-{f(Math.abs(priceDiff))}</span>
                       ) : null}
                     </div>
-                    <input
-                      type="number"
+                    <DecimalNumberInput
+                      min={0}
                       step="any"
-                      inputMode="decimal"
+                      emptyWhenZero
                       disabled={isReadOnly}
-                      value={item.sebenarHargaPerUnit || ""}
-                      onChange={(e) => updateBahan(index, "sebenarHargaPerUnit", parseFloat(e.target.value) || 0)}
+                      value={item.sebenarHargaPerUnit}
+                      onChangeValue={(val) => updateBahan(index, "sebenarHargaPerUnit", val)}
                       className="w-full bg-white dark:bg-[#132238] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 font-mono font-semibold text-[16px] text-slate-800 dark:text-slate-100 tabular-nums outline-hidden focus:border-emerald-500"
                     />
                   </div>
@@ -1014,25 +1018,25 @@ export default function ActualSheet({
                 </div>
                 <div>
                   <label className="text-[10px] font-mono text-slate-500 font-bold uppercase block mb-1 text-left">{t.common.quantity}</label>
-                  <input
-                    type="number"
+                  <DecimalNumberInput
+                    min={0}
                     step="any"
-                    inputMode="decimal"
+                    emptyWhenZero
                     placeholder="0.00"
-                    value={newBahan.sebenarKuantitiJumlah || ""}
-                    onChange={(e) => setNewBahan({ ...newBahan, sebenarKuantitiJumlah: parseFloat(e.target.value) || 0 })}
+                    value={newBahan.sebenarKuantitiJumlah}
+                    onChangeValue={(val) => setNewBahan({ ...newBahan, sebenarKuantitiJumlah: val })}
                     className="w-full bg-slate-50 dark:bg-[#101c30] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 font-mono text-[16px] text-slate-900 dark:text-slate-100 tabular-nums outline-hidden"
                   />
                 </div>
                 <div>
                   <label className="text-[10px] font-mono text-slate-500 font-bold uppercase block mb-1 text-left">{t.common.price} ({config.currency || "RM"})</label>
-                  <input
-                    type="number"
+                  <DecimalNumberInput
+                    min={0}
                     step="any"
-                    inputMode="decimal"
+                    emptyWhenZero
                     placeholder="0.00"
-                    value={newBahan.sebenarHargaPerUnit || ""}
-                    onChange={(e) => setNewBahan({ ...newBahan, sebenarHargaPerUnit: parseFloat(e.target.value) || 0 })}
+                    value={newBahan.sebenarHargaPerUnit}
+                    onChangeValue={(val) => setNewBahan({ ...newBahan, sebenarHargaPerUnit: val })}
                     className="w-full bg-slate-50 dark:bg-[#101c30] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 font-mono text-[16px] text-slate-900 dark:text-slate-100 tabular-nums outline-hidden"
                   />
                 </div>
@@ -1109,21 +1113,21 @@ export default function ActualSheet({
                       </td>
                       <td className="py-3.5 px-3">
                         <div className="flex flex-col gap-1 max-w-[130px] ml-auto">
-                          <input
-                            type="number"
+                          <DecimalNumberInput
+                            min={0}
                             step="any"
-                            inputMode="decimal"
+                            emptyWhenZero
                             disabled={isReadOnly}
-                            value={item.sebenarJamJumlah || ""}
-                            onChange={(e) => updateBuruh(index, "sebenarJamJumlah", parseFloat(e.target.value) || 0)}
+                            value={item.sebenarJamJumlah}
+                            onChangeValue={(val) => updateBuruh(index, "sebenarJamJumlah", val)}
                             onKeyDown={(e) => handleInputEnterKey(e)}
                             className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:bg-white focus:border-emerald-500 rounded-lg px-2.5 py-1.5 font-mono font-semibold text-slate-800 dark:text-slate-100 text-xs text-right tabular-nums transition-all outline-hidden focus:ring-2 focus:ring-emerald-500/10"
                           />
                           <div className="flex items-center justify-between text-[9px] px-1 font-mono text-slate-400">
                             <span>{t.actualSheet.stdLabel} {fNum(item.stdJamPerUnit)}{t.common.hourShort}</span>
-                            {jamDiff > 0.01 ? (
+                            {jamDiff > 0.00001 ? (
                               <span className="text-rose-600 font-bold">+{jamPercentDiff.toFixed(0)}% ⚠️</span>
-                            ) : jamDiff < -0.01 ? (
+                            ) : jamDiff < -0.00001 ? (
                               <span className="text-emerald-600 font-bold">-{Math.abs(jamPercentDiff).toFixed(0)}% ✨</span>
                             ) : (
                               <span>{lang === "en" ? "Equal" : "Sama"}</span>
@@ -1135,23 +1139,23 @@ export default function ActualSheet({
                         <div className="flex flex-col gap-1 max-w-[130px] ml-auto">
                           <div className="flex items-center gap-1">
                             <span className="text-slate-400 font-mono text-xs">{config.currency}</span>
-                            <input
-                              type="number"
+                            <DecimalNumberInput
+                              min={0}
                               step="any"
-                              inputMode="decimal"
+                              emptyWhenZero
                               disabled={isReadOnly}
-                              value={item.sebenarKadarPerJam || ""}
-                              onChange={(e) => updateBuruh(index, "sebenarKadarPerJam", parseFloat(e.target.value) || 0)}
+                              value={item.sebenarKadarPerJam}
+                              onChangeValue={(val) => updateBuruh(index, "sebenarKadarPerJam", val)}
                               onKeyDown={(e) => handleInputEnterKey(e)}
                               className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:bg-white focus:border-emerald-500 rounded-lg px-2.5 py-1.5 font-mono font-semibold text-slate-800 dark:text-slate-100 text-xs text-right tabular-nums transition-all outline-hidden focus:ring-2 focus:ring-emerald-500/10"
                             />
                           </div>
                           <div className="flex items-center justify-between text-[9px] px-1 font-mono text-slate-400">
-                            <span>{t.actualSheet.stdLabel} {config.currency}{item.stdKadarPerJam.toFixed(2)}</span>
-                            {rateDiff > 0.005 ? (
-                              <span className="text-rose-600 font-bold">+{rateDiff.toFixed(1)}</span>
-                            ) : rateDiff < -0.005 ? (
-                              <span className="text-emerald-600 font-bold">-{Math.abs(rateDiff).toFixed(1)}</span>
+                            <span>{t.actualSheet.stdLabel} {f(item.stdKadarPerJam)}</span>
+                            {rateDiff > 0.00001 ? (
+                              <span className="text-rose-600 font-bold">+{f(rateDiff)}</span>
+                            ) : rateDiff < -0.00001 ? (
+                              <span className="text-emerald-600 font-bold">-{f(Math.abs(rateDiff))}</span>
                             ) : (
                               <span>{lang === "en" ? "Equal" : "Sama"}</span>
                             )}
@@ -1215,13 +1219,13 @@ export default function ActualSheet({
                       {newBuruh.stdJamPerUnit > 0 ? `${fNum(newBuruh.stdJamPerUnit)}${t.common.hourShort}` : "-"}
                     </td>
                     <td className="py-2.5 px-3">
-                      <input
-                        type="number"
+                      <DecimalNumberInput
+                        min={0}
                         step="any"
-                        inputMode="decimal"
+                        emptyWhenZero
                         placeholder="0.0"
-                        value={newBuruh.sebenarJamJumlah || ""}
-                        onChange={(e) => setNewBuruh({ ...newBuruh, sebenarJamJumlah: parseFloat(e.target.value) || 0 })}
+                        value={newBuruh.sebenarJamJumlah}
+                        onChangeValue={(val) => setNewBuruh({ ...newBuruh, sebenarJamJumlah: val })}
                         onKeyDown={(e) => handleInputEnterKey(e)}
                         className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:border-emerald-500 rounded-md px-2 py-1 outline-hidden font-mono text-xs text-right tabular-nums"
                       />
@@ -1229,20 +1233,20 @@ export default function ActualSheet({
                     <td className="py-2.5 px-3">
                       <div className="flex items-center gap-1">
                         <span className="text-slate-400 font-mono text-xs">{config.currency}</span>
-                        <input
-                          type="number"
+                        <DecimalNumberInput
+                          min={0}
                           step="any"
-                          inputMode="decimal"
+                          emptyWhenZero
                           placeholder="0.00"
-                          value={newBuruh.sebenarKadarPerJam || ""}
-                          onChange={(e) => setNewBuruh({ ...newBuruh, sebenarKadarPerJam: parseFloat(e.target.value) || 0 })}
+                          value={newBuruh.sebenarKadarPerJam}
+                          onChangeValue={(val) => setNewBuruh({ ...newBuruh, sebenarKadarPerJam: val })}
                           onKeyDown={(e) => handleInputEnterKey(e, addBuruh)}
                           className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:border-emerald-500 rounded-md px-2 py-1 outline-hidden font-mono text-xs text-right tabular-nums"
                         />
                       </div>
                     </td>
                     <td className="py-2.5 px-3 font-mono font-bold text-slate-500 text-xs text-right tabular-nums whitespace-nowrap">
-                      {f(newBuruh.sebenarJamJumlah * newBuruh.sebenarKadarPerJam)}
+                      {f(calculateLaborCost(newBuruh.sebenarJamJumlah, "jam", newBuruh.sebenarKadarPerJam))}
                     </td>
                     <td className="py-2.5 px-3 text-center">
                       <button
@@ -1304,19 +1308,19 @@ export default function ActualSheet({
                         <label className="text-[10px] font-mono font-bold text-slate-500 uppercase text-left">
                           {t.actualSheet.actualHours} ({t.common.hourShort})
                         </label>
-                        {jamDiff > 0.01 ? (
+                        {jamDiff > 0.00001 ? (
                           <span className="text-rose-600 font-bold text-[9px] font-mono">+{jamPercentDiff.toFixed(0)}% ⚠️</span>
-                        ) : jamDiff < -0.01 ? (
+                        ) : jamDiff < -0.00001 ? (
                           <span className="text-emerald-600 font-bold text-[9px] font-mono">-{Math.abs(jamPercentDiff).toFixed(0)}% ✨</span>
                         ) : null}
                       </div>
-                      <input
-                        type="number"
+                      <DecimalNumberInput
+                        min={0}
                         step="any"
-                        inputMode="decimal"
+                        emptyWhenZero
                         disabled={isReadOnly}
-                        value={item.sebenarJamJumlah || ""}
-                        onChange={(e) => updateBuruh(index, "sebenarJamJumlah", parseFloat(e.target.value) || 0)}
+                        value={item.sebenarJamJumlah}
+                        onChangeValue={(val) => updateBuruh(index, "sebenarJamJumlah", val)}
                         className="w-full bg-white dark:bg-[#132238] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 font-mono font-semibold text-[16px] text-slate-800 dark:text-slate-100 tabular-nums outline-hidden focus:border-emerald-500"
                       />
                     </div>
@@ -1326,19 +1330,19 @@ export default function ActualSheet({
                         <label className="text-[10px] font-mono font-bold text-slate-500 uppercase text-left">
                           {t.common.rate} ({config.currency}/{t.common.hourShort})
                         </label>
-                        {rateDiff > 0.005 ? (
-                          <span className="text-rose-600 font-bold text-[9px] font-mono">+{rateDiff.toFixed(1)}</span>
-                        ) : rateDiff < -0.005 ? (
-                          <span className="text-emerald-600 font-bold text-[9px] font-mono">-{Math.abs(rateDiff).toFixed(1)}</span>
+                        {rateDiff > 0.00001 ? (
+                          <span className="text-rose-600 font-bold text-[9px] font-mono">+{f(rateDiff)}</span>
+                        ) : rateDiff < -0.00001 ? (
+                          <span className="text-emerald-600 font-bold text-[9px] font-mono">-{f(Math.abs(rateDiff))}</span>
                         ) : null}
                       </div>
-                      <input
-                        type="number"
+                      <DecimalNumberInput
+                        min={0}
                         step="any"
-                        inputMode="decimal"
+                        emptyWhenZero
                         disabled={isReadOnly}
-                        value={item.sebenarKadarPerJam || ""}
-                        onChange={(e) => updateBuruh(index, "sebenarKadarPerJam", parseFloat(e.target.value) || 0)}
+                        value={item.sebenarKadarPerJam}
+                        onChangeValue={(val) => updateBuruh(index, "sebenarKadarPerJam", val)}
                         className="w-full bg-white dark:bg-[#132238] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 font-mono font-semibold text-[16px] text-slate-800 dark:text-slate-100 tabular-nums outline-hidden focus:border-emerald-500"
                       />
                     </div>
@@ -1374,25 +1378,25 @@ export default function ActualSheet({
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <label className="text-[10px] font-mono text-slate-500 font-bold uppercase block mb-1 text-left">{t.actualSheet.actualHours}</label>
-                    <input
-                      type="number"
+                    <DecimalNumberInput
+                      min={0}
                       step="any"
-                      inputMode="decimal"
+                      emptyWhenZero
                       placeholder="0.0"
-                      value={newBuruh.sebenarJamJumlah || ""}
-                      onChange={(e) => setNewBuruh({ ...newBuruh, sebenarJamJumlah: parseFloat(e.target.value) || 0 })}
+                      value={newBuruh.sebenarJamJumlah}
+                      onChangeValue={(val) => setNewBuruh({ ...newBuruh, sebenarJamJumlah: val })}
                       className="w-full bg-slate-50 dark:bg-[#101c30] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 font-mono text-[16px] text-slate-900 dark:text-slate-100 tabular-nums outline-hidden"
                     />
                   </div>
                   <div>
                     <label className="text-[10px] font-mono text-slate-500 font-bold uppercase block mb-1 text-left">{t.common.rate} ({config.currency || "RM"}/{t.common.hourShort})</label>
-                    <input
-                      type="number"
+                    <DecimalNumberInput
+                      min={0}
                       step="any"
-                      inputMode="decimal"
+                      emptyWhenZero
                       placeholder="0.00"
-                      value={newBuruh.sebenarKadarPerJam || ""}
-                      onChange={(e) => setNewBuruh({ ...newBuruh, sebenarKadarPerJam: parseFloat(e.target.value) || 0 })}
+                      value={newBuruh.sebenarKadarPerJam}
+                      onChangeValue={(val) => setNewBuruh({ ...newBuruh, sebenarKadarPerJam: val })}
                       className="w-full bg-slate-50 dark:bg-[#101c30] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 font-mono text-[16px] text-slate-900 dark:text-slate-100 tabular-nums outline-hidden"
                     />
                   </div>
@@ -1464,22 +1468,22 @@ export default function ActualSheet({
                         <div className="flex flex-col gap-1 max-w-[150px] ml-auto">
                           <div className="flex items-center gap-1">
                             <span className="text-slate-400 text-xs">{config.currency}</span>
-                            <input
-                              type="number"
+                            <DecimalNumberInput
+                              min={0}
                               step="any"
-                              inputMode="decimal"
+                              emptyWhenZero
                               disabled={isReadOnly}
-                              value={item.sebenarKosJumlah || ""}
-                              onChange={(e) => updateOHB(index, "sebenarKosJumlah", parseFloat(e.target.value) || 0)}
+                              value={item.sebenarKosJumlah}
+                              onChangeValue={(val) => updateOHB(index, "sebenarKosJumlah", val)}
                               onKeyDown={(e) => handleInputEnterKey(e)}
                               className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:bg-white focus:border-emerald-500 rounded-lg px-2.5 py-1.5 font-mono font-semibold text-slate-800 dark:text-slate-100 text-xs text-right tabular-nums transition-all outline-hidden focus:ring-2 focus:ring-emerald-500/10"
                             />
                           </div>
                           <div className="flex items-center justify-between text-[9px] px-1 font-mono text-slate-400">
                             <span>{t.actualSheet.stdLabel} {f(item.stdKosPerUnit)}</span>
-                            {ohbDiff > 0.01 ? (
+                            {ohbDiff > 0.00001 ? (
                               <span className="text-rose-600 font-bold">+{ohPercentDiff.toFixed(0)}% ⚠️</span>
-                            ) : ohbDiff < -0.01 ? (
+                            ) : ohbDiff < -0.00001 ? (
                               <span className="text-emerald-600 font-bold">-{Math.abs(ohPercentDiff).toFixed(0)}% ✨</span>
                             ) : (
                               <span>{lang === "en" ? "Equal" : "Sama"}</span>
@@ -1541,13 +1545,13 @@ export default function ActualSheet({
                     <td className="py-2.5 px-4">
                       <div className="flex items-center gap-1">
                         <span className="text-slate-400 text-xs font-mono">{config.currency}</span>
-                        <input
-                          type="number"
+                        <DecimalNumberInput
+                          min={0}
                           step="any"
-                          inputMode="decimal"
+                          emptyWhenZero
                           placeholder="0.00"
-                          value={newOHB.sebenarKosJumlah || ""}
-                          onChange={(e) => setNewOHB({ ...newOHB, sebenarKosJumlah: parseFloat(e.target.value) || 0 })}
+                          value={newOHB.sebenarKosJumlah}
+                          onChangeValue={(val) => setNewOHB({ ...newOHB, sebenarKosJumlah: val })}
                           onKeyDown={(e) => handleInputEnterKey(e, addOHB)}
                           className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:border-emerald-500 rounded-md px-2 py-1 outline-hidden font-mono text-xs text-right tabular-nums"
                         />
@@ -1609,19 +1613,19 @@ export default function ActualSheet({
                       <label className="text-[10px] font-mono font-bold text-slate-500 uppercase text-left">
                         {t.actualSheet.actualCost} ({config.currency})
                       </label>
-                      {ohbDiff > 0.01 ? (
+                      {ohbDiff > 0.00001 ? (
                         <span className="text-rose-600 font-bold text-[9px] font-mono">+{ohPercentDiff.toFixed(0)}% ⚠️</span>
-                      ) : ohbDiff < -0.01 ? (
+                      ) : ohbDiff < -0.00001 ? (
                         <span className="text-emerald-600 font-bold text-[9px] font-mono">-{Math.abs(ohPercentDiff).toFixed(0)}% ✨</span>
                       ) : null}
                     </div>
-                    <input
-                      type="number"
+                    <DecimalNumberInput
+                      min={0}
                       step="any"
-                      inputMode="decimal"
+                      emptyWhenZero
                       disabled={isReadOnly}
-                      value={item.sebenarKosJumlah || ""}
-                      onChange={(e) => updateOHB(index, "sebenarKosJumlah", parseFloat(e.target.value) || 0)}
+                      value={item.sebenarKosJumlah}
+                      onChangeValue={(val) => updateOHB(index, "sebenarKosJumlah", val)}
                       className="w-full bg-white dark:bg-[#132238] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 font-mono font-semibold text-[16px] text-slate-800 dark:text-slate-100 tabular-nums outline-hidden focus:border-emerald-500"
                     />
                   </div>
@@ -1648,13 +1652,13 @@ export default function ActualSheet({
 
                 <div>
                   <label className="text-[10px] font-mono text-slate-500 font-bold uppercase block mb-1 text-left">{t.actualSheet.actualCost} ({config.currency})</label>
-                  <input
-                    type="number"
+                  <DecimalNumberInput
+                    min={0}
                     step="any"
-                    inputMode="decimal"
+                    emptyWhenZero
                     placeholder="0.00"
-                    value={newOHB.sebenarKosJumlah || ""}
-                    onChange={(e) => setNewOHB({ ...newOHB, sebenarKosJumlah: parseFloat(e.target.value) || 0 })}
+                    value={newOHB.sebenarKosJumlah}
+                    onChangeValue={(val) => setNewOHB({ ...newOHB, sebenarKosJumlah: val })}
                     className="w-full bg-slate-50 dark:bg-[#101c30] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 font-mono text-[16px] text-slate-900 dark:text-slate-100 tabular-nums outline-hidden"
                   />
                 </div>
@@ -1720,22 +1724,22 @@ export default function ActualSheet({
                       <div className="flex flex-col gap-1 max-w-[180px] ml-auto">
                         <div className="flex items-center gap-1">
                           <span className="text-slate-400">{config.currency}</span>
-                          <input
-                            type="number"
+                          <DecimalNumberInput
+                            min={0}
                             step="any"
-                            inputMode="decimal"
+                            emptyWhenZero
                             disabled={isReadOnly}
-                            value={item.sebenarKosJumlah || ""}
-                            onChange={(e) => updateOHT(index, "sebenarKosJumlah", parseFloat(e.target.value) || 0)}
+                            value={item.sebenarKosJumlah}
+                            onChangeValue={(val) => updateOHT(index, "sebenarKosJumlah", val)}
                             onKeyDown={(e) => handleInputEnterKey(e)}
                             className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:bg-white focus:border-emerald-500 rounded-lg px-2.5 py-1.5 font-mono font-semibold text-slate-800 dark:text-slate-100 text-xs text-right tabular-nums transition-all outline-hidden focus:ring-2 focus:ring-emerald-500/10"
                           />
                         </div>
                         <div className="flex items-center justify-between text-[9px] px-1 font-mono text-slate-400">
                           <span>{t.actualSheet.stdLabel} {f(item.stdKosMingguan)}</span>
-                          {ohtDiff > 0.01 ? (
+                          {ohtDiff > 0.00001 ? (
                             <span className="text-rose-600 font-bold">+{ohtPercentDiff.toFixed(0)}% ⚠️</span>
-                          ) : ohtDiff < -0.01 ? (
+                          ) : ohtDiff < -0.00001 ? (
                             <span className="text-emerald-600 font-bold">-{Math.abs(ohtPercentDiff).toFixed(0)}% ✨</span>
                           ) : (
                             <span>{lang === "en" ? "Equal" : "Sama"}</span>
@@ -1796,13 +1800,13 @@ export default function ActualSheet({
                   <td className="py-3 px-4">
                     <div className="flex items-center gap-1">
                       <span className="text-slate-400 text-xs font-mono">{config.currency}</span>
-                      <input
-                        type="number"
+                      <DecimalNumberInput
+                        min={0}
                         step="any"
-                        inputMode="decimal"
+                        emptyWhenZero
                         placeholder="0.00"
-                        value={newOHT.sebenarKosJumlah || ""}
-                        onChange={(e) => setNewOHT({ ...newOHT, sebenarKosJumlah: parseFloat(e.target.value) || 0 })}
+                        value={newOHT.sebenarKosJumlah}
+                        onChangeValue={(val) => setNewOHT({ ...newOHT, sebenarKosJumlah: val })}
                         onKeyDown={(e) => handleInputEnterKey(e, addOHT)}
                         className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:border-emerald-500 rounded-lg px-2.5 py-1.5 font-mono outline-hidden text-xs text-right tabular-nums"
                       />
@@ -1863,19 +1867,19 @@ export default function ActualSheet({
                     <label className="text-[10px] font-mono font-bold text-slate-500 uppercase text-left">
                       {t.actualSheet.fixedOhActCost} ({config.currency})
                     </label>
-                    {ohtDiff > 0.01 ? (
+                    {ohtDiff > 0.00001 ? (
                       <span className="text-rose-600 font-bold text-[9px] font-mono">+{ohtPercentDiff.toFixed(0)}% ⚠️</span>
-                    ) : ohtDiff < -0.01 ? (
+                    ) : ohtDiff < -0.00001 ? (
                       <span className="text-emerald-600 font-bold text-[9px] font-mono">-{Math.abs(ohtPercentDiff).toFixed(0)}% ✨</span>
                     ) : null}
                   </div>
-                  <input
-                    type="number"
+                  <DecimalNumberInput
+                    min={0}
                     step="any"
-                    inputMode="decimal"
+                    emptyWhenZero
                     disabled={isReadOnly}
-                    value={item.sebenarKosJumlah || ""}
-                    onChange={(e) => updateOHT(index, "sebenarKosJumlah", parseFloat(e.target.value) || 0)}
+                    value={item.sebenarKosJumlah}
+                    onChangeValue={(val) => updateOHT(index, "sebenarKosJumlah", val)}
                     className="w-full bg-white dark:bg-[#132238] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 font-mono font-semibold text-[16px] text-slate-800 dark:text-slate-100 tabular-nums outline-hidden focus:border-emerald-500"
                   />
                 </div>
@@ -1902,13 +1906,13 @@ export default function ActualSheet({
 
               <div>
                 <label className="text-[10px] font-mono text-slate-500 font-bold uppercase block mb-1 text-left">{t.actualSheet.fixedOhActCost} ({config.currency})</label>
-                <input
-                  type="number"
+                <DecimalNumberInput
+                  min={0}
                   step="any"
-                  inputMode="decimal"
+                  emptyWhenZero
                   placeholder="0.00"
-                  value={newOHT.sebenarKosJumlah || ""}
-                  onChange={(e) => setNewOHT({ ...newOHT, sebenarKosJumlah: parseFloat(e.target.value) || 0 })}
+                  value={newOHT.sebenarKosJumlah}
+                  onChangeValue={(val) => setNewOHT({ ...newOHT, sebenarKosJumlah: val })}
                   className="w-full bg-slate-50 dark:bg-[#101c30] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 font-mono text-[16px] text-slate-900 dark:text-slate-100 tabular-nums outline-hidden"
                 />
               </div>

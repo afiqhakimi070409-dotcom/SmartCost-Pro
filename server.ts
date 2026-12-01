@@ -579,6 +579,8 @@ import {
   updateUserRoleByAdmin,
   listUsersForAdmin,
   bootstrapDefaultAdminAccount,
+  needsDefaultDeveloperBootstrap,
+  bootstrapDefaultDeveloperAccount,
   createPasswordResetRequest,
   confirmPasswordReset,
   verifyPassword,
@@ -974,6 +976,7 @@ app.get("/api/config/features", (req, res) => {
   res.json({
     devEntryEnabled: isDevEntryEnabled(),
     devSandboxEnabled: isDevSandboxEnabled(),
+    needsDevBootstrap: needsDefaultDeveloperBootstrap(),
   });
 });
 
@@ -1057,7 +1060,7 @@ function checkAuthEndpointRateLimit(ip: string, maxPerMin = 15): boolean {
   return true;
 }
 
-// 2. Manual Registration (Email Optional, always assigns lowest role 'staf')
+// 2. Manual Registration (Email Optional, assigns 'admin' role for the new user's isolated company workspace)
 app.post("/api/auth/register-manual", (req, res) => {
   const ip = getClientIp(req);
   if (!checkAuthEndpointRateLimit(ip, 10)) {
@@ -1179,6 +1182,82 @@ app.post("/api/auth/bootstrap-admin", (req, res) => {
     });
   } catch {
     res.status(500).json({ error: "Ralat pelayan semasa mengaktifkan akaun admin.", code: "SERVER_ERROR" });
+  }
+});
+
+// 2c. Single-Use Default Developer Account Activation (Allowed ONLY when no developer secret/hash exists)
+app.post("/api/auth/bootstrap-developer", (req, res) => {
+  const ip = getClientIp(req);
+  if (!checkAuthEndpointRateLimit(ip, 10)) {
+    res.setHeader("Retry-After", "60");
+    res.status(429).json({ error: "Terlalu banyak percubaan. Sila tunggu sebentar.", code: "LOCKED" });
+    return;
+  }
+
+  try {
+    const { username, password, email } = req.body || {};
+    const result = bootstrapDefaultDeveloperAccount({
+      username: typeof username === "string" ? username : "developer",
+      password: typeof password === "string" ? password : "",
+      email: typeof email === "string" ? email : undefined,
+    });
+
+    if (!result.success || !result.user) {
+      logSecurityAudit({
+        jenisKejadian: "DAFTAR_AKAUN",
+        uid: typeof username === "string" ? username.trim().toLowerCase() : "developer",
+        role: "developer",
+        ip,
+        status: "GAGAL",
+        butiran: "dev_bootstrap_rejected",
+      });
+      res.status(result.status || 400).json({ error: result.error });
+      return;
+    }
+
+    const effectiveDbKey = isDevSandboxEnabled()
+      ? DEV_SANDBOX_DB_ID
+      : (result.user.dbKey || DEV_SANDBOX_DB_ID);
+
+    const createdSession = createServerSession({
+      uid: result.user.id!,
+      username: result.user.username!,
+      role: "developer",
+      activeDbKey: effectiveDbKey,
+      markReauthenticated: true,
+    });
+    setSessionCookie(req, res, createdSession.token);
+    const stampResult = stampSessionReauth(createdSession.session.sid);
+
+    logSecurityAudit({
+      jenisKejadian: "DAFTAR_AKAUN",
+      uid: result.user.id,
+      role: "developer",
+      ip,
+      status: "BERJAYA",
+      butiran: "dev_bootstrap",
+    });
+
+    res.status(201).json({
+      success: true,
+      user: { ...result.user, role: "developer", dbKey: effectiveDbKey },
+      activeDbKey: effectiveDbKey,
+      role: "developer",
+      isVerifiedDeveloper: true,
+      isRecentlyReauthenticated: true,
+      reauthExpiresAt: stampResult?.expiresAt || createdSession.session.lastReauthAt + REAUTH_FRESH_WINDOW_MS,
+      sessionToken: createdSession.token,
+      csrfToken: createdSession.csrfToken,
+      devEntryEnabled: true,
+      devSandboxEnabled: isDevSandboxEnabled(),
+      ...(stampResult?.saved
+        ? {
+            freshReauthNonce: stampResult.nonce,
+          }
+        : {}),
+    });
+  } catch {
+    res.status(500).json({ error: "Ralat pelayan semasa mengaktifkan akaun pembangun.", code: "SERVER_ERROR" });
   }
 });
 
@@ -1600,11 +1679,17 @@ app.post("/api/auth/session-dev", async (req, res) => {
     if (!authRes.success || !authRes.user || authRes.user.role !== "developer") {
       if (authRes.locked) {
         if (authRes.retryAfterSec) res.setHeader("Retry-After", String(authRes.retryAfterSec));
-        res.status(429).json({ error: authRes.error || DEV_RATE_LIMIT_ERROR });
+        res.status(429).json({
+          error: authRes.error || DEV_RATE_LIMIT_ERROR,
+          code: authRes.reasonCode || "LOCKED",
+        });
         return;
       }
       const status = authRes.status || 401;
-      res.status(status).json({ error: authRes.error || UNIFORM_LOGIN_ERROR });
+      res.status(status).json({
+        error: authRes.error || UNIFORM_LOGIN_ERROR,
+        ...(authRes.reasonCode ? { code: authRes.reasonCode } : {}),
+      });
       return;
     }
 
@@ -3196,13 +3281,18 @@ app.post("/api/mrcost/chat", async (req, res) => {
       const tQ = Number(t.konfigurasi?.sasaranKuantitiStandard || 1);
       const tFullCost = tVc + (tQ > 0 ? tFoh / tQ : 0);
       const tPrice = Number(t.konfigurasi?.hargaJualanStandard || 0);
+      const roundAmt = (n: number) => {
+        const clean = Math.round(n * 1e6) / 1e6;
+        const abs = Math.abs(clean);
+        return abs > 0.00005 && abs < 0.01 ? Number(clean.toFixed(4)) : Number(clean.toFixed(2));
+      };
       return {
         id: t.id,
         namaProduk: t.namaProduk,
         hargaJualan: tPrice,
-        kosBerubahSeunit: Number(tVc.toFixed(2)),
-        kosPenuhSeunit: Number(tFullCost.toFixed(2)),
-        marginCarumanSeunit: Number((tPrice - tVc).toFixed(2)),
+        kosBerubahSeunit: roundAmt(tVc),
+        kosPenuhSeunit: roundAmt(tFullCost),
+        marginCarumanSeunit: roundAmt(tPrice - tVc),
         marginCarumanPercent: tPrice > 0 ? Number((((tPrice - tVc) / tPrice) * 100).toFixed(1)) : 0,
         sasaranKuantiti: tQ,
       };

@@ -40,7 +40,7 @@ export interface FinancialStatus {
  * - < 0: Loss (Red #DC2626)
  */
 export function getProfitStatus(profit: number): FinancialStatus {
-  if (profit > 0.0001) {
+  if (profit > 0.00001) {
     return {
       status: "profit",
       colorHex: FINANCIAL_COLORS.GREEN,
@@ -52,7 +52,7 @@ export function getProfitStatus(profit: number): FinancialStatus {
       labelEn: "Profit",
       labelMs: "Untung",
     };
-  } else if (Math.abs(profit) <= 0.0001) {
+  } else if (Math.abs(profit) <= 0.00001) {
     return {
       status: "moderate",
       colorHex: FINANCIAL_COLORS.AMBER,
@@ -88,7 +88,7 @@ export function getProfitStatus(profit: number): FinancialStatus {
  */
 export function getVarianceStatus(actualCost: number, standardCost: number): FinancialStatus {
   const diff = actualCost - standardCost;
-  if (diff < -0.0001) {
+  if (diff < -0.00001) {
     // Actual cost lower than standard -> Favorable
     return {
       status: "profit",
@@ -101,7 +101,7 @@ export function getVarianceStatus(actualCost: number, standardCost: number): Fin
       labelEn: "Favorable Variance",
       labelMs: "Menguntungkan",
     };
-  } else if (Math.abs(diff) <= 0.0001) {
+  } else if (Math.abs(diff) <= 0.00001) {
     return {
       status: "moderate",
       colorHex: FINANCIAL_COLORS.AMBER,
@@ -136,7 +136,7 @@ export function getVarianceStatus(actualCost: number, standardCost: number): Fin
  * - < 0%: Red (#DC2626)
  */
 export function getMarginStatus(marginPercentage: number): FinancialStatus {
-  if (marginPercentage > 0.0001) {
+  if (marginPercentage > 0.00001) {
     return {
       status: "profit",
       colorHex: FINANCIAL_COLORS.GREEN,
@@ -148,7 +148,7 @@ export function getMarginStatus(marginPercentage: number): FinancialStatus {
       labelEn: "Healthy Margin",
       labelMs: "Margin Sihat",
     };
-  } else if (Math.abs(marginPercentage) <= 0.0001) {
+  } else if (Math.abs(marginPercentage) <= 0.00001) {
     return {
       status: "moderate",
       colorHex: FINANCIAL_COLORS.AMBER,
@@ -198,28 +198,49 @@ export function getFinancialColor(
 }
 
 /**
+ * Rounds a number cleanly to eliminate IEEE-754 floating-point drift
+ * (e.g., 0.1 + 0.2 -> 0.3, 0.01 * 3 -> 0.03, 1.005 -> 1.01 at 2 decimals).
+ */
+export function roundToPrecision(val: number, decimals = 6): number {
+  if (typeof val !== "number" || !Number.isFinite(val)) return 0;
+  const factor = Math.pow(10, decimals);
+  const nudged = val + (val >= 0 ? 1 : -1) * Number.EPSILON * Math.max(1, Math.abs(val));
+  const rounded = Math.round(nudged * factor) / factor;
+  return Object.is(rounded, -0) ? 0 : rounded;
+}
+
+/**
  * Standard Malaysian Ringgit (MYR) Currency Formatter.
  * Prefix: "RM"
  * Comma separator for thousands and millions.
- * Always 2 decimal places.
- * Example:
- * - 4483 -> "RM 4,483.00"
- * - 25000.5 -> "RM 25,000.50"
- * - 2000000 -> "RM 2,000,000.00"
- * - -621855 -> "-RM 621,855.00"
- * - 0 -> "RM 0.00"
+ * Displays 2 decimal places for values >= RM 0.01 or 0 (e.g., "RM 0.01", "RM 0.00"),
+ * and up to 4 decimal places for non-zero sub-cent values (0 < |val| < 0.01, e.g., "RM 0.005").
  */
 export function formatCurrencyRM(val: number | string, currency = "RM"): string {
   const num = typeof val === "string" ? parseFloat(val) : val;
   if (isNaN(num) || !isFinite(num)) {
     return `${currency} 0.00`;
   }
-  const isNegative = num < -0.00001;
-  const absNum = Math.abs(num);
-  const formatted = absNum.toLocaleString("en-US", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
+  const cleanNum = roundToPrecision(num, 6);
+  const isNegative = cleanNum < -0.00001;
+  const absNum = Math.abs(cleanNum);
+  if (absNum < 0.00005) {
+    return `${currency} 0.00`;
+  }
+
+  const rounded4 = roundToPrecision(absNum, 4);
+  let formatted: string;
+  if (rounded4 > 0 && rounded4 < 0.01) {
+    formatted = rounded4.toLocaleString("en-US", {
+      minimumFractionDigits: 3,
+      maximumFractionDigits: 4,
+    });
+  } else {
+    formatted = roundToPrecision(absNum, 2).toLocaleString("en-US", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+  }
   return isNegative ? `-${currency} ${formatted}` : `${currency} ${formatted}`;
 }
 
@@ -235,18 +256,13 @@ export function formatPercentage(val: number | string, decimals = 2): string {
   if (isNaN(num) || !isFinite(num)) {
     return `0.${"0".repeat(decimals)}%`;
   }
-  return `${num.toFixed(decimals)}%`;
+  return `${roundToPrecision(num, Math.max(decimals, 4)).toFixed(decimals)}%`;
 }
 
 /**
  * Standard Quantity Formatter with thousands separators.
  * If number is an integer, avoids unnecessary trailing decimals.
- * If number has fractional part, displays up to 2 decimal places.
- * Example:
- * - 1250, "units" -> "1,250 units"
- * - 10.5, "kg" -> "10.50 kg"
- * - 2.5, "L" -> "2.50 L"
- * - 8, "hours" -> "8.00 hours"
+ * If number has fractional part, displays up to 4 decimal places.
  */
 export function formatQuantity(val: number | string, unit?: string, forceDecimals = false): string {
   const num = typeof val === "string" ? parseFloat(val) : val;
@@ -254,14 +270,15 @@ export function formatQuantity(val: number | string, unit?: string, forceDecimal
     return unit ? `0 ${unit}` : "0";
   }
 
+  const cleanNum = roundToPrecision(num, 6);
   let formatted: string;
-  if (forceDecimals || Math.floor(num) !== num) {
-    formatted = num.toLocaleString("en-US", {
+  if (forceDecimals || Math.floor(cleanNum) !== cleanNum) {
+    formatted = cleanNum.toLocaleString("en-US", {
       minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
+      maximumFractionDigits: 4,
     });
   } else {
-    formatted = num.toLocaleString("en-US", {
+    formatted = cleanNum.toLocaleString("en-US", {
       minimumFractionDigits: 0,
       maximumFractionDigits: 0,
     });

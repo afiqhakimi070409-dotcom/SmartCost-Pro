@@ -99,8 +99,8 @@ export function isEdgeStandaloneResponse(status: number, data: any): boolean {
   if (status === 502 || status === 503 || status === 504) {
     return true;
   }
-  // Static hosts (e.g. Cloudflare Pages without Functions) return 404 HTML for /api/* routes
-  if (status === 404 && (!data || typeof data !== "object" || Object.keys(data).length === 0)) {
+  // Static hosts (e.g. Cloudflare Pages without Functions) return 404 or 405 HTML for /api/* POST routes
+  if ((status === 404 || status === 405) && (!data || typeof data !== "object" || Object.keys(data).length === 0)) {
     return true;
   }
   return false;

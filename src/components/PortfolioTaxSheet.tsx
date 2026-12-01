@@ -6,8 +6,9 @@
 import React, { useState } from "react";
 import { KonfigurasiSistem, Language } from "../types";
 import { TemplatPerniagaan } from "../data/defaultTemplates";
-import { RingkasanKos } from "../utils/costCalculations";
+import { RingkasanKos, calculateMaterialCost, calculateLaborCost } from "../utils/costCalculations";
 import { getTranslation, formatLocalizedNumber, formatUnitLabel } from "../utils/i18n";
+import { formatCurrencyRM, roundToPrecision } from "../utils/financialColors";
 import { 
   Briefcase, 
   Layers, 
@@ -37,7 +38,7 @@ export const PortfolioTaxSheet: React.FC<PortfolioTaxSheetProps> = ({
   const isEn = systemLang === "en";
   const t = getTranslation(systemLang);
   const currency = config.currency || "RM";
-  const f = (val: number) => `${currency} ${formatLocalizedNumber(val, systemLang, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const f = (val: number) => formatCurrencyRM(val, currency);
 
   // Malaysian SST & Tax Settings
   const [sstRate, setSstRate] = useState<number>(8);
@@ -50,23 +51,24 @@ export const PortfolioTaxSheet: React.FC<PortfolioTaxSheetProps> = ({
     const pConfig = tpl.konfigurasi || config;
     const price = Number(pConfig.hargaJualanStandard || 0);
     const targetQty = Number(pConfig.sasaranKuantitiStandard || 1000);
+    const batchQty = Math.max(0.01, Number(pConfig.kuantitiPengeluaranPiawai || 1));
 
-    const matCostUnit = (tpl.bahanMentah || []).reduce(
-      (s, m) => s + (m.stdKuantitiPerUnit * m.stdHargaPerUnit),
+    const matCostBatch = (tpl.bahanMentah || []).reduce(
+      (s, m) => s + calculateMaterialCost(m.stdKuantitiPerUnit, m.unit, m.stdHargaPerUnit, m.hargaUnit),
       0
     );
-    const laborCostUnit = (tpl.buruhLangsung || []).reduce(
-      (s, l) => s + (l.stdJamPerUnit * l.stdKadarPerJam),
+    const laborCostBatch = (tpl.buruhLangsung || []).reduce(
+      (s, l) => s + calculateLaborCost(l.stdJamPerUnit, l.unitMasa || "jam", l.stdKadarPerJam),
       0
     );
-    const varOhUnit = (tpl.overheadBerubah || []).reduce(
-      (s, v) => s + v.stdKosPerUnit,
+    const varOhBatch = (tpl.overheadBerubah || []).reduce(
+      (s, v) => s + Number(v.stdKosPerUnit || 0),
       0
     );
-    const totalVarUnit = matCostUnit + laborCostUnit + varOhUnit;
-    const marginUnit = Math.max(0, price - totalVarUnit);
-    const marginPct = price > 0 ? (marginUnit / price) * 100 : 0;
-    const weeklyProfitContribution = marginUnit * targetQty;
+    const totalVarUnit = roundToPrecision((matCostBatch + laborCostBatch + varOhBatch) / batchQty, 6);
+    const marginUnit = Math.max(0, roundToPrecision(price - totalVarUnit, 6));
+    const marginPct = price > 0 ? roundToPrecision((marginUnit / price) * 100, 4) : 0;
+    const weeklyProfitContribution = roundToPrecision(marginUnit * targetQty, 6);
 
     let statusBadge = { label: isEn ? "Balanced" : "Seimbang", color: "bg-slate-100 text-slate-800" };
     if (marginPct >= 45 && targetQty >= 800) {

@@ -5,7 +5,7 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import { defaultTemplates, createEmptyBusinessDatabase, TemplatPerniagaan } from "./data/defaultTemplates";
-import { KonfigurasiSistem, BahanMentah, BuruhLangsung, OverheadBerubah, OverheadTetap } from "./types";
+import { KonfigurasiSistem, BahanMentah, BuruhLangsung, OverheadBerubah, OverheadTetap, StoreComparisonConfig } from "./types";
 import { kiraRingkasanKosStandard, kiraRingkasanKosSebenar } from "./utils/costCalculations";
 
 import LoginScreen from "./components/LoginScreen";
@@ -18,6 +18,7 @@ import BepChart from "./components/BepChart";
 import StatementSheet from "./components/StatementSheet";
 import SettingsSheet, { SettingsSubpage } from "./components/SettingsSheet";
 import MrCostSheet from "./components/MrCostSheet";
+import ProcurementSheet from "./components/ProcurementSheet";
 import DeveloperAuthModal from "./components/DeveloperAuthModal";
 import { isDeveloperShortcutEvent } from "./utils/devShortcut";
 import CompanyDatabaseModal, { getCompanyDbKey } from "./components/CompanyDatabaseModal";
@@ -53,7 +54,8 @@ import {
   AlertCircle,
   Sun,
   Moon,
-  ChevronDown
+  ChevronDown,
+  Store
 } from "lucide-react";
 import { 
   CompanyDatabaseFile, 
@@ -1267,6 +1269,27 @@ export default function App() {
     syncActiveStateToTemplates(config, bahanMentah, buruhLangsung, overheadBerubah, items, templates, activeProductId);
   };
 
+  const handleUpdateStoreComparison = (updatedStoreComparison: StoreComparisonConfig) => {
+    const activeDef = roleDefs[userRole] || ROLE_DEFINITIONS.admin;
+    if (!activeDef.canEditDailyData && userRole !== "admin" && userRole !== "developer") {
+      return;
+    }
+    const updatedConfig: KonfigurasiSistem = {
+      ...config,
+      storeComparison: updatedStoreComparison,
+    };
+    setConfig(updatedConfig);
+    syncActiveStateToTemplates(
+      updatedConfig,
+      bahanMentah,
+      buruhLangsung,
+      overheadBerubah,
+      overheadTetap,
+      templates,
+      activeProductId
+    );
+  };
+
   const handleActivateProductInList = (tplId: string, currentTemplatesList: TemplatPerniagaan[]) => {
     const targetTpl = currentTemplatesList.find(t => t.id === tplId);
     if (targetTpl) {
@@ -1286,6 +1309,7 @@ export default function App() {
         namaSyarikat: currentNamaSyarikat,
         usernameLogMasuk: currentUser?.username || config.usernameLogMasuk || targetTpl.konfigurasi.usernameLogMasuk,
         kataLaluanLogMasuk: "",
+        storeComparison: config.storeComparison || targetTpl.konfigurasi.storeComparison,
       };
 
       setConfig(targetConfig);
@@ -1637,6 +1661,7 @@ export default function App() {
         { id: "varians", label: t.nav.varians, icon: Flame },
         { id: "bep", label: t.nav.bep, icon: Scale },
         { id: "chart", label: t.nav.chart, icon: LineChart },
+        { id: "procurement", label: t.nav.procurement, icon: Store },
       ],
     },
     {
@@ -2144,6 +2169,17 @@ export default function App() {
                 config={config}
                 stdSummary={stdSummary}
                 actSummary={actSummary}
+                systemLang={systemLang}
+              />
+            )}
+
+            {activeTab === "procurement" && (
+              <ProcurementSheet
+                config={config}
+                bahanMentah={bahanMentah}
+                onUpdateBahanMentah={handleUpdateBahanMentah}
+                onUpdateStoreComparison={handleUpdateStoreComparison}
+                readOnly={!roleDef.canEditDailyData && userRole !== "admin" && !isDevSuperuser}
                 systemLang={systemLang}
               />
             )}

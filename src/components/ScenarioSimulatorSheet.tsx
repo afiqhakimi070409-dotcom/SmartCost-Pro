@@ -6,6 +6,7 @@
 import React, { useState } from "react";
 import { KonfigurasiSistem, BahanMentah, BuruhLangsung, OverheadBerubah, OverheadTetap } from "../types";
 import { RingkasanKos, kiraAnalisisBEP } from "../utils/costCalculations";
+import { formatCurrencyRM, roundToPrecision } from "../utils/financialColors";
 import { 
   Sliders, 
   TrendingUp, 
@@ -49,7 +50,7 @@ export default function ScenarioSimulatorSheet({
   const t = getTranslation(lang);
   const [appliedNotice, setAppliedNotice] = useState<string>("");
   const [copiedReport, setCopiedReport] = useState<boolean>(false);
-  const f = (val: number) => `${config.currency} ${formatLocalizedNumber(val, lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const f = (val: number) => formatCurrencyRM(val, config.currency || "RM");
   const fNum = (val: number) => formatLocalizedNumber(val, lang, { maximumFractionDigits: 0 });
   const unitLabel = formatUnitLabel(config.unitProduk, lang);
 
@@ -77,20 +78,20 @@ export default function ScenarioSimulatorSheet({
   const baseBEP = kiraAnalisisBEP(baseFixedCost, basePrice, baseUnitVarCost, baseVolume, lang);
 
   // Simulated values
-  const simMatCost = baseMatCost * (1 + matDeltaPct / 100);
-  const simLabCost = baseLabCost * (1 + labDeltaPct / 100);
-  const simVohCost = baseVohCost;
-  const simUnitVarCost = Math.max(0.01, simMatCost + simLabCost + simVohCost);
+  const simMatCost = roundToPrecision(baseMatCost * (1 + matDeltaPct / 100), 6);
+  const simLabCost = roundToPrecision(baseLabCost * (1 + labDeltaPct / 100), 6);
+  const simVohCost = roundToPrecision(baseVohCost, 6);
+  const simUnitVarCost = Math.max(0, roundToPrecision(simMatCost + simLabCost + simVohCost, 6));
 
-  const simPrice = Math.max(0.01, basePrice * (1 + priceDeltaPct / 100));
+  const simPrice = Math.max(0.01, roundToPrecision(basePrice * (1 + priceDeltaPct / 100), 4));
   const simVolume = Math.max(1, Math.round(baseVolume * (1 + volDeltaPct / 100)));
-  const simFixedCost = Math.max(0, baseFixedCost * (1 + fixedDeltaPct / 100));
+  const simFixedCost = Math.max(0, roundToPrecision(baseFixedCost * (1 + fixedDeltaPct / 100), 6));
 
-  const simCM = simPrice - simUnitVarCost;
-  const simCMRatio = simPrice > 0 ? (simCM / simPrice) * 100 : 0;
-  const simRevenue = simVolume * simPrice;
-  const simTotalVarCost = simVolume * simUnitVarCost;
-  const simNetProfit = simRevenue - simTotalVarCost - simFixedCost;
+  const simCM = roundToPrecision(simPrice - simUnitVarCost, 6);
+  const simCMRatio = simPrice > 0 ? roundToPrecision((simCM / simPrice) * 100, 4) : 0;
+  const simRevenue = roundToPrecision(simVolume * simPrice, 6);
+  const simTotalVarCost = roundToPrecision(simVolume * simUnitVarCost, 6);
+  const simNetProfit = roundToPrecision(simRevenue - simTotalVarCost - simFixedCost, 6);
   const simBEP = kiraAnalisisBEP(simFixedCost, simPrice, simUnitVarCost, simVolume, lang);
 
   // Deltas
@@ -147,8 +148,8 @@ export default function ScenarioSimulatorSheet({
     }
     
     onApplySimulation({
-      hargaJualanStandard: Number(simPrice.toFixed(2)),
-      hargaJualanSebenar: Number(simPrice.toFixed(2)),
+      hargaJualanStandard: roundToPrecision(simPrice, 4),
+      hargaJualanSebenar: roundToPrecision(simPrice, 4),
       sasaranKuantitiStandard: simVolume,
       kuantitiSebenarDijual: simVolume,
     });

@@ -81,10 +81,10 @@ export default function DashboardOverview({
     stdSummary.jumlahKosBerubahSemangkuk
   );
   const costDiff = actSummary.jumlahKosBerubahSemangkuk - stdSummary.jumlahKosBerubahSemangkuk;
-  const isCostFavorable = costDiff <= 0.005;
+  const isCostFavorable = costDiff <= 0.00001;
 
   const profitDiff = actSummary.untungBersihMingguan - stdSummary.untungBersihMingguan;
-  const isProfitFavorable = profitDiff >= -0.005;
+  const isProfitFavorable = profitDiff >= -0.00001;
 
   const profitStatus = getProfitStatus(actSummary.untungBersihMingguan);
 
@@ -170,7 +170,7 @@ export default function DashboardOverview({
               style={{ color: costVarianceStatus.colorHex }}
               className="font-bold tabular-nums"
             >
-              {costDiff <= 0.0001 ? '-' : '+'}{f(Math.abs(costDiff))}
+              {Math.abs(costDiff) <= 0.00001 ? '' : costDiff < 0 ? '-' : '+'}{f(Math.abs(costDiff))}
             </span>
           </div>
         </button>

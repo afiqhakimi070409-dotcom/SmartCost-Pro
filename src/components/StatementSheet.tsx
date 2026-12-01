@@ -47,7 +47,7 @@ interface StatementRowItem {
 }
 
 const getVarianceClass = (diff: number, isPositiveFavorable: boolean): string => {
-  if (Math.abs(diff) <= 0.0001) return "statement-var-zero";
+  if (Math.abs(diff) <= 0.00001) return "statement-var-zero";
   const favorable = isPositiveFavorable ? diff > 0 : diff < 0;
   return favorable ? "statement-var-favorable" : "statement-var-unfavorable";
 };
@@ -139,7 +139,7 @@ export default function StatementSheet({
 
   const f = (val: number) => formatCurrencyRM(val, currency);
   const fDiff = (val: number) => {
-    if (Math.abs(val) <= 0.0001) return `${currency} 0.00`;
+    if (Math.abs(val) <= 0.00001) return `${currency} 0.00`;
     if (val > 0) return `+${formatCurrencyRM(val, currency)}`;
     return formatCurrencyRM(val, currency);
   };
@@ -147,7 +147,7 @@ export default function StatementSheet({
   const unitWord = isEn ? "units" : "unit";
   const formatUnits = (val: number) => `${formatLocalizedNumber(val, lang)} ${unitWord}`;
   const formatUnitDiff = (diff: number) => {
-    if (Math.abs(diff) <= 0.0001) return `0 ${unitWord}`;
+    if (Math.abs(diff) <= 0.00001) return `0 ${unitWord}`;
     const absStr = formatLocalizedNumber(Math.abs(diff), lang);
     return `${diff > 0 ? "+" : "-"}${absStr} ${unitWord}`;
   };

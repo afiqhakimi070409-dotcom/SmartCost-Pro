@@ -20,7 +20,7 @@ import {
 } from "recharts";
 import { LineChart as ChartIcon, Info, HelpCircle } from "lucide-react";
 import { Language, getStoredLanguage, getTranslation, formatLocalizedNumber, formatUnitLabel } from "../utils/i18n";
-import { formatCurrencyRM } from "../utils/financialColors";
+import { formatCurrencyRM, roundToPrecision } from "../utils/financialColors";
 
 interface BepChartProps {
   config: KonfigurasiSistem;
@@ -86,16 +86,16 @@ export default function BepChart({ config, stdSummary, actSummary, systemLang }:
 
     return {
       units,
-      revenue: Math.round(revenue),
-      totalCost: Math.round(totalCost),
-      fixedCost: Math.round(fixedCost),
+      revenue: roundToPrecision(revenue, 4),
+      totalCost: roundToPrecision(totalCost, 4),
+      fixedCost: roundToPrecision(fixedCost, 4),
     };
   });
 
   // Precise coordinate for the BEP Dot
   const bepDot = {
     x: bepResult.isAttainable ? Math.round(bepResult.bepMangkuk) : 0,
-    y: bepResult.isAttainable ? Math.round(bepResult.bepRM) : 0
+    y: bepResult.isAttainable ? roundToPrecision(bepResult.bepRM, 4) : 0
   };
 
   const f = (val: number) => formatCurrencyRM(val, currencySymbol);
@@ -118,7 +118,11 @@ export default function BepChart({ config, stdSummary, actSummary, systemLang }:
       return `${sign}${currencySymbol} ${formatted} ${lang === "en" ? "k" : "ribu"}`;
     }
 
-    return `${sign}${currencySymbol} ${formatLocalizedNumber(absVal, lang)}`;
+    if (absVal > 0 && absVal < 0.01) {
+      return `${sign}${currencySymbol} ${roundToPrecision(absVal, 4).toLocaleString("en-US", { minimumFractionDigits: 3, maximumFractionDigits: 4 })}`;
+    }
+
+    return `${sign}${currencySymbol} ${formatLocalizedNumber(absVal, lang, { minimumFractionDigits: absVal < 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
   };
 
   return (
@@ -375,8 +379,8 @@ export default function BepChart({ config, stdSummary, actSummary, systemLang }:
             <p>
               {!bepResult.isAttainable ? (
                 lang === "en"
-                  ? `To reach a break-even point and achieve profits, increase the selling price above ${currencySymbol} ${bepResult.kosBerubahMangkuk.toFixed(2)} per ${unitLabel} or lower variable production costs.`
-                  : `Untuk mencapai titik pulang modal dan keuntungan, naikkan harga jualan melebihi ${currencySymbol} ${bepResult.kosBerubahMangkuk.toFixed(2)} se-${unitLabel} atau kurangkan kos berubah pengeluaran.`
+                  ? `To reach a break-even point and achieve profits, increase the selling price above ${f(bepResult.kosBerubahMangkuk)} per ${unitLabel} or lower variable production costs.`
+                  : `Untuk mencapai titik pulang modal dan keuntungan, naikkan harga jualan melebihi ${f(bepResult.kosBerubahMangkuk)} se-${unitLabel} atau kurangkan kos berubah pengeluaran.`
               ) : lang === "en" ? (
                 <>
                   The region to the <strong>right</strong> of the red marker ({bepDot.x} {unitLabel}) represents the <strong>profit zone</strong>, whereas the region to the <strong>left</strong> represents the <strong>loss zone</strong> for <strong>{config.namaSyarikat}</strong>.

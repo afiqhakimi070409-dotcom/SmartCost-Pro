@@ -7,6 +7,8 @@ import React, { useState } from "react";
 import { KonfigurasiSistem, Language } from "../types";
 import { RingkasanKos } from "../utils/costCalculations";
 import { getTranslation, formatLocalizedNumber } from "../utils/i18n";
+import { formatCurrencyRM, roundToPrecision } from "../utils/financialColors";
+import DecimalNumberInput from "./DecimalNumberInput";
 import { 
   Coins, 
   TrendingUp, 
@@ -38,7 +40,7 @@ export const CashflowSheet: React.FC<CashflowSheetProps> = ({
   const isEn = systemLang === "en";
   const t = getTranslation(systemLang);
   const currency = config.currency || "RM";
-  const f = (val: number) => `${currency} ${formatLocalizedNumber(val, systemLang, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const f = (val: number) => formatCurrencyRM(val, currency);
 
   // Corporate & SME Working Capital Parameters
   const [customerCreditDays, setCustomerCreditDays] = useState<number>(14);
@@ -63,9 +65,9 @@ export const CashflowSheet: React.FC<CashflowSheetProps> = ({
   
   // Working capital needed to sustain operations during conversion cycle
   const dailyCashBurn = weeklyTotalOutflow / 7;
-  const workingCapitalNeeded = Math.round(dailyCashBurn * (cashConversionCycleDays > 0 ? cashConversionCycleDays : 7));
-  const minimumSafetyReserve = Math.round(weeklyTotalOutflow * safetyBufferWeeks);
-  const totalRecommendedLiquidity = workingCapitalNeeded + minimumSafetyReserve;
+  const workingCapitalNeeded = roundToPrecision(dailyCashBurn * (cashConversionCycleDays > 0 ? cashConversionCycleDays : 7), 2);
+  const minimumSafetyReserve = roundToPrecision(weeklyTotalOutflow * safetyBufferWeeks, 2);
+  const totalRecommendedLiquidity = roundToPrecision(workingCapitalNeeded + minimumSafetyReserve, 2);
 
   // Cash runway
   const cashRunwayWeeks = weeklyTotalOutflow > 0 ? (initialBankBalance / weeklyTotalOutflow).toFixed(1) : t.common.na;
@@ -298,10 +300,11 @@ export const CashflowSheet: React.FC<CashflowSheetProps> = ({
             </label>
             <div className="relative">
               <span className="absolute inset-y-0 left-0 pl-2.5 flex items-center text-xs font-mono text-slate-400">{currency}</span>
-              <input
-                type="number"
+              <DecimalNumberInput
                 value={initialBankBalance}
-                onChange={(e) => setInitialBankBalance(Math.max(0, Number(e.target.value)))}
+                onChangeValue={setInitialBankBalance}
+                min={0}
+                step="any"
                 className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono font-bold text-slate-800 focus:bg-white focus:border-blue-500 outline-hidden"
               />
             </div>

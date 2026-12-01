@@ -43,7 +43,8 @@ import {
   getLocalizedRoleDef,
 } from "../utils/i18n";
 import { handleInputEnterKey } from "../utils/inputNavigation";
-import { formatCurrencyRM, kiraRingkasanKosStandard, kiraRingkasanKosSebenar, calculateMaterialCost, calculateLaborCost } from "../utils/costCalculations";
+import { formatCurrencyRM, kiraRingkasanKosStandard, kiraRingkasanKosSebenar, calculateMaterialCost, calculateLaborCost, roundToPrecision } from "../utils/costCalculations";
+import DecimalNumberInput from "./DecimalNumberInput";
 import ScenarioSimulatorSheet from "./ScenarioSimulatorSheet";
 import BatchQuotationSheet from "./BatchQuotationSheet";
 import ModalPortal from "./ModalPortal";
@@ -258,46 +259,46 @@ export default function StandardSheet({
   };
 
   // Batch & Production settings
-  const batchQty = Math.max(1, config.kuantitiPengeluaranPiawai || 1);
+  const batchQty = Math.max(0.01, config.kuantitiPengeluaranPiawai || 1);
   const batchUnit = formatUnitLabel(config.unitPengeluaran || config.unitProduk, lang);
   const salesUnit = config.unitJualan || `1 ${batchUnit}`;
 
   // Totals calculations for the batch
-  const totalBahan = bahanMentah.reduce((sum, item) => sum + calculateMaterialCost(item.stdKuantitiPerUnit, item.unit, item.stdHargaPerUnit, item.hargaUnit), 0);
-  const totalBuruh = buruhLangsung.reduce((sum, item) => sum + calculateLaborCost(item.stdJamPerUnit, item.unitMasa || "jam", item.stdKadarPerJam), 0);
-  const totalOHB = overheadBerubah.reduce((sum, item) => sum + item.stdKosPerUnit, 0);
-  const totalOHT = overheadTetap.reduce((sum, item) => sum + item.stdKosMingguan, 0);
+  const totalBahan = roundToPrecision(bahanMentah.reduce((sum, item) => sum + calculateMaterialCost(item.stdKuantitiPerUnit, item.unit, item.stdHargaPerUnit, item.hargaUnit), 0), 6);
+  const totalBuruh = roundToPrecision(buruhLangsung.reduce((sum, item) => sum + calculateLaborCost(item.stdJamPerUnit, item.unitMasa || "jam", item.stdKadarPerJam), 0), 6);
+  const totalOHB = roundToPrecision(overheadBerubah.reduce((sum, item) => sum + item.stdKosPerUnit, 0), 6);
+  const totalOHT = roundToPrecision(overheadTetap.reduce((sum, item) => sum + item.stdKosMingguan, 0), 6);
 
   const targetQty = config.sasaranKuantitiStandard > 0 ? config.sasaranKuantitiStandard : 1;
-  const fixedOverheadPerBatch = targetQty > 0 ? (totalOHT / targetQty) * batchQty : (totalOHT > 0 ? totalOHT : 0);
-  const jumlahKosPengeluaranKelompok = totalBahan + totalBuruh + totalOHB + fixedOverheadPerBatch;
+  const fixedOverheadPerBatch = roundToPrecision(targetQty > 0 ? (totalOHT / targetQty) * batchQty : (totalOHT > 0 ? totalOHT : 0), 6);
+  const jumlahKosPengeluaranKelompok = roundToPrecision(totalBahan + totalBuruh + totalOHB + fixedOverheadPerBatch, 6);
 
   // Unit costs derived from batch
-  const kosBahanSeunit = totalBahan / batchQty;
-  const kosBuruhSeunit = totalBuruh / batchQty;
-  const kosOHBSeunit = totalOHB / batchQty;
-  const kosBerubahSeunit = kosBahanSeunit + kosBuruhSeunit + kosOHBSeunit;
-  const kosTetapSeunit = totalOHT / targetQty;
-  const kosPenuhSeunit = kosBerubahSeunit + kosTetapSeunit;
+  const kosBahanSeunit = roundToPrecision(totalBahan / batchQty, 6);
+  const kosBuruhSeunit = roundToPrecision(totalBuruh / batchQty, 6);
+  const kosOHBSeunit = roundToPrecision(totalOHB / batchQty, 6);
+  const kosBerubahSeunit = roundToPrecision(kosBahanSeunit + kosBuruhSeunit + kosOHBSeunit, 6);
+  const kosTetapSeunit = roundToPrecision(totalOHT / targetQty, 6);
+  const kosPenuhSeunit = roundToPrecision(kosBerubahSeunit + kosTetapSeunit, 6);
   const hargaJualan = config.hargaJualanStandard || 0;
-  const marginCarumanSeunit = hargaJualan - kosBerubahSeunit;
-  const marginPercent = hargaJualan > 0 ? (marginCarumanSeunit / hargaJualan) * 100 : 0;
-  const untungBersihMingguan = (marginCarumanSeunit * targetQty) - totalOHT;
+  const marginCarumanSeunit = roundToPrecision(hargaJualan - kosBerubahSeunit, 6);
+  const marginPercent = hargaJualan > 0 ? roundToPrecision((marginCarumanSeunit / hargaJualan) * 100, 4) : 0;
+  const untungBersihMingguan = roundToPrecision((marginCarumanSeunit * targetQty) - totalOHT, 6);
 
   // Interactive Batch Recipe & Portion Scaler
   const [batchYield, setBatchYield] = useState<number>(100);
   const [showBatchBOM, setShowBatchBOM] = useState<boolean>(true);
   const [copiedBatchSheet, setCopiedBatchSheet] = useState<boolean>(false);
 
-  const validBatchYield = Math.max(1, batchYield || 1);
-  const batchMatCost = totalBahan * validBatchYield;
-  const batchLabCost = totalBuruh * validBatchYield;
-  const batchOHBCost = totalOHB * validBatchYield;
-  const batchTotalVarCost = batchMatCost + batchLabCost + batchOHBCost;
-  const batchRetailRevenue = hargaJualan * validBatchYield;
-  const batchGrossProfit = batchRetailRevenue - batchTotalVarCost;
-  const batchProfitMargin = batchRetailRevenue > 0 ? (batchGrossProfit / batchRetailRevenue) * 100 : 0;
-  const totalBatchLaborHours = buruhLangsung.reduce((sum, item) => sum + (item.stdJamPerUnit * validBatchYield), 0);
+  const validBatchYield = Math.max(0.01, batchYield || 1);
+  const batchMatCost = roundToPrecision(totalBahan * validBatchYield, 6);
+  const batchLabCost = roundToPrecision(totalBuruh * validBatchYield, 6);
+  const batchOHBCost = roundToPrecision(totalOHB * validBatchYield, 6);
+  const batchTotalVarCost = roundToPrecision(batchMatCost + batchLabCost + batchOHBCost, 6);
+  const batchRetailRevenue = roundToPrecision(hargaJualan * validBatchYield, 6);
+  const batchGrossProfit = roundToPrecision(batchRetailRevenue - batchTotalVarCost, 6);
+  const batchProfitMargin = batchRetailRevenue > 0 ? roundToPrecision((batchGrossProfit / batchRetailRevenue) * 100, 4) : 0;
+  const totalBatchLaborHours = roundToPrecision(buruhLangsung.reduce((sum, item) => sum + (item.stdJamPerUnit * validBatchYield), 0), 6);
 
   const handleCopyKitchenPrepSheet = () => {
     const isEn = lang === "en";
@@ -312,9 +313,9 @@ export default function StandardSheet({
       `========================================`,
       `${t.standardSheet.kitchenPrepIngredients}:`,
       ...bahanMentah.map((item, idx) => {
-        const qty = item.stdKuantitiPerUnit * validBatchYield;
+        const qty = roundToPrecision(item.stdKuantitiPerUnit * validBatchYield, 6);
         const cost = calculateMaterialCost(qty, item.unit, item.stdHargaPerUnit, item.hargaUnit);
-        return `${idx + 1}. ${item.nama}: ${qty.toFixed(qty < 1 ? 3 : 2)} ${item.unit} (${f(cost)})`;
+        return `${idx + 1}. ${item.nama}: ${qty > 0 && qty < 0.01 ? roundToPrecision(qty, 4) : qty.toFixed(qty < 1 ? 3 : 2)} ${item.unit} (${f(cost)})`;
       }),
       `----------------------------------------`,
       `${t.standardSheet.kitchenPrepTotalCost.toUpperCase()}: ${f(batchMatCost)}`,
@@ -601,11 +602,11 @@ export default function StandardSheet({
             ))}
 
             <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1">
-              <input
-                type="number"
-                min="1"
+              <DecimalNumberInput
+                min={0.01}
+                step="any"
                 value={batchYield}
-                onChange={(e) => setBatchYield(Math.max(1, parseInt(e.target.value) || 1))}
+                onChangeValue={(val) => setBatchYield(Math.max(0.01, val))}
                 className="w-16 font-mono font-bold text-xs bg-transparent text-slate-900 outline-hidden tabular-nums"
               />
               <span className="text-[11px] text-slate-500 font-mono">{unitLabel}</span>
@@ -702,8 +703,8 @@ export default function StandardSheet({
                   </thead>
                   <tbody className="divide-y divide-slate-200/60 font-mono">
                     {bahanMentah.map((item) => {
-                      const reqQty = item.stdKuantitiPerUnit * validBatchYield;
-                      const itemCost = reqQty * item.stdHargaPerUnit;
+                      const reqQty = roundToPrecision(item.stdKuantitiPerUnit * validBatchYield, 6);
+                      const itemCost = calculateMaterialCost(reqQty, item.unit, item.stdHargaPerUnit, item.hargaUnit);
                       return (
                         <tr key={item.id} className="hover:bg-white transition-colors">
                           <td className="p-3 font-sans font-bold text-slate-800">{item.nama}</td>
@@ -711,7 +712,7 @@ export default function StandardSheet({
                             {item.stdKuantitiPerUnit} {item.unit}
                           </td>
                           <td className="p-3 font-bold text-[#0b3c7a] bg-blue-50/30 tabular-nums">
-                            {reqQty.toFixed(reqQty < 1 ? 3 : 2)} <span className="font-normal text-slate-600">{item.unit}</span>
+                            {reqQty > 0 && reqQty < 0.01 ? roundToPrecision(reqQty, 4) : reqQty.toFixed(reqQty < 1 ? 3 : 2)} <span className="font-normal text-slate-600">{item.unit}</span>
                           </td>
                           <td className="p-3 text-slate-600 text-right tabular-nums">
                             {f(item.stdHargaPerUnit)} / {item.unit}
@@ -729,14 +730,14 @@ export default function StandardSheet({
               {/* Mobile View */}
               <div className="block sm:hidden p-3 space-y-2.5">
                 {bahanMentah.map((item) => {
-                  const reqQty = item.stdKuantitiPerUnit * validBatchYield;
-                  const itemCost = reqQty * item.stdHargaPerUnit;
+                  const reqQty = roundToPrecision(item.stdKuantitiPerUnit * validBatchYield, 6);
+                  const itemCost = calculateMaterialCost(reqQty, item.unit, item.stdHargaPerUnit, item.hargaUnit);
                   return (
                     <div key={item.id} className="p-3 bg-white dark:bg-[#132238] rounded-xl border border-slate-200/70 dark:border-slate-800 space-y-1.5 shadow-2xs">
                       <div className="flex items-center justify-between">
                         <span className="font-bold text-slate-800 dark:text-slate-100 text-xs">{item.nama}</span>
                         <span className="font-mono font-bold text-[#0b3c7a] dark:text-sky-300 text-xs tabular-nums">
-                          {reqQty.toFixed(reqQty < 1 ? 3 : 2)} {item.unit}
+                          {reqQty > 0 && reqQty < 0.01 ? roundToPrecision(reqQty, 4) : reqQty.toFixed(reqQty < 1 ? 3 : 2)} {item.unit}
                         </span>
                       </div>
                       <div className="flex items-center justify-between text-[11px] font-mono text-slate-500 pt-1 border-t border-slate-100 dark:border-slate-800">
@@ -841,12 +842,11 @@ export default function StandardSheet({
                     />
                   </td>
                   <td className="py-3.5 px-4 font-mono text-right">
-                    <input
-                      type="number"
+                    <DecimalNumberInput
+                      min={0}
                       step="any"
-                      inputMode="decimal"
                       value={item.stdKuantitiPerUnit}
-                      onChange={(e) => updateBahan(index, "stdKuantitiPerUnit", parseFloat(e.target.value) || 0)}
+                      onChangeValue={(val) => updateBahan(index, "stdKuantitiPerUnit", val)}
                       onKeyDown={(e) => handleInputEnterKey(e)}
                       className="w-full bg-transparent border-b border-transparent focus:border-blue-500 outline-hidden font-semibold text-slate-700 focus:px-1 py-0.5 text-right tabular-nums text-sm"
                     />
@@ -854,12 +854,11 @@ export default function StandardSheet({
                   <td className="py-3.5 px-4 font-mono text-right">
                     <div className="flex items-center justify-end gap-1">
                       <span className="text-slate-400 text-xs">{config.currency}</span>
-                      <input
-                        type="number"
+                      <DecimalNumberInput
+                        min={0}
                         step="any"
-                        inputMode="decimal"
                         value={item.stdHargaPerUnit}
-                        onChange={(e) => updateBahan(index, "stdHargaPerUnit", parseFloat(e.target.value) || 0)}
+                        onChangeValue={(val) => updateBahan(index, "stdHargaPerUnit", val)}
                         onKeyDown={(e) => handleInputEnterKey(e)}
                         className="w-full bg-transparent border-b border-transparent focus:border-blue-500 outline-hidden font-semibold text-slate-700 focus:px-1 py-0.5 text-right tabular-nums text-sm"
                       />
@@ -922,13 +921,13 @@ export default function StandardSheet({
                   />
                 </td>
                 <td className="py-3 px-4 text-right">
-                  <input
-                    type="number"
+                  <DecimalNumberInput
+                    min={0}
                     step="any"
-                    inputMode="decimal"
+                    emptyWhenZero
                     placeholder="0.05"
-                    value={newBahan.stdKuantitiPerUnit || ""}
-                    onChange={(e) => setNewBahan({ ...newBahan, stdKuantitiPerUnit: parseFloat(e.target.value) || 0 })}
+                    value={newBahan.stdKuantitiPerUnit}
+                    onChangeValue={(val) => setNewBahan({ ...newBahan, stdKuantitiPerUnit: val })}
                     onKeyDown={(e) => handleInputEnterKey(e)}
                     className={`w-full bg-white border rounded-lg px-2.5 py-1.5 font-mono outline-hidden text-right tabular-nums text-sm ${
                       newBahan.nama && newBahan.stdKuantitiPerUnit <= 0 ? "border-rose-400 ring-1 ring-rose-300" : "border-slate-200 focus:border-blue-500"
@@ -939,13 +938,13 @@ export default function StandardSheet({
                   )}
                 </td>
                 <td className="py-3 px-4 text-right">
-                  <input
-                    type="number"
+                  <DecimalNumberInput
+                    min={0}
                     step="any"
-                    inputMode="decimal"
+                    emptyWhenZero
                     placeholder="4.50"
-                    value={newBahan.stdHargaPerUnit || ""}
-                    onChange={(e) => setNewBahan({ ...newBahan, stdHargaPerUnit: parseFloat(e.target.value) || 0 })}
+                    value={newBahan.stdHargaPerUnit}
+                    onChangeValue={(val) => setNewBahan({ ...newBahan, stdHargaPerUnit: val })}
                     onKeyDown={(e) => handleInputEnterKey(e, addBahan)}
                     className={`w-full bg-white border rounded-lg px-2.5 py-1.5 font-mono outline-hidden text-right tabular-nums text-sm ${
                       newBahan.nama && newBahan.stdHargaPerUnit <= 0 ? "border-rose-400 ring-1 ring-rose-300" : "border-slate-200 focus:border-blue-500"
@@ -1035,23 +1034,21 @@ export default function StandardSheet({
                 </div>
                 <div>
                   <label className="text-[10px] font-mono font-bold text-slate-500 uppercase block mb-1 text-left">{t.common.quantity}</label>
-                  <input
-                    type="number"
+                  <DecimalNumberInput
+                    min={0}
                     step="any"
-                    inputMode="decimal"
                     value={item.stdKuantitiPerUnit}
-                    onChange={(e) => updateBahan(index, "stdKuantitiPerUnit", parseFloat(e.target.value) || 0)}
+                    onChangeValue={(val) => updateBahan(index, "stdKuantitiPerUnit", val)}
                     className="w-full bg-white dark:bg-[#132238] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 font-mono font-semibold text-[16px] text-slate-800 dark:text-slate-100 tabular-nums outline-hidden focus:border-blue-500"
                   />
                 </div>
                 <div>
                   <label className="text-[10px] font-mono font-bold text-slate-500 uppercase block mb-1 text-left">{t.common.price} ({config.currency})</label>
-                  <input
-                    type="number"
+                  <DecimalNumberInput
+                    min={0}
                     step="any"
-                    inputMode="decimal"
                     value={item.stdHargaPerUnit}
-                    onChange={(e) => updateBahan(index, "stdHargaPerUnit", parseFloat(e.target.value) || 0)}
+                    onChangeValue={(val) => updateBahan(index, "stdHargaPerUnit", val)}
                     className="w-full bg-white dark:bg-[#132238] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 font-mono font-semibold text-[16px] text-slate-800 dark:text-slate-100 tabular-nums outline-hidden focus:border-blue-500"
                   />
                 </div>
@@ -1116,25 +1113,25 @@ export default function StandardSheet({
               </div>
               <div>
                 <label className="text-[10px] font-mono text-slate-500 font-bold uppercase block mb-1 text-left">{t.common.quantity}</label>
-                <input
-                  type="number"
+                <DecimalNumberInput
+                  min={0}
                   step="any"
-                  inputMode="decimal"
+                  emptyWhenZero
                   placeholder="0.05"
-                  value={newBahan.stdKuantitiPerUnit || ""}
-                  onChange={(e) => setNewBahan({ ...newBahan, stdKuantitiPerUnit: parseFloat(e.target.value) || 0 })}
+                  value={newBahan.stdKuantitiPerUnit}
+                  onChangeValue={(val) => setNewBahan({ ...newBahan, stdKuantitiPerUnit: val })}
                   className="w-full bg-slate-50 dark:bg-[#101c30] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 font-mono text-[16px] text-slate-900 dark:text-slate-100 tabular-nums outline-hidden"
                 />
               </div>
               <div>
                 <label className="text-[10px] font-mono text-slate-500 font-bold uppercase block mb-1 text-left">{t.common.price} ({config.currency || "RM"})</label>
-                <input
-                  type="number"
+                <DecimalNumberInput
+                  min={0}
                   step="any"
-                  inputMode="decimal"
+                  emptyWhenZero
                   placeholder="4.50"
-                  value={newBahan.stdHargaPerUnit || ""}
-                  onChange={(e) => setNewBahan({ ...newBahan, stdHargaPerUnit: parseFloat(e.target.value) || 0 })}
+                  value={newBahan.stdHargaPerUnit}
+                  onChangeValue={(val) => setNewBahan({ ...newBahan, stdHargaPerUnit: val })}
                   className="w-full bg-slate-50 dark:bg-[#101c30] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 font-mono text-[16px] text-slate-900 dark:text-slate-100 tabular-nums outline-hidden"
                 />
               </div>
@@ -1222,12 +1219,11 @@ export default function StandardSheet({
                       />
                     </td>
                     <td className="py-3 px-3 font-mono text-right">
-                      <input
-                        type="number"
+                      <DecimalNumberInput
+                        min={0}
                         step="any"
-                        inputMode="decimal"
                         value={item.stdJamPerUnit}
-                        onChange={(e) => updateBuruh(index, "stdJamPerUnit", parseFloat(e.target.value) || 0)}
+                        onChangeValue={(val) => updateBuruh(index, "stdJamPerUnit", val)}
                         onKeyDown={(e) => handleInputEnterKey(e)}
                         className="w-full bg-transparent border-b border-transparent focus:border-blue-500 outline-hidden font-semibold text-slate-700 focus:px-1 py-0.5 text-right tabular-nums text-xs sm:text-sm"
                       />
@@ -1235,12 +1231,11 @@ export default function StandardSheet({
                     <td className="py-3 px-3 font-mono text-right">
                       <div className="flex items-center justify-end gap-0.5">
                         <span className="text-slate-400">{config.currency}</span>
-                        <input
-                          type="number"
+                        <DecimalNumberInput
+                          min={0}
                           step="any"
-                          inputMode="decimal"
                           value={item.stdKadarPerJam}
-                          onChange={(e) => updateBuruh(index, "stdKadarPerJam", parseFloat(e.target.value) || 0)}
+                          onChangeValue={(val) => updateBuruh(index, "stdKadarPerJam", val)}
                           onKeyDown={(e) => handleInputEnterKey(e)}
                           className="w-full bg-transparent border-b border-transparent focus:border-blue-500 outline-hidden font-semibold text-slate-700 focus:px-1 py-0.5 text-right tabular-nums text-xs sm:text-sm"
                         />
@@ -1291,13 +1286,13 @@ export default function StandardSheet({
                     </div>
                   </td>
                   <td className="py-2.5 px-3 text-right">
-                    <input
-                      type="number"
+                    <DecimalNumberInput
+                      min={0}
                       step="any"
-                      inputMode="decimal"
+                      emptyWhenZero
                       placeholder="0.04"
-                      value={newBuruh.stdJamPerUnit || ""}
-                      onChange={(e) => setNewBuruh({ ...newBuruh, stdJamPerUnit: parseFloat(e.target.value) || 0 })}
+                      value={newBuruh.stdJamPerUnit}
+                      onChangeValue={(val) => setNewBuruh({ ...newBuruh, stdJamPerUnit: val })}
                       onKeyDown={(e) => handleInputEnterKey(e)}
                       className={`w-full bg-white border rounded-md px-2 py-1 outline-hidden font-mono text-right tabular-nums text-xs sm:text-sm ${
                         newBuruh.nama && newBuruh.stdJamPerUnit <= 0 ? "border-rose-400 ring-1 ring-rose-300" : "border-slate-200 focus:border-blue-500"
@@ -1308,13 +1303,13 @@ export default function StandardSheet({
                     )}
                   </td>
                   <td className="py-2.5 px-3 text-right">
-                    <input
-                      type="number"
+                    <DecimalNumberInput
+                      min={0}
                       step="any"
-                      inputMode="decimal"
+                      emptyWhenZero
                       placeholder="8.50"
-                      value={newBuruh.stdKadarPerJam || ""}
-                      onChange={(e) => setNewBuruh({ ...newBuruh, stdKadarPerJam: parseFloat(e.target.value) || 0 })}
+                      value={newBuruh.stdKadarPerJam}
+                      onChangeValue={(val) => setNewBuruh({ ...newBuruh, stdKadarPerJam: val })}
                       onKeyDown={(e) => handleInputEnterKey(e, addBuruh)}
                       className={`w-full bg-white border rounded-md px-2 py-1 outline-hidden font-mono text-right tabular-nums text-xs sm:text-sm ${
                         newBuruh.nama && newBuruh.stdKadarPerJam <= 0 ? "border-rose-400 ring-1 ring-rose-300" : "border-slate-200 focus:border-blue-500"
@@ -1395,23 +1390,21 @@ export default function StandardSheet({
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
                     <label className="text-[10px] font-mono font-bold text-slate-500 uppercase block mb-1 text-left">{t.standardSheet.laborHours}</label>
-                    <input
-                      type="number"
+                    <DecimalNumberInput
+                      min={0}
                       step="any"
-                      inputMode="decimal"
                       value={item.stdJamPerUnit}
-                      onChange={(e) => updateBuruh(index, "stdJamPerUnit", parseFloat(e.target.value) || 0)}
+                      onChangeValue={(val) => updateBuruh(index, "stdJamPerUnit", val)}
                       className="w-full bg-white dark:bg-[#132238] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 font-mono font-semibold text-[16px] text-slate-800 dark:text-slate-100 tabular-nums outline-hidden focus:border-blue-500"
                     />
                   </div>
                   <div>
                     <label className="text-[10px] font-mono font-bold text-slate-500 uppercase block mb-1 text-left">{t.standardSheet.hourlyRateLabel} ({config.currency})</label>
-                    <input
-                      type="number"
+                    <DecimalNumberInput
+                      min={0}
                       step="any"
-                      inputMode="decimal"
                       value={item.stdKadarPerJam}
-                      onChange={(e) => updateBuruh(index, "stdKadarPerJam", parseFloat(e.target.value) || 0)}
+                      onChangeValue={(val) => updateBuruh(index, "stdKadarPerJam", val)}
                       className="w-full bg-white dark:bg-[#132238] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 font-mono font-semibold text-[16px] text-slate-800 dark:text-slate-100 tabular-nums outline-hidden focus:border-blue-500"
                     />
                   </div>
@@ -1465,25 +1458,25 @@ export default function StandardSheet({
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="text-[10px] font-mono text-slate-500 font-bold uppercase block mb-1 text-left">{t.standardSheet.laborHours}</label>
-                  <input
-                    type="number"
+                  <DecimalNumberInput
+                    min={0}
                     step="any"
-                    inputMode="decimal"
+                    emptyWhenZero
                     placeholder="0.04"
-                    value={newBuruh.stdJamPerUnit || ""}
-                    onChange={(e) => setNewBuruh({ ...newBuruh, stdJamPerUnit: parseFloat(e.target.value) || 0 })}
+                    value={newBuruh.stdJamPerUnit}
+                    onChangeValue={(val) => setNewBuruh({ ...newBuruh, stdJamPerUnit: val })}
                     className="w-full bg-slate-50 dark:bg-[#101c30] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 font-mono text-[16px] text-slate-900 dark:text-slate-100 tabular-nums outline-hidden"
                   />
                 </div>
                 <div>
                   <label className="text-[10px] font-mono text-slate-500 font-bold uppercase block mb-1 text-left">{t.standardSheet.hourlyRateLabel} ({config.currency || "RM"})</label>
-                  <input
-                    type="number"
+                  <DecimalNumberInput
+                    min={0}
                     step="any"
-                    inputMode="decimal"
+                    emptyWhenZero
                     placeholder="8.50"
-                    value={newBuruh.stdKadarPerJam || ""}
-                    onChange={(e) => setNewBuruh({ ...newBuruh, stdKadarPerJam: parseFloat(e.target.value) || 0 })}
+                    value={newBuruh.stdKadarPerJam}
+                    onChangeValue={(val) => setNewBuruh({ ...newBuruh, stdKadarPerJam: val })}
                     className="w-full bg-slate-50 dark:bg-[#101c30] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 font-mono text-[16px] text-slate-900 dark:text-slate-100 tabular-nums outline-hidden"
                   />
                 </div>
@@ -1538,12 +1531,11 @@ export default function StandardSheet({
                     <td className="py-3 px-4 font-mono text-right">
                       <div className="flex items-center justify-end gap-1">
                         <span className="text-slate-400">{config.currency}</span>
-                        <input
-                          type="number"
+                        <DecimalNumberInput
+                          min={0}
                           step="any"
-                          inputMode="decimal"
                           value={item.stdKosPerUnit}
-                          onChange={(e) => updateOHB(index, "stdKosPerUnit", parseFloat(e.target.value) || 0)}
+                          onChangeValue={(val) => updateOHB(index, "stdKosPerUnit", val)}
                           onKeyDown={(e) => handleInputEnterKey(e)}
                           className="w-full bg-transparent border-b border-transparent focus:border-blue-500 outline-hidden font-semibold text-slate-700 focus:px-1 py-0.5 text-right tabular-nums text-xs sm:text-sm"
                         />
@@ -1590,13 +1582,13 @@ export default function StandardSheet({
                     </div>
                   </td>
                   <td className="py-2.5 px-4 text-right">
-                    <input
-                      type="number"
+                    <DecimalNumberInput
+                      min={0}
                       step="any"
-                      inputMode="decimal"
+                      emptyWhenZero
                       placeholder="0.10"
-                      value={newOHB.stdKosPerUnit || ""}
-                      onChange={(e) => setNewOHB({ ...newOHB, stdKosPerUnit: parseFloat(e.target.value) || 0 })}
+                      value={newOHB.stdKosPerUnit}
+                      onChangeValue={(val) => setNewOHB({ ...newOHB, stdKosPerUnit: val })}
                       onKeyDown={(e) => handleInputEnterKey(e, addOHB)}
                       className="w-full bg-white border border-slate-200 focus:border-blue-500 rounded-md px-2 py-1 outline-hidden font-mono text-right tabular-nums text-xs sm:text-sm"
                     />
@@ -1639,12 +1631,11 @@ export default function StandardSheet({
 
                 <div>
                   <label className="text-[10px] font-mono font-bold text-slate-500 uppercase block mb-1 text-left">{t.standardSheet.varOhRate} ({config.currency})</label>
-                  <input
-                    type="number"
+                  <DecimalNumberInput
+                    min={0}
                     step="any"
-                    inputMode="decimal"
                     value={item.stdKosPerUnit}
-                    onChange={(e) => updateOHB(index, "stdKosPerUnit", parseFloat(e.target.value) || 0)}
+                    onChangeValue={(val) => updateOHB(index, "stdKosPerUnit", val)}
                     className="w-full bg-white dark:bg-[#132238] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 font-mono font-semibold text-[16px] text-slate-800 dark:text-slate-100 tabular-nums outline-hidden focus:border-blue-500"
                   />
                 </div>
@@ -1688,13 +1679,13 @@ export default function StandardSheet({
 
               <div>
                 <label className="text-[10px] font-mono text-slate-500 font-bold uppercase block mb-1 text-left">{t.standardSheet.varOhRate} ({config.currency || "RM"})</label>
-                <input
-                  type="number"
+                <DecimalNumberInput
+                  min={0}
                   step="any"
-                  inputMode="decimal"
+                  emptyWhenZero
                   placeholder="0.10"
-                  value={newOHB.stdKosPerUnit || ""}
-                  onChange={(e) => setNewOHB({ ...newOHB, stdKosPerUnit: parseFloat(e.target.value) || 0 })}
+                  value={newOHB.stdKosPerUnit}
+                  onChangeValue={(val) => setNewOHB({ ...newOHB, stdKosPerUnit: val })}
                   className="w-full bg-slate-50 dark:bg-[#101c30] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 font-mono text-[16px] text-slate-900 dark:text-slate-100 tabular-nums outline-hidden"
                 />
               </div>
@@ -1750,12 +1741,11 @@ export default function StandardSheet({
                   <td className="py-3.5 px-4 font-mono text-right">
                     <div className="flex items-center justify-end gap-1">
                       <span className="text-slate-400">{config.currency}</span>
-                      <input
-                        type="number"
+                      <DecimalNumberInput
+                        min={0}
                         step="any"
-                        inputMode="decimal"
                         value={item.stdKosMingguan}
-                        onChange={(e) => updateOHT(index, "stdKosMingguan", parseFloat(e.target.value) || 0)}
+                        onChangeValue={(val) => updateOHT(index, "stdKosMingguan", val)}
                         onKeyDown={(e) => handleInputEnterKey(e)}
                         className="w-full bg-transparent border-b border-transparent focus:border-blue-500 outline-hidden font-semibold text-slate-700 focus:px-1 py-0.5 text-right tabular-nums text-sm"
                       />
@@ -1802,13 +1792,13 @@ export default function StandardSheet({
                   </div>
                 </td>
                 <td className="py-3 px-4 text-right">
-                  <input
-                    type="number"
+                  <DecimalNumberInput
+                    min={0}
                     step="any"
-                    inputMode="decimal"
+                    emptyWhenZero
                     placeholder="30.00"
-                    value={newOHT.stdKosMingguan || ""}
-                    onChange={(e) => setNewOHT({ ...newOHT, stdKosMingguan: parseFloat(e.target.value) || 0 })}
+                    value={newOHT.stdKosMingguan}
+                    onChangeValue={(val) => setNewOHT({ ...newOHT, stdKosMingguan: val })}
                     onKeyDown={(e) => handleInputEnterKey(e, addOHT)}
                     className="w-full bg-white border border-slate-200 focus:border-blue-500 rounded-lg px-2.5 py-1.5 font-mono outline-hidden text-right tabular-nums text-sm"
                   />
@@ -1851,12 +1841,11 @@ export default function StandardSheet({
 
               <div>
                 <label className="text-[10px] font-mono font-bold text-slate-500 uppercase block mb-1 text-left">{t.standardSheet.weeklyCostLabel} ({config.currency})</label>
-                <input
-                  type="number"
+                <DecimalNumberInput
+                  min={0}
                   step="any"
-                  inputMode="decimal"
                   value={item.stdKosMingguan}
-                  onChange={(e) => updateOHT(index, "stdKosMingguan", parseFloat(e.target.value) || 0)}
+                  onChangeValue={(val) => updateOHT(index, "stdKosMingguan", val)}
                   className="w-full bg-white dark:bg-[#132238] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 font-mono font-semibold text-[16px] text-slate-800 dark:text-slate-100 tabular-nums outline-hidden focus:border-blue-500"
                 />
               </div>
@@ -1900,13 +1889,13 @@ export default function StandardSheet({
 
             <div>
               <label className="text-[10px] font-mono text-slate-500 font-bold uppercase block mb-1 text-left">{t.standardSheet.weeklyCostLabel} ({config.currency || "RM"})</label>
-              <input
-                type="number"
+              <DecimalNumberInput
+                min={0}
                 step="any"
-                inputMode="decimal"
+                emptyWhenZero
                 placeholder="50.00"
-                value={newOHT.stdKosMingguan || ""}
-                onChange={(e) => setNewOHT({ ...newOHT, stdKosMingguan: parseFloat(e.target.value) || 0 })}
+                value={newOHT.stdKosMingguan}
+                onChangeValue={(val) => setNewOHT({ ...newOHT, stdKosMingguan: val })}
                 className="w-full bg-slate-50 dark:bg-[#101c30] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 font-mono text-[16px] text-slate-900 dark:text-slate-100 tabular-nums outline-hidden"
               />
             </div>

@@ -6,9 +6,10 @@
 import { BahanMentah, BuruhLangsung, OverheadBerubah, OverheadTetap, KonfigurasiSistem } from "../types";
 import { convertUnit, normalizeUnit, areUnitsCompatible } from "./mrcostEngine";
 import { tr, getStoredLanguage, type Language } from "./i18n";
+import { roundToPrecision, formatCurrencyRM } from "./financialColors";
 
-// Re-export unit intelligence utilities
-export { convertUnit, normalizeUnit, areUnitsCompatible };
+// Re-export unit intelligence and precision utilities
+export { convertUnit, normalizeUnit, areUnitsCompatible, roundToPrecision, formatCurrencyRM };
 
 /**
  * Safely sanitizes numeric values to prevent NaN, Infinity, and undefined.
@@ -45,19 +46,19 @@ export function calculateMaterialCost(
 
   // If price unit is omitted or identical to quantity unit
   if (!priceUnit || qUnit.toLowerCase() === pUnit.toLowerCase()) {
-    return safeQ * safeP;
+    return roundToPrecision(safeQ * safeP, 6);
   }
 
   // Convert quantity to price unit if compatible (e.g. 500 ml to L, 500 g to kg)
   if (areUnitsCompatible(qUnit, pUnit)) {
     const conv = convertUnit(safeQ, qUnit, pUnit);
     if (conv.success && typeof conv.convertedValue === "number") {
-      return conv.convertedValue * safeP;
+      return roundToPrecision(conv.convertedValue * safeP, 6);
     }
   }
 
   // Safe fallback if units are distinct custom counters
-  return safeQ * safeP;
+  return roundToPrecision(safeQ * safeP, 6);
 }
 
 /**
@@ -79,15 +80,15 @@ export function resolveLaborHours(timeValue: number, unitMasa: string = "jam"): 
 
   const unit = (unitMasa || "jam").trim().toLowerCase();
   if (unit === "minit" || unit === "min" || unit === "minute" || unit === "minutes" || unit === "m") {
-    return safeVal / 60;
+    return roundToPrecision(safeVal / 60, 6);
   }
   if (unit === "saat" || unit === "sec" || unit === "second" || unit === "seconds" || unit === "s") {
-    return safeVal / 3600;
+    return roundToPrecision(safeVal / 3600, 6);
   }
   if (unit === "hari" || unit === "day" || unit === "days") {
-    return safeVal * 24;
+    return roundToPrecision(safeVal * 24, 6);
   }
-  return safeVal;
+  return roundToPrecision(safeVal, 6);
 }
 
 /**
@@ -109,7 +110,7 @@ export function calculateLaborCost(
 ): number {
   const hours = resolveLaborHours(timeValue, unitMasa);
   const rate = Math.max(0, safeNum(hourlyRate));
-  return hours * rate;
+  return roundToPrecision(hours * rate, 6);
 }
 
 /**
@@ -123,18 +124,18 @@ export function calculateLaborCost(
  */
 export function convertToStdUnit(val: number, fromUnit?: string, toStdUnit?: string): number {
   const safeVal = safeNum(val);
-  if (!fromUnit || !toStdUnit) return safeVal;
+  if (!fromUnit || !toStdUnit) return roundToPrecision(safeVal, 6);
   const fUnit = fromUnit.trim();
   const tUnit = toStdUnit.trim();
-  if (fUnit.toLowerCase() === tUnit.toLowerCase()) return safeVal;
+  if (fUnit.toLowerCase() === tUnit.toLowerCase()) return roundToPrecision(safeVal, 6);
 
   if (areUnitsCompatible(fUnit, tUnit)) {
     const conv = convertUnit(safeVal, fUnit, tUnit);
     if (conv.success && typeof conv.convertedValue === "number") {
-      return conv.convertedValue;
+      return roundToPrecision(conv.convertedValue, 6);
     }
   }
-  return safeVal;
+  return roundToPrecision(safeVal, 6);
 }
 
 export interface RingkasanKos {
@@ -173,53 +174,73 @@ export function kiraRingkasanKosStandard(
   overheadTetap: OverheadTetap[]
 ): RingkasanKos {
   // Kuantiti kelompok pengeluaran piawai (cth: 20 bekas)
-  const batchQty = Math.max(1, safeNum(config.kuantitiPengeluaranPiawai || 1));
+  const batchQty = Math.max(0.01, safeNum(config.kuantitiPengeluaranPiawai || 1));
   const batchUnit = config.unitPengeluaran || config.unitProduk || "units";
   const Q = Math.max(0, safeNum(config.sasaranKuantitiStandard));
 
   // 1. Kos Bahan Mentah Kelompok Piawai = sum(calculateMaterialCost)
-  // Kuantiti bahan mentah adalah untuk keseluruhan kelompok pengeluaran (cth: 3kg tepung, 1.5kg mentega, 2kg coklat)
-  const kosBahanKelompok = bahanMentah.reduce(
-    (sum, item) => sum + calculateMaterialCost(item.stdKuantitiPerUnit, item.unit, item.stdHargaPerUnit, item.hargaUnit),
-    0
+  const kosBahanKelompok = roundToPrecision(
+    bahanMentah.reduce(
+      (sum, item) => sum + calculateMaterialCost(item.stdKuantitiPerUnit, item.unit, item.stdHargaPerUnit, item.hargaUnit),
+      0
+    ),
+    6
   );
 
   // 2. Kos Buruh Langsung Kelompok Piawai
-  const kosBuruhKelompok = buruhLangsung.reduce(
-    (sum, item) => sum + calculateLaborCost(item.stdJamPerUnit, item.unitMasa || "jam", item.stdKadarPerJam),
-    0
+  const kosBuruhKelompok = roundToPrecision(
+    buruhLangsung.reduce(
+      (sum, item) => sum + calculateLaborCost(item.stdJamPerUnit, item.unitMasa || "jam", item.stdKadarPerJam),
+      0
+    ),
+    6
   );
 
   // 3. Kos Overhead Berubah Kelompok Piawai
-  const kosOverheadBerubahKelompok = overheadBerubah.reduce(
-    (sum, item) => sum + safeNum(item.stdKosPerUnit),
-    0
+  const kosOverheadBerubahKelompok = roundToPrecision(
+    overheadBerubah.reduce(
+      (sum, item) => sum + safeNum(item.stdKosPerUnit),
+      0
+    ),
+    6
   );
 
   // 4. Kos Tetap Mingguan = sum(stdKosMingguan)
-  const jumlahKosTetapMingguan = overheadTetap.reduce(
-    (sum, item) => sum + safeNum(item.stdKosMingguan),
-    0
+  const jumlahKosTetapMingguan = roundToPrecision(
+    overheadTetap.reduce(
+      (sum, item) => sum + safeNum(item.stdKosMingguan),
+      0
+    ),
+    6
   );
 
   // Kos Tetap dialokasikan kepada satu kelompok pengeluaran
-  const kosOverheadTetapKelompok = Q > 0 ? (jumlahKosTetapMingguan / Q) * batchQty : (jumlahKosTetapMingguan > 0 ? jumlahKosTetapMingguan : 0);
+  const kosOverheadTetapKelompok = roundToPrecision(
+    Q > 0 ? (jumlahKosTetapMingguan / Q) * batchQty : (jumlahKosTetapMingguan > 0 ? jumlahKosTetapMingguan : 0),
+    6
+  );
 
   // Jumlah Kos Pengeluaran Piawai Kelompok = Bahan + Buruh + Overhed
-  const jumlahKosPengeluaranKelompok = kosBahanKelompok + kosBuruhKelompok + kosOverheadBerubahKelompok + kosOverheadTetapKelompok;
+  const jumlahKosPengeluaranKelompok = roundToPrecision(
+    kosBahanKelompok + kosBuruhKelompok + kosOverheadBerubahKelompok + kosOverheadTetapKelompok,
+    6
+  );
 
   // Kos Seunit Piawai (Unit Cost = Jumlah Kos Kelompok / Kuantiti Kelompok)
-  const kosPenuhSeunit = jumlahKosPengeluaranKelompok / batchQty;
-  const bahanMentahSemangkuk = kosBahanKelompok / batchQty;
-  const buruhLangsungSemangkuk = kosBuruhKelompok / batchQty;
-  const overheadBerubahSemangkuk = kosOverheadBerubahKelompok / batchQty;
-  const jumlahKosBerubahSemangkuk = bahanMentahSemangkuk + buruhLangsungSemangkuk + overheadBerubahSemangkuk;
+  const kosPenuhSeunit = roundToPrecision(jumlahKosPengeluaranKelompok / batchQty, 6);
+  const bahanMentahSemangkuk = roundToPrecision(kosBahanKelompok / batchQty, 6);
+  const buruhLangsungSemangkuk = roundToPrecision(kosBuruhKelompok / batchQty, 6);
+  const overheadBerubahSemangkuk = roundToPrecision(kosOverheadBerubahKelompok / batchQty, 6);
+  const jumlahKosBerubahSemangkuk = roundToPrecision(
+    bahanMentahSemangkuk + buruhLangsungSemangkuk + overheadBerubahSemangkuk,
+    6
+  );
 
   const effectiveWeeklyQty = Q > 0 ? Q : batchQty;
-  const jumlahKosBerubahMingguan = jumlahKosBerubahSemangkuk * effectiveWeeklyQty;
-  const jumlahKosKeseluruhanMingguan = jumlahKosBerubahMingguan + jumlahKosTetapMingguan;
-  const jumlahHasilMingguan = safeNum(config.hargaJualanStandard) * effectiveWeeklyQty;
-  const untungBersihMingguan = jumlahHasilMingguan - jumlahKosKeseluruhanMingguan;
+  const jumlahKosBerubahMingguan = roundToPrecision(jumlahKosBerubahSemangkuk * effectiveWeeklyQty, 6);
+  const jumlahKosKeseluruhanMingguan = roundToPrecision(jumlahKosBerubahMingguan + jumlahKosTetapMingguan, 6);
+  const jumlahHasilMingguan = roundToPrecision(safeNum(config.hargaJualanStandard) * effectiveWeeklyQty, 6);
+  const untungBersihMingguan = roundToPrecision(jumlahHasilMingguan - jumlahKosKeseluruhanMingguan, 6);
 
   return {
     kuantitiKelompok: batchQty,
@@ -308,57 +329,81 @@ export function kiraRingkasanKosSebenar(
   overheadBerubah: OverheadBerubah[],
   overheadTetap: OverheadTetap[]
 ): RingkasanKos {
-  const batchQty = Math.max(1, safeNum(config.kuantitiPengeluaranSebenar || config.kuantitiPengeluaranPiawai || 1));
+  const batchQty = Math.max(0.01, safeNum(config.kuantitiPengeluaranSebenar || config.kuantitiPengeluaranPiawai || 1));
   const batchUnit = config.unitPengeluaran || config.unitProduk || "units";
   const Q = Math.max(0, safeNum(config.kuantitiSebenarDijual));
 
   // 1. Kos Bahan Mentah Sebenar = Kuantiti bahan sebenar × Harga sebenar bagi kelompok
-  const kosBahanKelompok = bahanMentah.reduce((sum, item) => {
-    const unitActual = item.sebenarUnit || item.unit || "unit";
-    const priceUnitActual = item.sebenarHargaUnit || item.hargaUnit || unitActual;
-    const ap = safeNum(item.sebenarHargaPerUnit);
-    const aq = safeNum(item.sebenarKuantitiJumlah);
-    return sum + calculateMaterialCost(aq, unitActual, ap, priceUnitActual);
-  }, 0);
+  const kosBahanKelompok = roundToPrecision(
+    bahanMentah.reduce((sum, item) => {
+      const unitActual = item.sebenarUnit || item.unit || "unit";
+      const priceUnitActual = item.sebenarHargaUnit || item.hargaUnit || unitActual;
+      const ap = safeNum(item.sebenarHargaPerUnit);
+      const aq = safeNum(item.sebenarKuantitiJumlah);
+      return sum + calculateMaterialCost(aq, unitActual, ap, priceUnitActual);
+    }, 0),
+    6
+  );
 
   // 2. Kos Buruh Sebenar = Jam bekerja sebenar × Kadar upah sejam
-  const kosBuruhKelompok = buruhLangsung.reduce((sum, item) => {
-    const unitMasa = item.sebenarUnitMasa || item.unitMasa || "jam";
-    const ar = safeNum(item.sebenarKadarPerJam);
-    const ah = safeNum(item.sebenarJamJumlah);
-    return sum + calculateLaborCost(ah, unitMasa, ar);
-  }, 0);
+  const kosBuruhKelompok = roundToPrecision(
+    buruhLangsung.reduce((sum, item) => {
+      const unitMasa = item.sebenarUnitMasa || item.unitMasa || "jam";
+      const ar = safeNum(item.sebenarKadarPerJam);
+      const ah = safeNum(item.sebenarJamJumlah);
+      return sum + calculateLaborCost(ah, unitMasa, ar);
+    }, 0),
+    6
+  );
 
   // 3. Kos Overhead Berubah Sebenar
-  const kosOverheadBerubahKelompok = overheadBerubah.reduce((sum, item) => {
-    return sum + safeNum(item.sebenarKosJumlah);
-  }, 0);
+  const kosOverheadBerubahKelompok = roundToPrecision(
+    overheadBerubah.reduce((sum, item) => {
+      return sum + safeNum(item.sebenarKosJumlah);
+    }, 0),
+    6
+  );
 
   // 4. Kos Tetap Sebenar
-  const jumlahKosTetapMingguan = overheadTetap.reduce(
-    (sum, item) => sum + safeNum(item.sebenarKosJumlah),
-    0
+  const jumlahKosTetapMingguan = roundToPrecision(
+    overheadTetap.reduce(
+      (sum, item) => sum + safeNum(item.sebenarKosJumlah),
+      0
+    ),
+    6
   );
-  const kosOverheadTetapKelompok = Q > 0 ? (jumlahKosTetapMingguan / Q) * batchQty : (jumlahKosTetapMingguan > 0 ? jumlahKosTetapMingguan : 0);
+  const kosOverheadTetapKelompok = roundToPrecision(
+    Q > 0 ? (jumlahKosTetapMingguan / Q) * batchQty : (jumlahKosTetapMingguan > 0 ? jumlahKosTetapMingguan : 0),
+    6
+  );
 
   // Jumlah kos pengeluaran sebenar = Bahan + Buruh + Overhead
-  const jumlahKosPengeluaranKelompok = kosBahanKelompok + kosBuruhKelompok + kosOverheadBerubahKelompok + kosOverheadTetapKelompok;
+  const jumlahKosPengeluaranKelompok = roundToPrecision(
+    kosBahanKelompok + kosBuruhKelompok + kosOverheadBerubahKelompok + kosOverheadTetapKelompok,
+    6
+  );
 
   // Kos Seunit Sebenar
-  const kosPenuhSeunit = jumlahKosPengeluaranKelompok / batchQty;
-  const bahanMentahSemangkuk = kosBahanKelompok / batchQty;
-  const buruhLangsungSemangkuk = kosBuruhKelompok / batchQty;
-  const overheadBerubahSemangkuk = kosOverheadBerubahKelompok / batchQty;
-  const jumlahKosBerubahSemangkuk = bahanMentahSemangkuk + buruhLangsungSemangkuk + overheadBerubahSemangkuk;
+  const kosPenuhSeunit = roundToPrecision(jumlahKosPengeluaranKelompok / batchQty, 6);
+  const bahanMentahSemangkuk = roundToPrecision(kosBahanKelompok / batchQty, 6);
+  const buruhLangsungSemangkuk = roundToPrecision(kosBuruhKelompok / batchQty, 6);
+  const overheadBerubahSemangkuk = roundToPrecision(kosOverheadBerubahKelompok / batchQty, 6);
+  const jumlahKosBerubahSemangkuk = roundToPrecision(
+    bahanMentahSemangkuk + buruhLangsungSemangkuk + overheadBerubahSemangkuk,
+    6
+  );
 
   const effectiveWeeklyQty = Q > 0 ? Q : batchQty;
-  const jumlahKosBerubahMingguan = (Q > 0 && Q !== batchQty)
-    ? jumlahKosBerubahSemangkuk * Q
-    : (kosBahanKelompok + kosBuruhKelompok + kosOverheadBerubahKelompok);
+  const jumlahKosBerubahMingguan = roundToPrecision(
+    (Q > 0 && Q !== batchQty)
+      ? jumlahKosBerubahSemangkuk * Q
+      : (kosBahanKelompok + kosBuruhKelompok + kosOverheadBerubahKelompok),
+    6
+  );
 
-  const jumlahKosKeseluruhanMingguan = jumlahKosBerubahMingguan + jumlahKosTetapMingguan;
-  const jumlahHasilMingguan = safeNum(config.hargaJualanSebenar) * effectiveWeeklyQty;
-  const untungBersihMingguan = jumlahHasilMingguan - jumlahKosKeseluruhanMingguan;
+  const jumlahKosKeseluruhanMingguan = roundToPrecision(jumlahKosBerubahMingguan + jumlahKosTetapMingguan, 6);
+  const jumlahHasilMingguan = roundToPrecision(safeNum(config.hargaJualanSebenar) * effectiveWeeklyQty, 6);
+  const untungBersihMingguan = roundToPrecision(jumlahHasilMingguan - jumlahKosKeseluruhanMingguan, 6);
 
   return {
     kuantitiKelompok: batchQty,
@@ -421,7 +466,7 @@ export function analisisVariansBahan(
     const { total: totalAqRaw } = resolveActualQty(item.sebenarKuantitiJumlah, item.stdKuantitiPerUnit, Q);
 
     // Standard allowed quantity in standard unit
-    const stdKuantitiDibenarkan = sqUnit * Q;
+    const stdKuantitiDibenarkan = roundToPrecision(sqUnit * Q, 6);
     const kosStandardDibenarkan = calculateMaterialCost(stdKuantitiDibenarkan, stdUnit, sp, stdPriceUnit);
 
     // Actual cost incurred
@@ -432,13 +477,13 @@ export function analisisVariansBahan(
 
     // Quantity / Usage Variance: (AQ_std - SQ_allowed) * SP_effective
     const effectiveSpPerStdUnit = calculateMaterialCost(1, stdUnit, sp, stdPriceUnit);
-    const variansPenggunaan = (totalAqInStdUnit - stdKuantitiDibenarkan) * effectiveSpPerStdUnit;
+    const variansPenggunaan = roundToPrecision((totalAqInStdUnit - stdKuantitiDibenarkan) * effectiveSpPerStdUnit, 6);
 
     // Price Variance: Kos Sebenar - (AQ_in_std * SP_effective)
-    const variansHarga = kosSebenar - (totalAqInStdUnit * effectiveSpPerStdUnit);
+    const variansHarga = roundToPrecision(kosSebenar - (totalAqInStdUnit * effectiveSpPerStdUnit), 6);
 
     // Total Variance: Kos Sebenar - Kos Standard Dibenarkan
-    const variansJumlah = kosSebenar - kosStandardDibenarkan;
+    const variansJumlah = roundToPrecision(kosSebenar - kosStandardDibenarkan, 6);
 
     return {
       id: item.id,
@@ -454,9 +499,9 @@ export function analisisVariansBahan(
       variansHarga,
       variansPenggunaan,
       variansJumlah,
-      keadaanHarga: variansHarga > 0.001 ? "U" : "F",
-      keadaanPenggunaan: variansPenggunaan > 0.001 ? "U" : "F",
-      keadaanJumlah: variansJumlah > 0.001 ? "U" : "F",
+      keadaanHarga: variansHarga > 0.00001 ? "U" : "F",
+      keadaanPenggunaan: variansPenggunaan > 0.00001 ? "U" : "F",
+      keadaanJumlah: variansJumlah > 0.00001 ? "U" : "F",
     };
   });
 }
@@ -501,17 +546,17 @@ export function analisisVariansBuruh(
     const shUnitInHours = resolveLaborHours(shUnit, stdUnitMasa);
     const totalAhInHours = resolveLaborHours(totalAhRaw, actUnitMasa);
 
-    const stdJamDibenarkan = shUnitInHours * Q;
-    const kosStandardDibenarkan = stdJamDibenarkan * sr;
-    const kosSebenar = totalAhInHours * ar;
+    const stdJamDibenarkan = roundToPrecision(shUnitInHours * Q, 6);
+    const kosStandardDibenarkan = roundToPrecision(stdJamDibenarkan * sr, 6);
+    const kosSebenar = roundToPrecision(totalAhInHours * ar, 6);
 
     // Rate Variance: (AR - SR) * AH_hours
-    const variansKadar = (ar - sr) * totalAhInHours;
+    const variansKadar = roundToPrecision((ar - sr) * totalAhInHours, 6);
 
     // Efficiency Variance: (AH_hours - SH_dibenarkan) * SR
-    const variansKecekapan = (totalAhInHours - stdJamDibenarkan) * sr;
+    const variansKecekapan = roundToPrecision((totalAhInHours - stdJamDibenarkan) * sr, 6);
 
-    const variansJumlah = kosSebenar - kosStandardDibenarkan;
+    const variansJumlah = roundToPrecision(kosSebenar - kosStandardDibenarkan, 6);
 
     return {
       id: item.id,
@@ -526,9 +571,9 @@ export function analisisVariansBuruh(
       variansKadar,
       variansKecekapan,
       variansJumlah,
-      keadaanKadar: variansKadar > 0.001 ? "U" : "F",
-      keadaanKecekapan: variansKecekapan > 0.001 ? "U" : "F",
-      keadaanJumlah: variansJumlah > 0.001 ? "U" : "F",
+      keadaanKadar: variansKadar > 0.00001 ? "U" : "F",
+      keadaanKecekapan: variansKecekapan > 0.00001 ? "U" : "F",
+      keadaanJumlah: variansJumlah > 0.00001 ? "U" : "F",
     };
   });
 }
@@ -554,8 +599,8 @@ export function analisisVariansOverheadBerubah(
     const actualKosInput = safeNum(item.sebenarKosJumlah);
     const { total: totalActualKos } = resolveActualOverhead(actualKosInput, stdKos, Q);
 
-    const kosStandardDibenarkan = stdKos * Q;
-    const variansSimbahan = totalActualKos - kosStandardDibenarkan;
+    const kosStandardDibenarkan = roundToPrecision(stdKos * Q, 6);
+    const variansSimbahan = roundToPrecision(totalActualKos - kosStandardDibenarkan, 6);
 
     return {
       id: item.id,
@@ -564,7 +609,7 @@ export function analisisVariansOverheadBerubah(
       sebenarKosJumlah: actualKosInput,
       kosStandardDibenarkan,
       variansSimbahan,
-      keadaan: variansSimbahan > 0.001 ? "U" : "F",
+      keadaan: variansSimbahan > 0.00001 ? "U" : "F",
     };
   });
 }
@@ -585,7 +630,7 @@ export function analisisVariansOverheadTetap(
   return overheadTetap.map(item => {
     const budget = safeNum(item.stdKosMingguan);
     const actual = safeNum(item.sebenarKosJumlah);
-    const variansPerbelanjaan = actual - budget;
+    const variansPerbelanjaan = roundToPrecision(actual - budget, 6);
 
     return {
       id: item.id,
@@ -593,7 +638,7 @@ export function analisisVariansOverheadTetap(
       stdKosMingguan: budget,
       sebenarKosJumlah: actual,
       variansPerbelanjaan,
-      keadaan: variansPerbelanjaan > 0.001 ? "U" : "F",
+      keadaan: variansPerbelanjaan > 0.00001 ? "U" : "F",
     };
   });
 }
@@ -632,10 +677,10 @@ export function kiraAnalisisBEP(
   const safeVarCost = Math.max(0, safeNum(variableCostPerUnit));
   const safeSalesQty = Math.max(0, safeNum(salesQuantity));
 
-  const marginCarumanMangkuk = safePrice - safeVarCost;
-  const nisbahMarginCaruman = safePrice > 0 ? marginCarumanMangkuk / safePrice : 0;
+  const marginCarumanMangkuk = roundToPrecision(safePrice - safeVarCost, 6);
+  const nisbahMarginCaruman = safePrice > 0 ? roundToPrecision(marginCarumanMangkuk / safePrice, 6) : 0;
   
-  const isAttainable = marginCarumanMangkuk > 0.0001;
+  const isAttainable = marginCarumanMangkuk > 0.00001;
 
   let bepMangkuk = 0;
   let bepRM = 0;
@@ -645,11 +690,11 @@ export function kiraAnalisisBEP(
   let statusMessage = tr(effectiveLang, "bep.attainable");
 
   if (isAttainable) {
-    bepMangkuk = safeFixed / marginCarumanMangkuk;
-    bepRM = bepMangkuk * safePrice;
-    marginKeselamatanUnit = safeSalesQty - bepMangkuk;
-    marginKeselamatanPeratus = safeSalesQty > 0 ? (marginKeselamatanUnit / safeSalesQty) * 100 : 0;
-  } else if (Math.abs(marginCarumanMangkuk) <= 0.0001) {
+    bepMangkuk = roundToPrecision(safeFixed / marginCarumanMangkuk, 6);
+    bepRM = roundToPrecision(bepMangkuk * safePrice, 6);
+    marginKeselamatanUnit = roundToPrecision(safeSalesQty - bepMangkuk, 6);
+    marginKeselamatanPeratus = safeSalesQty > 0 ? roundToPrecision((marginKeselamatanUnit / safeSalesQty) * 100, 6) : 0;
+  } else if (Math.abs(marginCarumanMangkuk) <= 0.00001) {
     status = "zero_margin";
     statusMessage = tr(effectiveLang, "bep.zeroMargin");
   } else {
@@ -683,33 +728,14 @@ export function kiraProfitMargin(sellingPrice: number, totalCost: number): numbe
   const sp = safeNum(sellingPrice);
   const cost = safeNum(totalCost);
   if (sp <= 0) return 0;
-  return ((sp - cost) / sp) * 100;
+  return roundToPrecision(((sp - cost) / sp) * 100, 6);
 }
 
 export function kiraMarkup(sellingPrice: number, totalCost: number): number {
   const sp = safeNum(sellingPrice);
   const cost = safeNum(totalCost);
   if (cost <= 0) return 0;
-  return ((sp - cost) / cost) * 100;
-}
-
-/**
- * Format currency with full standard Malaysian Ringgit formatting.
- * Supports realistic business values and large amounts (e.g. 2,000,000.00 -> RM 2,000,000.00).
- * Handles clean NaN and negative values gracefully.
- */
-export function formatCurrencyRM(val: number | string, currency = "RM"): string {
-  const num = typeof val === "string" ? parseFloat(val) : val;
-  if (isNaN(num) || !isFinite(num)) {
-    return `${currency} 0.00`;
-  }
-  const isNegative = num < -0.00001;
-  const absNum = Math.abs(num);
-  const formatted = absNum.toLocaleString("en-US", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-  return isNegative ? `-${currency} ${formatted}` : `${currency} ${formatted}`;
+  return roundToPrecision(((sp - cost) / cost) * 100, 6);
 }
 
 export {

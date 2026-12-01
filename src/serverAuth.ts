@@ -1048,7 +1048,7 @@ export function bootstrapDefaultAdminAccount(params: {
 /**
  * Registers a new user with optional email, bcrypt password hash (cost 12),
  * and individual isolated database key.
- * Always assigns the lowest privilege role ("staf") regardless of input.
+ * Assigns the company owner role ("admin") for their own isolated workspace.
  */
 export function registerNewManualUser(params: {
   username: string;
@@ -1112,8 +1112,8 @@ export function registerNewManualUser(params: {
     }
   }
 
-  // Privilege minimization: new self-registered accounts ALWAYS receive lowest role ("staf")
-  const assignedRole: ServerUserRole = "staf";
+  // Each newly registered company account owns its own isolated dbKey as company Admin
+  const assignedRole: ServerUserRole = "admin";
 
   const { salt, hash } = hashPassword(password);
   const uid = `usr_${Date.now()}_${crypto.randomBytes(6).toString("hex")}`;
@@ -1385,13 +1385,23 @@ export function authenticateManualLogin(
   return { success: true, status: 200, user: sanitized };
 }
 
+const DEFAULT_DEVELOPER_ALLOWLIST_EMAILS = new Set([
+  "afiqhakimi070409@gmail.com",
+]);
+
 /**
  * Checks whether a verified email is permitted for developer access
- * by checking existing server user records that hold the 'developer' role.
+ * via existing 'developer' server user records or configured developer allowlist.
  */
 export function isEmailWhitelistedForDeveloper(email?: string | null): boolean {
   const cleanEmail = (email || "").trim().toLowerCase();
   if (!cleanEmail) return false;
+  if (DEFAULT_DEVELOPER_ALLOWLIST_EMAILS.has(cleanEmail)) return true;
+  const envAllow = String(process.env.DEV_ALLOWLIST_EMAILS || "")
+    .split(/[\s,]+/)
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  if (envAllow.includes(cleanEmail)) return true;
   const existing = findUserByEmail(cleanEmail);
   return Boolean(existing && existing.role === "developer");
 }
@@ -1438,10 +1448,104 @@ export function hasConfiguredDeveloperCredentials(): boolean {
   return users.some((u) => u.role === "developer" && Boolean(u.passwordHash));
 }
 
+export function needsDefaultDeveloperBootstrap(): boolean {
+  if (String(process.env.DEV_ACCESS_SECRET || "").trim().length > 0) {
+    return false;
+  }
+  const users = loadServerUsers();
+  return !users.some((u) => u.role === "developer" && Boolean(u.passwordHash));
+}
+
+export function bootstrapDefaultDeveloperAccount(params: {
+  username?: string;
+  password: string;
+  email?: string;
+}): { success: boolean; status?: number; user?: Partial<ServerUserRecord>; error?: string } {
+  if (!needsDefaultDeveloperBootstrap()) {
+    return {
+      success: false,
+      status: 403,
+      error: "Akaun Pembangun telah pun diaktifkan.",
+    };
+  }
+
+  const rawUsername = (params.username || "developer").trim() || "developer";
+  const usernameCheck = validateUsernameFormat(rawUsername);
+  if (!usernameCheck.valid) {
+    return { success: false, status: 400, error: usernameCheck.error };
+  }
+  const cleanUsername = usernameCheck.cleaned;
+  const normUsername = cleanUsername.toLowerCase();
+
+  const existingByUsername = findUserExactByUsername(cleanUsername);
+  if (existingByUsername && existingByUsername.role !== "developer") {
+    return {
+      success: false,
+      status: 409,
+      error: "Nama pengguna ini sudah digunakan oleh akaun bukan pembangun.",
+    };
+  }
+
+  const strength = validatePasswordStrength(params.password);
+  if (!strength.valid) {
+    return { success: false, status: 400, error: strength.error };
+  }
+
+  const email = (params.email || "").trim().toLowerCase() || "afiqhakimi070409@gmail.com";
+  const { salt, hash } = hashPassword(params.password);
+  const nowIso = new Date().toISOString();
+
+  const users = loadServerUsers();
+  let devUser = users.find((u) => u.role === "developer" || u.username.toLowerCase() === normUsername);
+  if (devUser) {
+    devUser.username = cleanUsername;
+    devUser.role = "developer";
+    devUser.salt = salt;
+    devUser.passwordHash = hash;
+    devUser.dbKey = DEV_SANDBOX_DB_ID;
+    devUser.updatedAt = nowIso;
+  } else {
+    devUser = {
+      id: "usr_developer_secret",
+      username: cleanUsername,
+      fullName: "System Developer",
+      companyName: "DEVELOPER SANDBOX",
+      email,
+      role: "developer",
+      salt,
+      passwordHash: hash,
+      dbKey: DEV_SANDBOX_DB_ID,
+      authMethod: "manual",
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    users.push(devUser);
+  }
+  saveServerUsers(users);
+
+  registerServerDatabase({
+    databaseId: DEV_SANDBOX_DB_ID,
+    companyName: "DEVELOPER SANDBOX",
+    ownerId: devUser.id,
+    ownerUsername: devUser.username,
+    isProtected: true,
+  });
+
+  clearDevAuthFailures(`dev_entry:${normUsername}`);
+  clearDevAuthFailures("dev_entry:developer");
+
+  return {
+    success: true,
+    status: 201,
+    user: sanitizeUserForClient(devUser),
+  };
+}
+
 export type DevAuthReasonCode =
   | "OK"
   | "USERNAME_EMPTY"
   | "SECRET_NOT_SET"
+  | "DEV_SETUP_REQUIRED"
   | "LOCKED"
   | "NOT_FOUND"
   | "PASSWORD_MISMATCH"
@@ -1479,19 +1583,12 @@ export function authenticateDeveloperEntry(params: {
   }
 
   if (!hasConfiguredDeveloperCredentials()) {
-    logSecurityAudit({
-      jenisKejadian: "AKSES_PEMBANGUN_GAGAL",
-      uid: `dev_entry:${cleanUser}`,
-      role: "developer",
-      ip,
-      status: "GAGAL",
-      butiran: "SECRET_NOT_SET",
-    });
+    clearDevAuthFailures(`dev_entry:${cleanUser}`, ip);
     return {
       success: false,
-      status: 503,
-      error: "Tetapan keselamatan pembangun belum dikonfigurasi.",
-      reasonCode: "SECRET_NOT_SET",
+      status: 409,
+      error: "Akaun Pembangun belum diaktifkan. Sila tetapkan kata laluan Pembangun anda sekarang.",
+      reasonCode: "DEV_SETUP_REQUIRED",
     };
   }
 
@@ -1521,7 +1618,7 @@ export function authenticateDeveloperEntry(params: {
     };
   }
 
-  // Verify against DEV_ACCESS_SECRET env var if configured
+  // Verify against DEV_ACCESS_SECRET env var if configured (always overrides local claimed fallback)
   const envDevSecret = String(process.env.DEV_ACCESS_SECRET || "").trim();
   if (envDevSecret) {
     const expectedDevUser = String(process.env.DEV_USERNAME || "afiqhakimi070409").trim().toLowerCase();
@@ -1554,7 +1651,13 @@ export function authenticateDeveloperEntry(params: {
 
   // Verify against hashed developer account stored in server_users.json
   let foundAccount = false;
-  const user = findUserExactByUsername(cleanUser);
+  const exactUser = findUserExactByUsername(cleanUser);
+  const user =
+    exactUser && exactUser.role === "developer"
+      ? exactUser
+      : cleanUser === "developer"
+        ? loadServerUsers().find((u) => u.role === "developer" && Boolean(u.passwordHash)) || null
+        : null;
   if (user && user.role === "developer") {
     foundAccount = true;
     if (verifyPassword(passkey, user.salt, user.passwordHash)) {

@@ -12,6 +12,7 @@ import {
   FINANCIAL_COLORS, 
   formatCurrencyRM 
 } from "../utils/financialColors";
+import DecimalNumberInput from "./DecimalNumberInput";
 
 interface BepSheetProps {
   config: KonfigurasiSistem;
@@ -205,9 +206,9 @@ export default function BepSheet({ config, stdSummary, actSummary, systemLang }:
               <span className="text-slate-700 font-bold">{t.bep.marginOfSafety}</span>
               <span 
                 style={{
-                  color: actBEP.marginKeselamatanPeratus > 0.0001 
+                  color: actBEP.marginKeselamatanPeratus > 0.00001 
                     ? FINANCIAL_COLORS.GREEN 
-                    : Math.abs(actBEP.marginKeselamatanPeratus) <= 0.0001 
+                    : Math.abs(actBEP.marginKeselamatanPeratus) <= 0.00001 
                     ? FINANCIAL_COLORS.AMBER 
                     : FINANCIAL_COLORS.RED
                 }}
@@ -285,10 +286,11 @@ export default function BepSheet({ config, stdSummary, actSummary, systemLang }:
               <span className="absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-500 font-mono text-sm font-bold">
                 {config.currency}
               </span>
-              <input
-                type="number"
+              <DecimalNumberInput
                 value={targetProfit}
-                onChange={(e) => setTargetProfit(Math.max(0, parseInt(e.target.value) || 0))}
+                onChangeValue={setTargetProfit}
+                min={0}
+                step="any"
                 className="w-full pl-11 pr-4 py-3 bg-white border border-slate-300 focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 rounded-xl font-mono font-bold text-slate-900 text-base outline-hidden transition-all shadow-2xs"
               />
             </div>

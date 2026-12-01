@@ -5,6 +5,19 @@
 
 import type { BahanMentah, BuruhLangsung, OverheadBerubah, OverheadTetap, KonfigurasiSistem } from "../types.ts";
 import { tr, getLocale, type Language } from "./i18n.ts";
+import { roundToPrecision } from "./financialColors.ts";
+
+function fmtAmt(val: number): string {
+  const clean = roundToPrecision(val, 6);
+  const abs = Math.abs(clean);
+  if (abs > 0.00005 && abs < 0.01) {
+    return roundToPrecision(clean, 4).toLocaleString("en-US", {
+      minimumFractionDigits: 3,
+      maximumFractionDigits: 4,
+    });
+  }
+  return roundToPrecision(clean, 2).toFixed(2);
+}
 
 // ============================================================================
 // 1. KECERDASAN UNIT DAN PENUKARAN (UNIT INTELLIGENCE & CONVERSION ENGINE)
@@ -216,21 +229,21 @@ export function calculateUsageCostFromPurchase({
     };
   }
 
-  const effectivePurchaseRate = purchasePrice / purchaseQty;
-  const cost = conversion.convertedValue * effectivePurchaseRate;
-  const pricePerUsageUnit = usageQty > 0 ? cost / usageQty : 0;
+  const effectivePurchaseRate = roundToPrecision(purchasePrice / purchaseQty, 6);
+  const cost = roundToPrecision(conversion.convertedValue * effectivePurchaseRate, 6);
+  const pricePerUsageUnit = usageQty > 0 ? roundToPrecision(cost / usageQty, 6) : 0;
 
   return {
     success: true,
-    cost: Number(cost.toFixed(4)),
-    pricePerUsageUnit: Number(pricePerUsageUnit.toFixed(4)),
+    cost: roundToPrecision(cost, 4),
+    pricePerUsageUnit: roundToPrecision(pricePerUsageUnit, 4),
     explanation: tr(lang, "utils.usageCostExplanation", {
-      rate: effectivePurchaseRate.toFixed(2),
+      rate: fmtAmt(effectivePurchaseRate),
       pUnit: purchaseUnit,
       uQty: usageQty,
       uUnit: usageUnit,
       converted: conversion.convertedValue,
-      cost: cost.toFixed(2),
+      cost: fmtAmt(cost),
     }),
   };
 }
@@ -320,20 +333,21 @@ export function auditDataPerniagaan({
   }
 
   // 3. Kira kos berubah seunit standard
-  const kosBahanSeunitStd = bahanMentah.reduce((acc, b) => acc + (b.stdKuantitiPerUnit * b.stdHargaPerUnit), 0);
-  const kosBuruhSeunitStd = buruhLangsung.reduce((acc, l) => acc + (l.stdJamPerUnit * l.stdKadarPerJam), 0);
-  const kosOverheadBerubahSeunitStd = overheadBerubah.reduce((acc, o) => acc + o.stdKosPerUnit, 0);
-  const jumlahKosBerubahSeunitStd = kosBahanSeunitStd + kosBuruhSeunitStd + kosOverheadBerubahSeunitStd;
+  const kosBahanSeunitStd = roundToPrecision(bahanMentah.reduce((acc, b) => acc + (b.stdKuantitiPerUnit * b.stdHargaPerUnit), 0), 6);
+  const kosBuruhSeunitStd = roundToPrecision(buruhLangsung.reduce((acc, l) => acc + (l.stdJamPerUnit * l.stdKadarPerJam), 0), 6);
+  const kosOverheadBerubahSeunitStd = roundToPrecision(overheadBerubah.reduce((acc, o) => acc + o.stdKosPerUnit, 0), 6);
+  const jumlahKosBerubahSeunitStd = roundToPrecision(kosBahanSeunitStd + kosBuruhSeunitStd + kosOverheadBerubahSeunitStd, 6);
 
-  const kosTetapStdMingguan = overheadTetap.reduce((acc, t) => acc + t.stdKosMingguan, 0);
-  const kosTetapSeunitStd = Q_std > 0 ? kosTetapStdMingguan / Q_std : 0;
-  const jumlahKosPenuhSeunitStd = jumlahKosBerubahSeunitStd + kosTetapSeunitStd;
+  const kosTetapStdMingguan = roundToPrecision(overheadTetap.reduce((acc, t) => acc + t.stdKosMingguan, 0), 6);
+  const kosTetapSeunitStd = Q_std > 0 ? roundToPrecision(kosTetapStdMingguan / Q_std, 6) : 0;
+  const jumlahKosPenuhSeunitStd = roundToPrecision(jumlahKosBerubahSeunitStd + kosTetapSeunitStd, 6);
 
   // 4. Harga jualan lebih rendah daripada kos (Selling price below cost)
   if (P_std > 0 && P_std < jumlahKosBerubahSeunitStd) {
-    // Healthy recommended price for ~35% margin on full cost (e.g., RM 4.49)
-    const targetHealthyPrice = Number((jumlahKosPenuhSeunitStd / (1 - 0.35)).toFixed(2)) || 4.49;
-    const roundedRecommended = Math.max(4.49, targetHealthyPrice);
+    const targetHealthyRaw = jumlahKosPenuhSeunitStd / (1 - 0.35);
+    const priceDecimals = targetHealthyRaw > 0 && targetHealthyRaw < 0.01 ? 4 : 2;
+    const targetHealthyPrice = roundToPrecision(targetHealthyRaw, priceDecimals) || 4.49;
+    const roundedRecommended = jumlahKosPenuhSeunitStd < 1 ? Math.max(0.01, targetHealthyPrice) : Math.max(4.49, targetHealthyPrice);
 
     anomali.push({
       id: "price-below-variable-cost",
@@ -341,26 +355,28 @@ export function auditDataPerniagaan({
       kategori: isEn ? "Margin Deficit" : "Ketirisan Margin",
       item: isEn ? "Standard Selling Price" : "Harga Jualan Standard",
       sebab: isEn
-        ? `Selling price (${currency}${P_std.toFixed(2)}) is LOWER than variable cost per unit (${currency}${jumlahKosBerubahSeunitStd.toFixed(2)}). This yields a negative contribution margin (-${currency}${(jumlahKosBerubahSeunitStd - P_std).toFixed(2)}/unit). Every unit sold incurs a direct loss.`
-        : `Harga jualan (${currency}${P_std.toFixed(2)}) adalah LEBIH RENDAH daripada kos berubah seunit (${currency}${jumlahKosBerubahSeunitStd.toFixed(2)}). Ini menghasilkan margin caruman negatif (-${currency}${(jumlahKosBerubahSeunitStd - P_std).toFixed(2)}/unit). Setiap unit yang dijual mengalami kerugian langsung.`,
+        ? `Selling price (${currency}${fmtAmt(P_std)}) is LOWER than variable cost per unit (${currency}${fmtAmt(jumlahKosBerubahSeunitStd)}). This yields a negative contribution margin (-${currency}${fmtAmt(jumlahKosBerubahSeunitStd - P_std)}/unit). Every unit sold incurs a direct loss.`
+        : `Harga jualan (${currency}${fmtAmt(P_std)}) adalah LEBIH RENDAH daripada kos berubah seunit (${currency}${fmtAmt(jumlahKosBerubahSeunitStd)}). Ini menghasilkan margin caruman negatif (-${currency}${fmtAmt(jumlahKosBerubahSeunitStd - P_std)}/unit). Setiap unit yang dijual mengalami kerugian langsung.`,
       cadangan: isEn
-        ? `Increase selling price to at least ${currency}${jumlahKosBerubahSeunitStd.toFixed(2)}, or recommended ${currency}${roundedRecommended.toFixed(2)} for a healthy ~35% margin.`
-        : `Naikkan harga jualan sekurang-kurangnya ke atas ${currency}${jumlahKosBerubahSeunitStd.toFixed(2)}, atau disyorkan ${currency}${roundedRecommended.toFixed(2)} untuk sasaran margin ~35%.`,
+        ? `Increase selling price to at least ${currency}${fmtAmt(jumlahKosBerubahSeunitStd)}, or recommended ${currency}${fmtAmt(roundedRecommended)} for a healthy ~35% margin.`
+        : `Naikkan harga jualan sekurang-kurangnya ke atas ${currency}${fmtAmt(jumlahKosBerubahSeunitStd)}, atau disyorkan ${currency}${fmtAmt(roundedRecommended)} untuk sasaran margin ~35%.`,
       suggestedFixValue: { hargaJualanStandard: roundedRecommended },
     });
   } else if (P_std > 0 && P_std < jumlahKosPenuhSeunitStd) {
-    const targetHealthyPrice = Number((jumlahKosPenuhSeunitStd / (1 - 0.30)).toFixed(2)) || 4.00;
+    const targetHealthyRaw = jumlahKosPenuhSeunitStd / (1 - 0.30);
+    const priceDecimals = targetHealthyRaw > 0 && targetHealthyRaw < 0.01 ? 4 : 2;
+    const targetHealthyPrice = roundToPrecision(targetHealthyRaw, priceDecimals) || 4.00;
     anomali.push({
       id: "price-below-full-cost",
       tahap: "amaran",
       kategori: isEn ? "Net Operating Loss" : "Kerugian Bersih",
       item: isEn ? "Standard Selling Price" : "Harga Jualan Standard",
       sebab: isEn
-        ? `Selling price (${currency}${P_std.toFixed(2)}) covers variable costs but fails to absorb fixed overhead (total full cost per unit is ${currency}${jumlahKosPenuhSeunitStd.toFixed(2)}).`
-        : `Harga jualan (${currency}${P_std.toFixed(2)}) menampung kos berubah tetapi tidak mencukupi untuk menampung kos tetap (jumlah kos penuh seunit ${currency}${jumlahKosPenuhSeunitStd.toFixed(2)}).`,
+        ? `Selling price (${currency}${fmtAmt(P_std)}) covers variable costs but fails to absorb fixed overhead (total full cost per unit is ${currency}${fmtAmt(jumlahKosPenuhSeunitStd)}).`
+        : `Harga jualan (${currency}${fmtAmt(P_std)}) menampung kos berubah tetapi tidak mencukupi untuk menampung kos tetap (jumlah kos penuh seunit ${currency}${fmtAmt(jumlahKosPenuhSeunitStd)}).`,
       cadangan: isEn
-        ? `Consider adjusting selling price to at least ${currency}${targetHealthyPrice.toFixed(2)} or expanding sales volume beyond break-even.`
-        : `Pertimbangkan menaikkan harga jualan kepada sekurang-kurangnya ${currency}${targetHealthyPrice.toFixed(2)} atau meningkatkan volum jualan melepasi Titik Pulang Modal.`,
+        ? `Consider adjusting selling price to at least ${currency}${fmtAmt(targetHealthyPrice)} or expanding sales volume beyond break-even.`
+        : `Pertimbangkan menaikkan harga jualan kepada sekurang-kurangnya ${currency}${fmtAmt(targetHealthyPrice)} atau meningkatkan volum jualan melepasi Titik Pulang Modal.`,
       suggestedFixValue: { hargaJualanStandard: targetHealthyPrice },
     });
   }
@@ -407,8 +423,8 @@ export function auditDataPerniagaan({
           kategori: isEn ? "Material Price Surge" : "Lonjakan Harga Bahan",
           item: `${isEn ? "Material: " : "Bahan: "}${b.nama}`,
           sebab: isEn
-            ? `Actual price (${currency}${b.sebenarHargaPerUnit.toFixed(2)}) surged by ${lonjakan.toFixed(1)}% compared to standard (${currency}${b.stdHargaPerUnit.toFixed(2)}).`
-            : `Harga sebenar (${currency}${b.sebenarHargaPerUnit.toFixed(2)}) melonjak sebanyak ${lonjakan.toFixed(1)}% berbanding harga standard (${currency}${b.stdHargaPerUnit.toFixed(2)}).`,
+            ? `Actual price (${currency}${fmtAmt(b.sebenarHargaPerUnit)}) surged by ${lonjakan.toFixed(1)}% compared to standard (${currency}${fmtAmt(b.stdHargaPerUnit)}).`
+            : `Harga sebenar (${currency}${fmtAmt(b.sebenarHargaPerUnit)}) melonjak sebanyak ${lonjakan.toFixed(1)}% berbanding harga standard (${currency}${fmtAmt(b.stdHargaPerUnit)}).`,
           cadangan: isEn
             ? "Renegotiate volume discounts with vendor or evaluate alternative suppliers."
             : "Runding semula harga pukal dengan pembekal atau teroka pembekal alternatif bagi membendung varians harga buruk.",
@@ -495,13 +511,13 @@ export function kiraKosSeunit(
     };
   }
 
-  const kosSeunit = totalCost / totalUnits;
+  const kosSeunit = roundToPrecision(totalCost / totalUnits, 6);
   return {
-    kosSeunit: Number(kosSeunit.toFixed(4)),
+    kosSeunit: roundToPrecision(kosSeunit, 4),
     bolehDikira: true,
     penjelasan: isEn
-      ? `Total cost RM${totalCost.toFixed(2)} divided by ${totalUnits} units = RM${kosSeunit.toFixed(2)} per unit.`
-      : `Jumlah kos RM${totalCost.toFixed(2)} dibahagi dengan ${totalUnits} unit = RM${kosSeunit.toFixed(2)} seunit.`,
+      ? `Total cost RM${fmtAmt(totalCost)} divided by ${totalUnits} units = RM${fmtAmt(kosSeunit)} per unit.`
+      : `Jumlah kos RM${fmtAmt(totalCost)} dibahagi dengan ${totalUnits} unit = RM${fmtAmt(kosSeunit)} seunit.`,
   };
 }
 
@@ -536,17 +552,19 @@ export function kiraHargaDariSasaranMargin(
 
   const marginDecimal = targetMarginPercent / 100;
   const hargaJualanExact = unitCost / (1 - marginDecimal);
-  const hargaJualanRounded = Number(hargaJualanExact.toFixed(2));
-  const keuntunganSeunit = Number((hargaJualanRounded - unitCost).toFixed(2));
+  const priceDecimals = hargaJualanExact > 0 && hargaJualanExact < 0.01 ? 4 : 2;
+  const profitDecimals = priceDecimals === 4 || (unitCost > 0 && unitCost < 0.01) ? 4 : 2;
+  const hargaJualanRounded = roundToPrecision(hargaJualanExact, priceDecimals);
+  const keuntunganSeunit = roundToPrecision(hargaJualanRounded - unitCost, profitDecimals);
   const marginSebenarPercent = hargaJualanRounded > 0 ? (keuntunganSeunit / hargaJualanRounded) * 100 : 0;
 
   return {
     hargaJualan: hargaJualanRounded,
     keuntunganSeunit,
-    marginSebenarPercent: Number(marginSebenarPercent.toFixed(2)),
+    marginSebenarPercent: roundToPrecision(marginSebenarPercent, 2),
     penjelasan: isEn
-      ? `Formula: Selling Price = Cost / (1 - Margin%). Calculation: RM${unitCost.toFixed(2)} / (1 - ${marginDecimal.toFixed(2)}) = RM${unitCost.toFixed(2)} / ${(1 - marginDecimal).toFixed(2)} = RM${hargaJualanExact.toFixed(4)}... rounded to RM${hargaJualanRounded.toFixed(2)}. Unit profit: RM${keuntunganSeunit.toFixed(2)} (Margin: ${marginSebenarPercent.toFixed(1)}%).`
-      : `Formula: Harga Jualan = Kos / (1 - Margin%). Pengiraan: RM${unitCost.toFixed(2)} / (1 - ${marginDecimal.toFixed(2)}) = RM${unitCost.toFixed(2)} / ${(1 - marginDecimal).toFixed(2)} = RM${hargaJualanExact.toFixed(4)}... dibundarkan kepada RM${hargaJualanRounded.toFixed(2)}. Untung seunit: RM${keuntunganSeunit.toFixed(2)} (Margin: ${marginSebenarPercent.toFixed(1)}%).`,
+      ? `Formula: Selling Price = Cost / (1 - Margin%). Calculation: RM${fmtAmt(unitCost)} / (1 - ${marginDecimal.toFixed(2)}) = RM${fmtAmt(unitCost)} / ${(1 - marginDecimal).toFixed(2)} = RM${hargaJualanExact.toFixed(4)}... rounded to RM${fmtAmt(hargaJualanRounded)}. Unit profit: RM${fmtAmt(keuntunganSeunit)} (Margin: ${marginSebenarPercent.toFixed(1)}%).`
+      : `Formula: Harga Jualan = Kos / (1 - Margin%). Pengiraan: RM${fmtAmt(unitCost)} / (1 - ${marginDecimal.toFixed(2)}) = RM${fmtAmt(unitCost)} / ${(1 - marginDecimal).toFixed(2)} = RM${hargaJualanExact.toFixed(4)}... dibundarkan kepada RM${fmtAmt(hargaJualanRounded)}. Untung seunit: RM${fmtAmt(keuntunganSeunit)} (Margin: ${marginSebenarPercent.toFixed(1)}%).`,
   };
 }
 
@@ -836,24 +854,24 @@ export function kenalPastiPeluangPenjimatan({
   });
 
   bahanMentah.forEach((b) => {
-    const bezaHarga = b.sebenarHargaPerUnit - b.stdHargaPerUnit;
-    if (bezaHarga > 0.01 && b.sebenarKuantitiJumlah > 0) {
-      const jumlahKerugianHarga = bezaHarga * b.sebenarKuantitiJumlah;
+    const bezaHarga = roundToPrecision(b.sebenarHargaPerUnit - b.stdHargaPerUnit, 6);
+    if (bezaHarga > 0.0001 && b.sebenarKuantitiJumlah > 0) {
+      const jumlahKerugianHarga = roundToPrecision(bezaHarga * b.sebenarKuantitiJumlah, 6);
       if (jumlahKerugianHarga >= 10) {
         peluang.push({
           kategori: tr(language, "utils.savingCatPrice"),
           masalah: isEn
-            ? `Purchase price per unit for '${b.nama}' rose by ${currency}${bezaHarga.toFixed(2)}/${b.unit}.`
-            : `Harga belian seunit '${b.nama}' meningkat sebanyak ${currency}${bezaHarga.toFixed(2)}/${b.unit}.`,
+            ? `Purchase price per unit for '${b.nama}' rose by ${currency}${fmtAmt(bezaHarga)}/${b.unit}.`
+            : `Harga belian seunit '${b.nama}' meningkat sebanyak ${currency}${fmtAmt(bezaHarga)}/${b.unit}.`,
           buktiNilai: isEn
-            ? `Standard price ${currency}${b.stdHargaPerUnit.toFixed(2)} vs Actual price ${currency}${b.sebenarHargaPerUnit.toFixed(2)} (Extra cost impact: ${currency}${jumlahKerugianHarga.toFixed(2)}).`
-            : `Harga piawai ${currency}${b.stdHargaPerUnit.toFixed(2)} vs Harga belian sebenar ${currency}${b.sebenarHargaPerUnit.toFixed(2)} (Kesan kos tambahan: ${currency}${jumlahKerugianHarga.toFixed(2)}).`,
+            ? `Standard price ${currency}${fmtAmt(b.stdHargaPerUnit)} vs Actual price ${currency}${fmtAmt(b.sebenarHargaPerUnit)} (Extra cost impact: ${currency}${fmtAmt(jumlahKerugianHarga)}).`
+            : `Harga piawai ${currency}${fmtAmt(b.stdHargaPerUnit)} vs Harga belian sebenar ${currency}${fmtAmt(b.sebenarHargaPerUnit)} (Kesan kos tambahan: ${currency}${fmtAmt(jumlahKerugianHarga)}).`,
           tindakan: isEn
             ? "Negotiate bulk purchasing discounts, request quotes from 2 alternative suppliers, or establish fixed-price contracts."
             : "Runding diskaun pembelian pukal, dapatkan sebut harga daripada 2 pembekal alternatif, atau buat kontrak harga tetap.",
           anggaranPenjimatan: isEn
-            ? `Estimated savings of ${currency}${(jumlahKerugianHarga * 0.5).toFixed(2)} to ${currency}${jumlahKerugianHarga.toFixed(2)}/week once pricing is stabilized.`
-            : `Penjimatan anggaran ${currency}${(jumlahKerugianHarga * 0.5).toFixed(2)} hingga ${currency}${jumlahKerugianHarga.toFixed(2)}/minggu jika harga dapat distabilkan.`,
+            ? `Estimated savings of ${currency}${fmtAmt(jumlahKerugianHarga * 0.5)} to ${currency}${fmtAmt(jumlahKerugianHarga)}/week once pricing is stabilized.`
+            : `Penjimatan anggaran ${currency}${fmtAmt(jumlahKerugianHarga * 0.5)} hingga ${currency}${fmtAmt(jumlahKerugianHarga)}/minggu jika harga dapat distabilkan.`,
           andaian: isEn
             ? "Alternative suppliers offer equivalent ingredient grade and quality."
             : "Pembekal alternatif menawarkan kualiti gred bahan yang setara.",
@@ -873,14 +891,14 @@ export function kenalPastiPeluangPenjimatan({
           ? `Operating time for '${bl.nama}' took ${lebihanJam.toFixed(1)} hours longer than standard.`
           : `Masa operasi untuk '${bl.nama}' mengambil ${lebihanJam.toFixed(1)} jam lebih daripada piawaian.`,
         buktiNilai: isEn
-          ? `Standard allowed: ${stdJamDibenarkan.toFixed(1)} hrs vs Actual time: ${bl.sebenarJamJumlah.toFixed(1)} hrs (Excess time cost: ${currency}${kosLebihanJam.toFixed(2)}).`
-          : `Piawai dibenarkan: ${stdJamDibenarkan.toFixed(1)} jam vs Masa sebenar: ${bl.sebenarJamJumlah.toFixed(1)} jam (Kos masa tambahan: ${currency}${kosLebihanJam.toFixed(2)}).`,
+          ? `Standard allowed: ${stdJamDibenarkan.toFixed(1)} hrs vs Actual time: ${bl.sebenarJamJumlah.toFixed(1)} hrs (Excess time cost: ${currency}${fmtAmt(kosLebihanJam)}).`
+          : `Piawai dibenarkan: ${stdJamDibenarkan.toFixed(1)} jam vs Masa sebenar: ${bl.sebenarJamJumlah.toFixed(1)} jam (Kos masa tambahan: ${currency}${fmtAmt(kosLebihanJam)}).`,
         tindakan: isEn
           ? "Rebalance task schedules (line balancing), set up early prep stations, and train staff on standardized workflows."
           : "Susun semula jadual giliran tugas, sediakan stesen persediaan awal, dan latih staf mengikut teknik kerja pantas.",
         anggaranPenjimatan: isEn
-          ? `Estimated savings of ${currency}${kosLebihanJam.toFixed(2)}/week by eliminating excess labor hours.`
-          : `Penjimatan anggaran ${currency}${kosLebihanJam.toFixed(2)}/minggu daripada pengurangan jam kerja berlebihan.`,
+          ? `Estimated savings of ${currency}${fmtAmt(kosLebihanJam)}/week by eliminating excess labor hours.`
+          : `Penjimatan anggaran ${currency}${fmtAmt(kosLebihanJam)}/minggu daripada pengurangan jam kerja berlebihan.`,
         andaian: isEn
           ? "Hourly rates are not inflated by overtime charges."
           : "Kadar jam kerja tidak terjejas oleh bayaran lebih masa.",
@@ -897,17 +915,17 @@ export function kenalPastiPeluangPenjimatan({
         peluang.push({
           kategori: tr(language, "utils.savingCatPackaging"),
           masalah: isEn
-            ? `Packaging cost for '${ob?.nama || ob?.jenis || defaultPack}' is relatively high at ${currency}${kosPerUnit.toFixed(2)} per unit.`
-            : `Kos pembungkusan '${ob?.nama || ob?.jenis || defaultPack}' agak tinggi iaitu ${currency}${kosPerUnit.toFixed(2)} seunit produk.`,
+            ? `Packaging cost for '${ob?.nama || ob?.jenis || defaultPack}' is relatively high at ${currency}${fmtAmt(kosPerUnit)} per unit.`
+            : `Kos pembungkusan '${ob?.nama || ob?.jenis || defaultPack}' agak tinggi iaitu ${currency}${fmtAmt(kosPerUnit)} seunit produk.`,
           buktiNilai: isEn
-            ? `Packaging cost per unit: ${currency}${kosPerUnit.toFixed(2)}. For ${kuantitiSebenar || 1000} units, total packaging spend is ${currency}${(kosPerUnit * (kuantitiSebenar || 1000)).toFixed(2)}.`
-            : `Kos per unit pembungkusan: ${currency}${kosPerUnit.toFixed(2)}. Bagi ${kuantitiSebenar || 1000} unit, jumlah perbelanjaan pembungkusan ialah ${currency}${(kosPerUnit * (kuantitiSebenar || 1000)).toFixed(2)}.`,
+            ? `Packaging cost per unit: ${currency}${fmtAmt(kosPerUnit)}. For ${kuantitiSebenar || 1000} units, total packaging spend is ${currency}${fmtAmt(kosPerUnit * (kuantitiSebenar || 1000))}.`
+            : `Kos per unit pembungkusan: ${currency}${fmtAmt(kosPerUnit)}. Bagi ${kuantitiSebenar || 1000} unit, jumlah perbelanjaan pembungkusan ialah ${currency}${fmtAmt(kosPerUnit * (kuantitiSebenar || 1000))}.`,
           tindakan: isEn
             ? "Consider buying boxes/containers directly from manufacturers in master cartons (1,000–5,000 pcs) to reduce middleman markups."
             : "Pertimbangkan pembelian kotak atau bekas terus daripada kilang pembuat dalam kuantiti karton besar (1,000–5,000 keping) untuk mengurangkan kos perantara.",
           anggaranPenjimatan: isEn
-            ? `Potential savings of 15–25% (around ${currency}${((kosPerUnit * 0.20) * (kuantitiSebenar || 1000)).toFixed(2)}/week).`
-            : `Penjimatan berpotensi 15–25% (sekitar ${currency}${((kosPerUnit * 0.20) * (kuantitiSebenar || 1000)).toFixed(2)}/minggu).`,
+            ? `Potential savings of 15–25% (around ${currency}${fmtAmt((kosPerUnit * 0.20) * (kuantitiSebenar || 1000))}/week).`
+            : `Penjimatan berpotensi 15–25% (sekitar ${currency}${fmtAmt((kosPerUnit * 0.20) * (kuantitiSebenar || 1000))}/minggu).`,
           andaian: isEn
             ? "Adequate storage space is available for bulk packaging stock."
             : "Mempunyai ruang stor yang mencukupi untuk menyimpan stok pembungkusan pukal.",

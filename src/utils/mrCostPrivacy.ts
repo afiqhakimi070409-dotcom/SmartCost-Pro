@@ -214,15 +214,23 @@ export function buildSafeBusinessContextBlock(input: SafeBusinessContextInput): 
   const safeProductName = sanitizeDelimiterText(input.productName || "Produk") || "Produk";
   const safeUnitLabel = sanitizeDelimiterText(input.unitLabel || "unit") || "unit";
 
+  const fmtDec = (val: number) => {
+    const abs = Math.abs(val);
+    if (abs > 0.00005 && abs < 0.01) {
+      return Number(val.toFixed(4)).toLocaleString("en-US", { minimumFractionDigits: 3, maximumFractionDigits: 4 });
+    }
+    return val.toFixed(2);
+  };
+
   let recordCount = 1; // Active product record
   const lines: string[] = [
     `<data_perniagaan>`,
     `Produk Aktif: ${safeProductName} (${safeUnitLabel})`,
-    `Kuantiti Standard: ${input.Q_std} | Harga Jualan Standard: ${safeCurrency} ${input.P_std.toFixed(2)}`,
-    `Kuantiti Sebenar: ${input.Q_act} | Harga Jualan Sebenar: ${safeCurrency} ${input.P_act.toFixed(2)}`,
-    `Kos Bahan/Unit: ${safeCurrency} ${input.dmPerUnitStd.toFixed(2)} | Kos Buruh/Unit: ${safeCurrency} ${input.dlPerUnitStd.toFixed(2)} | Overhead Berubah/Unit: ${safeCurrency} ${input.vohPerUnitStd.toFixed(2)}`,
-    `Kos Berubah/Unit: ${safeCurrency} ${input.varCostPerUnitStd.toFixed(2)} | Overhead Tetap Mingguan: ${safeCurrency} ${input.totalFohStd.toFixed(2)} | Kos Penuh/Unit: ${safeCurrency} ${input.fullCostPerUnitStd.toFixed(2)}`,
-    `Margin Caruman/Unit: ${safeCurrency} ${input.cmPerUnitStd.toFixed(2)} (${input.cmRatioStd.toFixed(1)}%) | BEP: ${input.bepUnitsStd !== null ? Math.ceil(input.bepUnitsStd) : "N/A"} ${safeUnitLabel}${input.bepRevenueStd !== null ? ` (${safeCurrency} ${input.bepRevenueStd.toFixed(2)})` : ""}`,
+    `Kuantiti Standard: ${input.Q_std} | Harga Jualan Standard: ${safeCurrency} ${fmtDec(input.P_std)}`,
+    `Kuantiti Sebenar: ${input.Q_act} | Harga Jualan Sebenar: ${safeCurrency} ${fmtDec(input.P_act)}`,
+    `Kos Bahan/Unit: ${safeCurrency} ${fmtDec(input.dmPerUnitStd)} | Kos Buruh/Unit: ${safeCurrency} ${fmtDec(input.dlPerUnitStd)} | Overhead Berubah/Unit: ${safeCurrency} ${fmtDec(input.vohPerUnitStd)}`,
+    `Kos Berubah/Unit: ${safeCurrency} ${fmtDec(input.varCostPerUnitStd)} | Overhead Tetap Mingguan: ${safeCurrency} ${fmtDec(input.totalFohStd)} | Kos Penuh/Unit: ${safeCurrency} ${fmtDec(input.fullCostPerUnitStd)}`,
+    `Margin Caruman/Unit: ${safeCurrency} ${fmtDec(input.cmPerUnitStd)} (${input.cmRatioStd.toFixed(1)}%) | BEP: ${input.bepUnitsStd !== null ? Math.ceil(input.bepUnitsStd) : "N/A"} ${safeUnitLabel}${input.bepRevenueStd !== null ? ` (${safeCurrency} ${fmtDec(input.bepRevenueStd)})` : ""}`,
   ];
 
   // Include margin target prices only when question involves pricing/margin/profit
@@ -236,7 +244,7 @@ export function buildSafeBusinessContextBlock(input: SafeBusinessContextInput): 
     lowerMsg.includes("quotation");
   if (asksPricing) {
     lines.push(
-      `Sasaran Harga Margin (30%/35%/40%): ${safeCurrency} ${input.pricing30.toFixed(2)} / ${safeCurrency} ${input.pricing35.toFixed(2)} / ${safeCurrency} ${input.pricing40.toFixed(2)}`
+      `Sasaran Harga Margin (30%/35%/40%): ${safeCurrency} ${fmtDec(input.pricing30)} / ${safeCurrency} ${fmtDec(input.pricing35)} / ${safeCurrency} ${fmtDec(input.pricing40)}`
     );
   }
 
@@ -256,7 +264,7 @@ export function buildSafeBusinessContextBlock(input: SafeBusinessContextInput): 
       const q = Number(b.stdKuantitiPerUnit || 0);
       const u = sanitizeDelimiterText(b.unit || "unit");
       const p = Number(b.stdHargaPerUnit || 0);
-      return `${mName} (${q} ${u} @ ${safeCurrency} ${p.toFixed(2)})`;
+      return `${mName} (${q} ${u} @ ${safeCurrency} ${fmtDec(p)})`;
     });
     recordCount += mats.length;
     lines.push(`Komponen Bahan Utama: ${mats.join("; ")}`);
@@ -304,7 +312,7 @@ export function buildSafeBusinessContextBlock(input: SafeBusinessContextInput): 
 
   if (asksMultiProduct && otherProds.length > 1) {
     const prodLines = otherProds.slice(0, 10).map((p) =>
-      `${sanitizeDelimiterText(p.namaProduk)} (Harga ${safeCurrency} ${p.hargaJualan.toFixed(2)}, Kos Penuh ${safeCurrency} ${p.kosPenuhSeunit.toFixed(2)}, Margin ${p.marginCarumanPercent.toFixed(1)}%)`
+      `${sanitizeDelimiterText(p.namaProduk)} (Harga ${safeCurrency} ${fmtDec(p.hargaJualan)}, Kos Penuh ${safeCurrency} ${fmtDec(p.kosPenuhSeunit)}, Margin ${p.marginCarumanPercent.toFixed(1)}%)`
     );
     recordCount += prodLines.length - 1;
     lines.push(`Produk Lain Dalam Perniagaan Aktif: ${prodLines.join("; ")}`);

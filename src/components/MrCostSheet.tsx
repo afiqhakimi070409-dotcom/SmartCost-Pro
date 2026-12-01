@@ -43,6 +43,8 @@ import {
   formatUnitLabel,
 } from "../utils/i18n";
 import { RingkasanKos, kiraRingkasanKosStandard, kiraRingkasanKosSebenar } from "../utils/costCalculations";
+import { formatCurrencyRM, roundToPrecision } from "../utils/financialColors";
+import DecimalNumberInput from "./DecimalNumberInput";
 import ScenarioSimulatorSheet from "./ScenarioSimulatorSheet";
 import BatchQuotationSheet from "./BatchQuotationSheet";
 import ModalPortal from "./ModalPortal";
@@ -294,12 +296,15 @@ export default function MrCostSheet({
     if (anomali.suggestedFixValue && onApplySimulation) {
       onApplySimulation(anomali.suggestedFixValue);
       const fixPrice = anomali.suggestedFixValue.hargaJualanStandard || 4.49;
+      const unitVarCost = resolvedStdSummary.jumlahKosBerubahSemangkuk || 0;
+      const contribution = roundToPrecision(fixPrice - unitVarCost, 6);
+      const contributionPct = fixPrice > 0 ? ((contribution / fixPrice) * 100).toFixed(1) : "0.0";
       const successNotice: Message = {
         id: `repair-${Date.now()}`,
         role: "model",
         text: lang === "en"
-          ? `Anomaly resolved. The standard selling price for **${config.namaProduk}** is now updated to **${currency} ${fixPrice.toFixed(2)}**, generating a positive contribution margin of **${currency} ${(fixPrice - 2.635).toFixed(2)}** (${(((fixPrice - 2.635) / fixPrice) * 100).toFixed(1)}%) per unit over variable costs.`
-          : `Anomali berjaya dibaiki. Harga jualan standard untuk **${config.namaProduk}** kini dikemas kini kepada **${currency} ${fixPrice.toFixed(2)}**, menghasilkan margin caruman positif sebanyak **${currency} ${(fixPrice - 2.635).toFixed(2)}** (${(((fixPrice - 2.635) / fixPrice) * 100).toFixed(1)}%) seunit melebihi kos berubah.`,
+          ? `Anomaly resolved. The standard selling price for **${config.namaProduk}** is now updated to **${formatCurrencyRM(fixPrice, currency)}**, generating a positive contribution margin of **${formatCurrencyRM(contribution, currency)}** (${contributionPct}%) per unit over variable costs.`
+          : `Anomali berjaya dibaiki. Harga jualan standard untuk **${config.namaProduk}** kini dikemas kini kepada **${formatCurrencyRM(fixPrice, currency)}**, menghasilkan margin caruman positif sebanyak **${formatCurrencyRM(contribution, currency)}** (${contributionPct}%) seunit melebihi kos berubah.`,
         timestamp: new Date(),
       };
       setMessages((prev) => [...prev, successNotice]);
@@ -404,8 +409,8 @@ export default function MrCostSheet({
       role: "model",
       databaseId: resolvedDbId,
       text: lang === "en"
-        ? `### Welcome to MR. COST AI 🤖\n\nI am your managerial cost accounting and pricing advisor for **${companyName}**.\n\n**Active Worksheet:** **${productName}**\n- Target Production: **${formattedQty} ${localizedUnit}**\n- Standard Selling Price: **${currency} ${Number(config.hargaJualanStandard || 0).toFixed(2)}**\n- Current Data Health: **${detectedAnomalies.length === 0 ? "🟢 Clean (No anomalies detected)" : `⚠️ ${detectedAnomalies.length} issue(s) detected`}**\n\n**Key Intelligence Capabilities:**\n* **Deterministic Cost & Pricing**: Compute unit costs and target margin selling prices accurately.\n* **Proactive Anomaly Detection**: Identify unrealistic quantities, negative costs, or prices below cost.\n* **Unit Intelligence**: Auto-convert and reconcile units (kg to g, L to ml, hours to mins).\n* **Non-destructive Simulation**: Run what-if simulations without modifying your live database records.\n\nClick any quick prompt below or type your question below.`
-        : `### Selamat Datang ke MR COST AI 🤖\n\nSaya adalah penasihat perakaunan kos pengurusan, pengekosan standard, dan penetapan harga untuk **${companyName}**.\n\n**Lembaran Produk Semasa:** **${productName}**\n- Sasaran Pengeluaran: **${formattedQty} ${localizedUnit}**\n- Harga Jualan Standard: **${currency} ${Number(config.hargaJualanStandard || 0).toFixed(2)}**\n- Status Kesihatan Data: **${detectedAnomalies.length === 0 ? "🟢 Bersih (Tiada anomali dikesan)" : `⚠️ ${detectedAnomalies.length} anomali dikesan`}**\n\n**Keupayaan Utama MR COST AI:**\n* **Ketepatan Matematik Penuh**: Pengiraan kos seunit dan formula margin keuntungan yang tepat.\n* **Pengesanan Anomali Proaktif**: Mengesan harga di bawah kos, kuantiti kosong, atau lonjakan harga bahan.\n* **Kecerdasan Unit & Sukatan**: Menukar kg ke g, liter ke ml, jam ke minit secara automatik.\n* **Simulasi Tanpa Merosakkan Rekod**: Hasil simulasi bersyarat disimpan sebagai cadangan berasingan tanpa mengubah rekod asal anda.\n\nSila pilih soalan pantas di bawah atau taip sebarang pertanyaan anda!`,
+        ? `### Welcome to MR. COST AI 🤖\n\nI am your managerial cost accounting and pricing advisor for **${companyName}**.\n\n**Active Worksheet:** **${productName}**\n- Target Production: **${formattedQty} ${localizedUnit}**\n- Standard Selling Price: **${formatCurrencyRM(Number(config.hargaJualanStandard || 0), currency)}**\n- Current Data Health: **${detectedAnomalies.length === 0 ? "🟢 Clean (No anomalies detected)" : `⚠️ ${detectedAnomalies.length} issue(s) detected`}**\n\n**Key Intelligence Capabilities:**\n* **Deterministic Cost & Pricing**: Compute unit costs and target margin selling prices accurately.\n* **Proactive Anomaly Detection**: Identify unrealistic quantities, negative costs, or prices below cost.\n* **Unit Intelligence**: Auto-convert and reconcile units (kg to g, L to ml, hours to mins).\n* **Non-destructive Simulation**: Run what-if simulations without modifying your live database records.\n\nClick any quick prompt below or type your question below.`
+        : `### Selamat Datang ke MR COST AI 🤖\n\nSaya adalah penasihat perakaunan kos pengurusan, pengekosan standard, dan penetapan harga untuk **${companyName}**.\n\n**Lembaran Produk Semasa:** **${productName}**\n- Sasaran Pengeluaran: **${formattedQty} ${localizedUnit}**\n- Harga Jualan Standard: **${formatCurrencyRM(Number(config.hargaJualanStandard || 0), currency)}**\n- Status Kesihatan Data: **${detectedAnomalies.length === 0 ? "🟢 Bersih (Tiada anomali dikesan)" : `⚠️ ${detectedAnomalies.length} anomali dikesan`}**\n\n**Keupayaan Utama MR COST AI:**\n* **Ketepatan Matematik Penuh**: Pengiraan kos seunit dan formula margin keuntungan yang tepat.\n* **Pengesanan Anomali Proaktif**: Mengesan harga di bawah kos, kuantiti kosong, atau lonjakan harga bahan.\n* **Kecerdasan Unit & Sukatan**: Menukar kg ke g, liter ke ml, jam ke minit secara automatik.\n* **Simulasi Tanpa Merosakkan Rekod**: Hasil simulasi bersyarat disimpan sebagai cadangan berasingan tanpa mengubah rekod asal anda.\n\nSila pilih soalan pantas di bawah atau taip sebarang pertanyaan anda!`,
       timestamp: new Date(),
     };
     setMessages([defaultWelcome]);
@@ -1049,8 +1054,8 @@ export default function MrCostSheet({
     }
 
     const confirmMsg = lang === "en"
-      ? `Do you want to update your active worksheet's standard selling price to ${currency} ${proposal.dataSimulasi.hargaJualan.toFixed(2)}? (Original data was untouched during simulation).`
-      : `Adakah anda ingin mengemaskini harga jualan standard lembaran aktif kepada ${currency} ${proposal.dataSimulasi.hargaJualan.toFixed(2)}? (Rekod asal TIDAK diubah sepanjang simulasi dijalankan).`;
+      ? `Do you want to update your active worksheet's standard selling price to ${formatCurrencyRM(proposal.dataSimulasi.hargaJualan, currency)}? (Original data was untouched during simulation).`
+      : `Adakah anda ingin mengemaskini harga jualan standard lembaran aktif kepada ${formatCurrencyRM(proposal.dataSimulasi.hargaJualan, currency)}? (Rekod asal TIDAK diubah sepanjang simulasi dijalankan).`;
 
     if (window.confirm(confirmMsg)) {
       onApplySimulation({
@@ -1263,29 +1268,29 @@ export default function MrCostSheet({
                               <div className="bg-white p-2 rounded border border-slate-200">
                                 <div className="text-[10px] text-slate-500">{lang === "en" ? "Selling Price" : "Harga Jualan"}</div>
                                 <div className="font-bold text-slate-900">
-                                  {currency} {msg.simulationProposal.dataSimulasi.hargaJualan.toFixed(2)}
+                                  {formatCurrencyRM(msg.simulationProposal.dataSimulasi.hargaJualan, currency)}
                                 </div>
                                 <div className="text-[10px] text-slate-400">
-                                  {t.mrcostAi.originalPrefix} {currency} {msg.simulationProposal.dataAsal.hargaJualan.toFixed(2)}
+                                  {t.mrcostAi.originalPrefix} {formatCurrencyRM(msg.simulationProposal.dataAsal.hargaJualan, currency)}
                                 </div>
                               </div>
                               <div className="bg-white p-2 rounded border border-slate-200">
                                 <div className="text-[10px] text-slate-500">{lang === "en" ? "Unit Var Cost" : "Kos Berubah Seunit"}</div>
                                 <div className="font-bold text-slate-900">
-                                  {currency} {msg.simulationProposal.dataSimulasi.kosBerubahSeunit.toFixed(2)}
+                                  {formatCurrencyRM(msg.simulationProposal.dataSimulasi.kosBerubahSeunit, currency)}
                                 </div>
                                 <div className="text-[10px] text-slate-400">
-                                  {t.mrcostAi.originalPrefix} {currency} {msg.simulationProposal.dataAsal.kosBerubahSeunit.toFixed(2)}
+                                  {t.mrcostAi.originalPrefix} {formatCurrencyRM(msg.simulationProposal.dataAsal.kosBerubahSeunit, currency)}
                                 </div>
                               </div>
                               <div className="bg-white p-2 rounded border border-slate-200">
                                 <div className="text-[10px] text-slate-500">{lang === "en" ? "Est. Weekly Profit" : "Untung Mingguan"}</div>
                                 <div className={`font-bold ${msg.simulationProposal.perbezaan.bezaUntungMingguan >= 0 ? "text-emerald-700" : "text-rose-700"}`}>
-                                  {currency} {msg.simulationProposal.dataSimulasi.untungMingguan.toFixed(2)}
+                                  {formatCurrencyRM(msg.simulationProposal.dataSimulasi.untungMingguan, currency)}
                                 </div>
                                 <div className="text-[10px] text-slate-400">
                                   {msg.simulationProposal.perbezaan.bezaUntungMingguan >= 0 ? "+" : ""}
-                                  {currency} {msg.simulationProposal.perbezaan.bezaUntungMingguan.toFixed(2)}
+                                  {formatCurrencyRM(msg.simulationProposal.perbezaan.bezaUntungMingguan, currency)}
                                 </div>
                               </div>
                               <div className="bg-white p-2 rounded border border-slate-200">
@@ -1559,8 +1564,8 @@ export default function MrCostSheet({
                               <Check className="w-3 h-3" />
                               <span>
                                 {lang === "en"
-                                  ? `Repair Error (Set ${currency} ${(anomali.suggestedFixValue.hargaJualanStandard || 4.00).toFixed(2)})`
-                                  : `Baiki Ralat Ini (Kemas kini ${currency} ${(anomali.suggestedFixValue.hargaJualanStandard || 4.00).toFixed(2)})`}
+                                  ? `Repair Error (Set ${formatCurrencyRM(anomali.suggestedFixValue.hargaJualanStandard || 4.00, currency)})`
+                                  : `Baiki Ralat Ini (Kemas kini ${formatCurrencyRM(anomali.suggestedFixValue.hargaJualanStandard || 4.00, currency)})`}
                               </span>
                             </button>
                           </div>
@@ -1633,10 +1638,11 @@ export default function MrCostSheet({
                     <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                       {lang === "en" ? `Purchase Price (${currency})` : `Harga Pembelian (${currency})`}
                     </label>
-                    <input
-                      type="number"
+                    <DecimalNumberInput
+                      min={0}
+                      step="any"
                       value={unitCalcState.purchasePrice}
-                      onChange={(e) => setUnitCalcState({ ...unitCalcState, purchasePrice: parseFloat(e.target.value) || 0 })}
+                      onChangeValue={(val) => setUnitCalcState({ ...unitCalcState, purchasePrice: val })}
                       className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-xs font-mono"
                     />
                   </div>
@@ -1645,10 +1651,11 @@ export default function MrCostSheet({
                       {lang === "en" ? "Purchase Package Size & Unit" : "Kuantiti & Unit Pembelian"}
                     </label>
                     <div className="flex gap-1.5">
-                      <input
-                        type="number"
+                      <DecimalNumberInput
+                        min={0.0001}
+                        step="any"
                         value={unitCalcState.purchaseQty}
-                        onChange={(e) => setUnitCalcState({ ...unitCalcState, purchaseQty: parseFloat(e.target.value) || 1 })}
+                        onChangeValue={(val) => setUnitCalcState({ ...unitCalcState, purchaseQty: val })}
                         className="w-16 px-2 py-1.5 border border-slate-300 rounded text-xs font-mono"
                       />
                       <select
@@ -1673,10 +1680,11 @@ export default function MrCostSheet({
                     <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                       {lang === "en" ? "Usage / Recipe Quantity" : "Kuantiti Penggunaan / Resipi"}
                     </label>
-                    <input
-                      type="number"
+                    <DecimalNumberInput
+                      min={0}
+                      step="any"
                       value={unitCalcState.usageQty}
-                      onChange={(e) => setUnitCalcState({ ...unitCalcState, usageQty: parseFloat(e.target.value) || 0 })}
+                      onChangeValue={(val) => setUnitCalcState({ ...unitCalcState, usageQty: val })}
                       className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-xs font-mono"
                     />
                   </div>
@@ -1707,7 +1715,7 @@ export default function MrCostSheet({
                     {unitCalcResult.success ? (
                       <>
                         <div className="font-bold text-sm mb-1 text-emerald-950">
-                          {t.mrcostAi.materialUsageCost} {currency} {unitCalcResult.cost.toFixed(2)}
+                          {t.mrcostAi.materialUsageCost} {formatCurrencyRM(unitCalcResult.cost, currency)}
                         </div>
                         <p className="text-[11px] text-emerald-800">{unitCalcResult.explanation}</p>
                       </>

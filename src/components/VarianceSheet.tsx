@@ -40,7 +40,7 @@ export default function VarianceSheet({
   const t = getTranslation(lang);
   const f = (val: number) => formatCurrencyRM(val, config.currency || "RM");
   const fDiff = (val: number) => {
-    if (Math.abs(val) <= 0.0001) return `${config.currency || "RM"} 0.00`;
+    if (Math.abs(val) <= 0.00001) return `${config.currency || "RM"} 0.00`;
     if (val > 0) return `+${formatCurrencyRM(val, config.currency || "RM")}`;
     return formatCurrencyRM(val, config.currency || "RM");
   };
@@ -117,8 +117,8 @@ export default function VarianceSheet({
     );
   };
 
-  const isNetFavorable = totalNetVariance < -0.0001;
-  const isNetNeutral = Math.abs(totalNetVariance) <= 0.0001;
+  const isNetFavorable = totalNetVariance < -0.00001;
+  const isNetNeutral = Math.abs(totalNetVariance) <= 0.00001;
 
   return (
     <div className="space-y-6 sm:space-y-8 animate-fadeIn">
@@ -188,7 +188,7 @@ export default function VarianceSheet({
           </div>
           <div 
             style={{
-              color: totalDMV < -0.0001 ? FINANCIAL_COLORS.GREEN : Math.abs(totalDMV) <= 0.0001 ? FINANCIAL_COLORS.AMBER : FINANCIAL_COLORS.RED
+              color: totalDMV < -0.00001 ? FINANCIAL_COLORS.GREEN : Math.abs(totalDMV) <= 0.00001 ? FINANCIAL_COLORS.AMBER : FINANCIAL_COLORS.RED
             }}
             className="text-xl font-display font-extrabold font-mono tabular-nums"
           >
@@ -208,7 +208,7 @@ export default function VarianceSheet({
           </div>
           <div 
             style={{
-              color: totalDLV < -0.0001 ? FINANCIAL_COLORS.GREEN : Math.abs(totalDLV) <= 0.0001 ? FINANCIAL_COLORS.AMBER : FINANCIAL_COLORS.RED
+              color: totalDLV < -0.00001 ? FINANCIAL_COLORS.GREEN : Math.abs(totalDLV) <= 0.00001 ? FINANCIAL_COLORS.AMBER : FINANCIAL_COLORS.RED
             }}
             className="text-xl font-display font-extrabold font-mono tabular-nums"
           >
@@ -228,7 +228,7 @@ export default function VarianceSheet({
           </div>
           <div 
             style={{
-              color: totalVOHV < -0.0001 ? FINANCIAL_COLORS.GREEN : Math.abs(totalVOHV) <= 0.0001 ? FINANCIAL_COLORS.AMBER : FINANCIAL_COLORS.RED
+              color: totalVOHV < -0.00001 ? FINANCIAL_COLORS.GREEN : Math.abs(totalVOHV) <= 0.00001 ? FINANCIAL_COLORS.AMBER : FINANCIAL_COLORS.RED
             }}
             className="text-xl font-display font-extrabold font-mono tabular-nums"
           >
@@ -247,7 +247,7 @@ export default function VarianceSheet({
           </div>
           <div 
             style={{
-              color: totalFOHV < -0.0001 ? FINANCIAL_COLORS.GREEN : Math.abs(totalFOHV) <= 0.0001 ? FINANCIAL_COLORS.AMBER : FINANCIAL_COLORS.RED
+              color: totalFOHV < -0.00001 ? FINANCIAL_COLORS.GREEN : Math.abs(totalFOHV) <= 0.00001 ? FINANCIAL_COLORS.AMBER : FINANCIAL_COLORS.RED
             }}
             className="text-xl font-display font-extrabold font-mono tabular-nums"
           >
@@ -278,7 +278,7 @@ export default function VarianceSheet({
           </div>
           <div className="flex items-center gap-2">
             <span className="text-[11px] font-mono text-slate-500 font-bold uppercase">{lang === "en" ? "Net Status:" : "Status Bersih:"}</span>
-            <Badge condition={diffTotalProdCost <= 0.005 ? "F" : "U"} />
+            <Badge condition={diffTotalProdCost <= 0.00001 ? "F" : "U"} />
           </div>
         </div>
 
@@ -305,11 +305,11 @@ export default function VarianceSheet({
                 <td className="py-3.5 px-4 text-right tabular-nums text-slate-900 font-semibold">
                   {f(actMatCost)}
                 </td>
-                <td className={`py-3.5 px-4 text-right tabular-nums font-bold ${diffMatCost <= 0.005 ? "text-emerald-700" : "text-rose-700"}`}>
+                <td className={`py-3.5 px-4 text-right tabular-nums font-bold ${diffMatCost <= 0.00001 ? "text-emerald-700" : "text-rose-700"}`}>
                   {fDiff(diffMatCost)}
                 </td>
                 <td className="py-3.5 px-5 text-center">
-                  <Badge condition={diffMatCost <= 0.005 ? "F" : "U"} />
+                  <Badge condition={diffMatCost <= 0.00001 ? "F" : "U"} />
                 </td>
               </tr>
 
@@ -324,11 +324,11 @@ export default function VarianceSheet({
                 <td className="py-3.5 px-4 text-right tabular-nums text-slate-900 font-semibold">
                   {f(actLabCost)}
                 </td>
-                <td className={`py-3.5 px-4 text-right tabular-nums font-bold ${diffLabCost <= 0.005 ? "text-emerald-700" : "text-rose-700"}`}>
+                <td className={`py-3.5 px-4 text-right tabular-nums font-bold ${diffLabCost <= 0.00001 ? "text-emerald-700" : "text-rose-700"}`}>
                   {fDiff(diffLabCost)}
                 </td>
                 <td className="py-3.5 px-5 text-center">
-                  <Badge condition={diffLabCost <= 0.005 ? "F" : "U"} />
+                  <Badge condition={diffLabCost <= 0.00001 ? "F" : "U"} />
                 </td>
               </tr>
 
@@ -343,11 +343,11 @@ export default function VarianceSheet({
                 <td className="py-3.5 px-4 text-right tabular-nums text-slate-900 font-semibold">
                   {f(actOHCost)}
                 </td>
-                <td className={`py-3.5 px-4 text-right tabular-nums font-bold ${diffOHCost <= 0.005 ? "text-emerald-700" : "text-rose-700"}`}>
+                <td className={`py-3.5 px-4 text-right tabular-nums font-bold ${diffOHCost <= 0.00001 ? "text-emerald-700" : "text-rose-700"}`}>
                   {fDiff(diffOHCost)}
                 </td>
                 <td className="py-3.5 px-5 text-center">
-                  <Badge condition={diffOHCost <= 0.005 ? "F" : "U"} />
+                  <Badge condition={diffOHCost <= 0.00001 ? "F" : "U"} />
                 </td>
               </tr>
 
@@ -362,11 +362,11 @@ export default function VarianceSheet({
                 <td className="py-4 px-4 text-right tabular-nums text-slate-950">
                   {f(totalActProdCost)}
                 </td>
-                <td className={`py-4 px-4 text-right tabular-nums text-base ${diffTotalProdCost <= 0.005 ? "text-emerald-700" : "text-rose-700"}`}>
+                <td className={`py-4 px-4 text-right tabular-nums text-base ${diffTotalProdCost <= 0.00001 ? "text-emerald-700" : "text-rose-700"}`}>
                   {fDiff(diffTotalProdCost)}
                 </td>
                 <td className="py-4 px-5 text-center">
-                  <Badge condition={diffTotalProdCost <= 0.005 ? "F" : "U"} />
+                  <Badge condition={diffTotalProdCost <= 0.00001 ? "F" : "U"} />
                 </td>
               </tr>
             </tbody>
@@ -410,7 +410,7 @@ export default function VarianceSheet({
                   <td className="py-4 px-6 font-medium text-slate-800 dark:text-slate-200">
                     <div className="font-semibold text-sm text-slate-900 dark:text-slate-100">{item.nama}</div>
                     <div className="text-[11px] text-slate-400 mt-0.5 font-mono">
-                      {t.actualSheet.stdLabel} {item.stdKuantitiPerUnit}{item.unit} · {lang === "en" ? "Act:" : "Sebenar:"} {item.sebenarKuantitiJumlah}{item.unit} · {t.variance.stdRate} {config.currency}{item.stdHargaPerUnit} · {t.variance.actRate} {config.currency}{item.sebenarHargaPerUnit}
+                      {t.actualSheet.stdLabel} {item.stdKuantitiPerUnit}{item.unit} · {lang === "en" ? "Act:" : "Sebenar:"} {item.sebenarKuantitiJumlah}{item.unit} · {t.variance.stdRate} {f(item.stdHargaPerUnit)} · {t.variance.actRate} {f(item.sebenarHargaPerUnit)}
                     </div>
                   </td>
                   <td className="py-4 px-4 text-center font-mono">
@@ -447,8 +447,8 @@ export default function VarianceSheet({
               </div>
               
               <div className="text-[11px] text-slate-500 font-mono space-y-0.5">
-                <div>{t.actualSheet.stdLabel} {item.stdKuantitiPerUnit} {item.unit} · {config.currency}{item.stdHargaPerUnit}/{item.unit}</div>
-                <div>{lang === "en" ? "Act:" : "Sebenar:"} {item.sebenarKuantitiJumlah} {item.unit} · {config.currency}{item.sebenarHargaPerUnit}/{item.unit}</div>
+                <div>{t.actualSheet.stdLabel} {item.stdKuantitiPerUnit} {item.unit} · {f(item.stdHargaPerUnit)}/{item.unit}</div>
+                <div>{lang === "en" ? "Act:" : "Sebenar:"} {item.sebenarKuantitiJumlah} {item.unit} · {f(item.sebenarHargaPerUnit)}/{item.unit}</div>
               </div>
 
               <div className="grid grid-cols-2 gap-2 text-center pt-2 border-t border-slate-200/60 dark:border-slate-800">
@@ -513,7 +513,7 @@ export default function VarianceSheet({
                   <td className="py-4 px-6 font-medium text-slate-800 dark:text-slate-200">
                     <div className="font-semibold text-sm text-slate-900 dark:text-slate-100">{item.nama}</div>
                     <div className="text-[11px] text-slate-400 mt-0.5 font-mono">
-                      {t.variance.stdHrs} {item.stdJamPerUnit} · {t.variance.actHrs} {item.sebenarJamJumlah} · {t.variance.stdRate} {config.currency}{item.stdKadarPerJam}{t.variance.perHr} · {t.variance.actRate} {config.currency}{item.sebenarKadarPerJam}{t.variance.perHr}
+                      {t.variance.stdHrs} {item.stdJamPerUnit} · {t.variance.actHrs} {item.sebenarJamJumlah} · {t.variance.stdRate} {f(item.stdKadarPerJam)}{t.variance.perHr} · {t.variance.actRate} {f(item.sebenarKadarPerJam)}{t.variance.perHr}
                     </div>
                   </td>
                   <td className="py-4 px-4 text-center font-mono">
@@ -550,8 +550,8 @@ export default function VarianceSheet({
               </div>
               
               <div className="text-[11px] text-slate-500 font-mono space-y-0.5">
-                <div>{t.actualSheet.stdLabel} {item.stdJamPerUnit}{t.actualSheet.hourSuffix} · {config.currency}{item.stdKadarPerJam}/{t.actualSheet.hourSuffix}</div>
-                <div>{lang === "en" ? "Act:" : "Sebenar:"} {item.sebenarJamJumlah}{t.actualSheet.hourSuffix} · {config.currency}{item.sebenarKadarPerJam}/{t.actualSheet.hourSuffix}</div>
+                <div>{t.actualSheet.stdLabel} {item.stdJamPerUnit}{t.actualSheet.hourSuffix} · {f(item.stdKadarPerJam)}/{t.actualSheet.hourSuffix}</div>
+                <div>{lang === "en" ? "Act:" : "Sebenar:"} {item.sebenarJamJumlah}{t.actualSheet.hourSuffix} · {f(item.sebenarKadarPerJam)}/{t.actualSheet.hourSuffix}</div>
               </div>
 
               <div className="grid grid-cols-2 gap-2 text-center pt-2 border-t border-slate-200/60 dark:border-slate-800">

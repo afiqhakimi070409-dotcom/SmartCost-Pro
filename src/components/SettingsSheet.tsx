@@ -81,6 +81,8 @@ import { apiUrl, getFetchCredentialsMode, isEdgeStandaloneResponse, isOriginUnav
 import { edgeChangePassword, edgeLinkManual } from "../utils/edgeLocalAuth";
 import { validateAndReadImageFile } from "../utils/fileUploadSecurity";
 import { sanitizeConfigForBackup } from "../utils/adminBackup";
+import { formatCurrencyRM } from "../utils/financialColors";
+import DecimalNumberInput from "./DecimalNumberInput";
 
 export type SettingsSubpage =
   | "business-profile"
@@ -1732,11 +1734,11 @@ export default function SettingsSheet({
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                     {t.settings.stdSellingPrice} ({localConfig.currency || "RM"})
                   </label>
-                  <input
-                    type="number"
+                  <DecimalNumberInput
                     step="any"
+                    min={0}
                     value={localConfig.hargaJualanStandard}
-                    onChange={(e) => setLocalConfig({ ...localConfig, hargaJualanStandard: parseFloat(e.target.value) || 0 })}
+                    onChangeValue={(val) => setLocalConfig({ ...localConfig, hargaJualanStandard: val })}
                     onKeyDown={handleInputEnterKey}
                     disabled={!roleDef.canEditSettings}
                     className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-mono font-bold text-slate-900 dark:text-white"
@@ -1746,11 +1748,11 @@ export default function SettingsSheet({
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                     {currentLang === "en" ? "Standard Production Batch Target" : "Sasaran Kuantiti Pengeluaran Piawai (Kelompok)"}
                   </label>
-                  <input
-                    type="number"
-                    min="1"
+                  <DecimalNumberInput
+                    min={0.01}
+                    step="any"
                     value={localConfig.kuantitiPengeluaranPiawai || 20}
-                    onChange={(e) => setLocalConfig({ ...localConfig, kuantitiPengeluaranPiawai: Math.max(1, parseFloat(e.target.value) || 1) })}
+                    onChangeValue={(val) => setLocalConfig({ ...localConfig, kuantitiPengeluaranPiawai: Math.max(0.01, val) })}
                     onKeyDown={handleInputEnterKey}
                     disabled={!roleDef.canEditSettings}
                     className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-mono font-bold text-slate-900 dark:text-white"
@@ -1807,11 +1809,11 @@ export default function SettingsSheet({
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                     {t.settings.actSellingPrice} ({localConfig.currency || "RM"})
                   </label>
-                  <input
-                    type="number"
+                  <DecimalNumberInput
                     step="any"
+                    min={0}
                     value={localConfig.hargaJualanSebenar}
-                    onChange={(e) => setLocalConfig({ ...localConfig, hargaJualanSebenar: parseFloat(e.target.value) || 0 })}
+                    onChangeValue={(val) => setLocalConfig({ ...localConfig, hargaJualanSebenar: val })}
                     onKeyDown={handleInputEnterKey}
                     disabled={!roleDef.canEditSettings}
                     className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-mono font-bold text-slate-900 dark:text-white"
@@ -1821,10 +1823,11 @@ export default function SettingsSheet({
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                     {t.settings.actQtySold}
                   </label>
-                  <input
-                    type="number"
+                  <DecimalNumberInput
+                    step="any"
+                    min={0}
                     value={localConfig.kuantitiSebenarDijual}
-                    onChange={(e) => setLocalConfig({ ...localConfig, kuantitiSebenarDijual: parseInt(e.target.value) || 0 })}
+                    onChangeValue={(val) => setLocalConfig({ ...localConfig, kuantitiSebenarDijual: val })}
                     onKeyDown={handleInputEnterKey}
                     disabled={!roleDef.canEditSettings}
                     className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-mono font-bold text-slate-900 dark:text-white"
@@ -1834,11 +1837,11 @@ export default function SettingsSheet({
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                     {currentLang === "en" ? "Actual Production Batch Quantity" : "Kuantiti Pengeluaran Sebenar (Kelompok)"}
                   </label>
-                  <input
-                    type="number"
-                    min="1"
+                  <DecimalNumberInput
+                    min={0.01}
+                    step="any"
                     value={localConfig.kuantitiPengeluaranSebenar || localConfig.kuantitiPengeluaranPiawai || 20}
-                    onChange={(e) => setLocalConfig({ ...localConfig, kuantitiPengeluaranSebenar: Math.max(1, parseFloat(e.target.value) || 1) })}
+                    onChangeValue={(val) => setLocalConfig({ ...localConfig, kuantitiPengeluaranSebenar: Math.max(0.01, val) })}
                     onKeyDown={handleInputEnterKey}
                     disabled={!roleDef.canEditSettings}
                     className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-mono font-bold text-slate-900 dark:text-white"
@@ -2875,7 +2878,7 @@ export default function SettingsSheet({
                   {t.settings.items?.standardCostSettings || "Tetapan Kos Piawai"}
                 </span>
                 <span className="text-xs text-slate-500 dark:text-slate-400 truncate block">
-                  {currentLang === "en" ? "Standard price:" : "Harga piawai:"} {localConfig.currency} {localConfig.hargaJualanStandard?.toFixed(2)} • {t.common.batch}: {localConfig.kuantitiPengeluaranPiawai || 20}
+                  {currentLang === "en" ? "Standard price:" : "Harga piawai:"} {formatCurrencyRM(localConfig.hargaJualanStandard || 0, localConfig.currency || "RM")} • {t.common.batch}: {localConfig.kuantitiPengeluaranPiawai || 20}
                 </span>
               </div>
             </div>
@@ -2897,7 +2900,7 @@ export default function SettingsSheet({
                   {t.settings.items?.actualCostSettings || "Tetapan Kos Sebenar"}
                 </span>
                 <span className="text-xs text-slate-500 dark:text-slate-400 truncate block">
-                  {currentLang === "en" ? "Actual selling price:" : "Harga jualan sebenar:"} {localConfig.currency} {localConfig.hargaJualanSebenar?.toFixed(2)} • {t.settings.actQtySold}: {localConfig.kuantitiSebenarDijual}
+                  {currentLang === "en" ? "Actual selling price:" : "Harga jualan sebenar:"} {formatCurrencyRM(localConfig.hargaJualanSebenar || 0, localConfig.currency || "RM")} • {t.settings.actQtySold}: {localConfig.kuantitiSebenarDijual}
                 </span>
               </div>
             </div>

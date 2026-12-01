@@ -77,10 +77,16 @@ export default function DeveloperAuthModal({
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isGoogleSubmitting, setIsGoogleSubmitting] = useState(false);
+  const [devBootstrapOpen, setDevBootstrapOpen] = useState(false);
+  const [bootstrapUsername, setBootstrapUsername] = useState("developer");
+  const [bootstrapPassword, setBootstrapPassword] = useState("");
+  const [bootstrapConfirmPassword, setBootstrapConfirmPassword] = useState("");
+  const [isBootstrappingDev, setIsBootstrappingDev] = useState(false);
   const usernameInputRef = useRef<HTMLInputElement>(null);
   const passwordInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    let cancelled = false;
     if (isOpen) {
       setError("");
       setPassword("");
@@ -88,6 +94,23 @@ export default function DeveloperAuthModal({
       setRequires2FA(false);
       setIsSubmitting(false);
       setIsGoogleSubmitting(false);
+      setDevBootstrapOpen(false);
+      setBootstrapUsername("developer");
+      setBootstrapPassword("");
+      setBootstrapConfirmPassword("");
+      setIsBootstrappingDev(false);
+
+      if (mode === "login") {
+        fetch(apiUrl("/api/config/features"), { credentials: getFetchCredentialsMode() })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((cfg) => {
+            if (!cancelled && cfg?.needsDevBootstrap === true) {
+              setDevBootstrapOpen(true);
+            }
+          })
+          .catch(() => {});
+      }
+
       setTimeout(() => {
         usernameInputRef.current?.focus();
       }, 30);
@@ -99,8 +122,16 @@ export default function DeveloperAuthModal({
       setError("");
       setIsSubmitting(false);
       setIsGoogleSubmitting(false);
+      setDevBootstrapOpen(false);
+      setBootstrapUsername("developer");
+      setBootstrapPassword("");
+      setBootstrapConfirmPassword("");
+      setIsBootstrappingDev(false);
     }
-  }, [isOpen]);
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, mode]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -140,6 +171,26 @@ export default function DeveloperAuthModal({
     lang === "en"
       ? "External developer backend is not connected on Cloudflare. Please click 'Verify with Developer Google Account' below, or click 'Cancel' to exit."
       : "Pelayan pengesahan utama tidak disambungkan di Cloudflare. Sila klik 'Sahkan dengan Google Pembangun' di bawah untuk meneruskan, atau klik 'Batal' untuk keluar.";
+
+  const devSetupRequiredMessage =
+    lang === "en"
+      ? "Developer password is not activated yet. Set a new Developer password below (or use Google verification)."
+      : "Kata laluan Pembangun belum diaktifkan lagi. Tetapkan kata laluan Pembangun baharu di bawah (atau sahkan dengan Google).";
+
+  const mapDevAuthError = (status: number, data: any): string => {
+    if (status === 429 || data?.code === "LOCKED") return lockoutMessage;
+    if (data?.code === "USERNAME_EMPTY") return emptyUsernameMessage;
+    if (data?.code === "DEV_SETUP_REQUIRED") return devSetupRequiredMessage;
+    if (data?.code === "PASSWORD_MISMATCH" || data?.code === "NOT_FOUND") return uniformCredError;
+    if (
+      isEdgeStandaloneResponse(status, data) ||
+      status >= 500 ||
+      data?.code === "DEVELOPER_CLOUDFLARE_SETUP_REQUIRED"
+    ) {
+      return backendUnavailableHint;
+    }
+    return uniformCredError;
+  };
 
   const exchangeDeveloperGoogleToken = async (idToken: string) => {
     const resp = await fetch(apiUrl("/api/auth/session-dev"), {
@@ -448,13 +499,22 @@ export default function DeveloperAuthModal({
         return;
       }
 
-      if (resp.status === 429) {
-        setError(data?.error || lockoutMessage);
+      if (resp.status === 409 && data?.code === "DEV_SETUP_REQUIRED") {
+        setBootstrapUsername(cleanUser || "developer");
+        setBootstrapPassword("");
+        setBootstrapConfirmPassword("");
+        setDevBootstrapOpen(true);
+        setError(devSetupRequiredMessage);
         return;
       }
 
-      if (resp.status === 400) {
-        setError(data?.error || emptyUsernameMessage);
+      if (resp.status === 429 || data?.code === "LOCKED") {
+        setError(lockoutMessage);
+        return;
+      }
+
+      if (resp.status === 400 && data?.code === "USERNAME_EMPTY") {
+        setError(emptyUsernameMessage);
         return;
       }
 
@@ -471,16 +531,105 @@ export default function DeveloperAuthModal({
         console.warn("[DeveloperAuthModal] Developer auth failed:", {
           status: resp.status,
           code: data?.code,
-          error: data?.error,
         });
       }
 
-      setError(data?.error || uniformCredError);
+      setError(mapDevAuthError(resp.status, data));
     } catch (err: any) {
       console.warn("[DeveloperAuthModal] Network/fetch exception:", err?.message || err);
       setError(isOriginUnavailableError(err) ? backendUnavailableHint : uniformCredError);
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const handleBootstrapDevSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isBootstrappingDev || isGoogleSubmitting) return;
+    setError("");
+
+    const cleanBootUser = (bootstrapUsername || "developer").trim().toLowerCase();
+    if (!/^[a-zA-Z0-9._-]{3,64}$/.test(cleanBootUser)) {
+      setError(
+        lang === "en"
+          ? "Username must be 3–64 characters (letters, numbers, ., _, -)."
+          : "Nama pengguna mestilah 3–64 aksara (huruf, nombor, ., _, -)."
+      );
+      return;
+    }
+    if (bootstrapPassword.length < 10) {
+      setError(
+        lang === "en"
+          ? "Developer password must be at least 10 characters."
+          : "Kata laluan Pembangun mestilah sekurang-kurangnya 10 aksara."
+      );
+      return;
+    }
+    if (bootstrapPassword !== bootstrapConfirmPassword) {
+      setError(
+        lang === "en"
+          ? "Passwords do not match!"
+          : "Kata laluan dan pengesahan kata laluan tidak sama!"
+      );
+      return;
+    }
+
+    setIsBootstrappingDev(true);
+    try {
+      const resp = await fetch(apiUrl("/api/auth/bootstrap-developer"), {
+        method: "POST",
+        credentials: getFetchCredentialsMode(),
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username: cleanBootUser,
+          password: bootstrapPassword,
+        }),
+      });
+      const data = await resp.json().catch(() => ({}));
+
+      if (resp.ok && data?.success && data?.user?.role === "developer") {
+        saveServerSessionToken(data.sessionToken, data.csrfToken);
+        setBootstrapPassword("");
+        setBootstrapConfirmPassword("");
+        setDevBootstrapOpen(false);
+        onSuccess({
+          id: data.user.id,
+          username: data.user.username,
+          fullName: data.user.fullName || "System Developer",
+          companyName: data.user.companyName || "DEVELOPER SANDBOX",
+          role: "developer",
+          email: data.user.email,
+          dbKey: data.user.dbKey || "pengekosan_dev_sandbox_db",
+          freshReauthNonce: data.freshReauthNonce,
+          reauthExpiresAt: data.reauthExpiresAt,
+        });
+        return;
+      }
+
+      if (resp.status === 429 || data?.code === "LOCKED") {
+        setError(lockoutMessage);
+        return;
+      }
+      if (isEdgeStandaloneResponse(resp.status, data) || resp.status >= 500) {
+        setError(backendUnavailableHint);
+        return;
+      }
+      setError(
+        data?.error ||
+          (lang === "en"
+            ? "Failed to activate developer account."
+            : "Gagal mengaktifkan akaun pembangun.")
+      );
+    } catch (err) {
+      setError(
+        isOriginUnavailableError(err)
+          ? backendUnavailableHint
+          : lang === "en"
+            ? "Connection error while activating developer account."
+            : "Ralat sambungan semasa mengaktifkan akaun pembangun."
+      );
+    } finally {
+      setIsBootstrappingDev(false);
     }
   };
 
@@ -518,140 +667,269 @@ export default function DeveloperAuthModal({
         </div>
 
         {/* Clean White Form Body */}
-        <form onSubmit={handleSubmit} noValidate className="p-5 space-y-3.5 bg-white">
-          {mode === "refresh" && !error && (
-            <div className="p-2.5 bg-amber-50 border border-amber-200 text-amber-800 rounded-xl text-xs font-medium flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+        {devBootstrapOpen && mode === "login" ? (
+          <form onSubmit={handleBootstrapDevSubmit} noValidate className="p-5 space-y-3.5 bg-white">
+            <div className="p-2.5 bg-sky-50 border border-sky-200 text-sky-900 rounded-xl text-xs font-medium flex items-start gap-2">
+              <ShieldCheck className="w-4 h-4 text-[#0b3c7a] shrink-0 mt-0.5" />
               <span>
                 {lang === "en"
-                  ? "Developer session has expired. Please re-authenticate to continue."
-                  : "Sesi pembangun telah tamat tempoh. Sila sahkan semula untuk meneruskan."}
+                  ? "First-Run Developer Setup: Set a strong password (min. 10 chars) to claim this Developer account."
+                  : "Tetapan Pertama Pembangun: Tetapkan kata laluan kukuh (min. 10 aksara) untuk mengaktifkan akaun Pembangun."}
               </span>
             </div>
-          )}
 
-          {error && (
-            <div className="p-2.5 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs font-medium flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-              <span>{error}</span>
-            </div>
-          )}
+            {error && (
+              <div className="p-2.5 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs font-medium flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                <span>{error}</span>
+              </div>
+            )}
 
-          <div>
-            <label
-              htmlFor="dev-auth-username"
-              className="block text-[10px] font-mono tracking-widest text-slate-500 uppercase mb-1.5 font-semibold"
-            >
-              {lang === "en" ? "Developer Username" : "Nama Pengguna Pembangun"}
-            </label>
-            <input
-              id="dev-auth-username"
-              name="username"
-              ref={usernameInputRef}
-              type="text"
-              autoComplete="username"
-              value={username}
-              onChange={(e) => {
-                setUsername(e.target.value);
-                if (error) setError("");
-              }}
-              placeholder={lang === "en" ? "Enter username" : "Masukkan nama pengguna"}
-              className="w-full px-3.5 py-2.5 bg-slate-50 hover:bg-slate-100/60 focus:bg-white border border-slate-200 focus:border-[#0b3c7a] rounded-xl text-xs sm:text-sm font-medium text-slate-800 transition-all outline-hidden"
-            />
-          </div>
-
-          <div>
-            <label
-              htmlFor="dev-auth-password"
-              className="block text-[10px] font-mono tracking-widest text-slate-500 uppercase mb-1.5 font-semibold"
-            >
-              {lang === "en" ? "Developer Password" : "Kata Laluan Pembangun"}
-            </label>
-            <input
-              id="dev-auth-password"
-              name="password"
-              ref={passwordInputRef}
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => {
-                setPassword(e.target.value);
-                if (error) setError("");
-              }}
-              placeholder="••••••••"
-              className="w-full px-3.5 py-2.5 bg-slate-50 hover:bg-slate-100/60 focus:bg-white border border-slate-200 focus:border-[#0b3c7a] rounded-xl text-xs sm:text-sm font-medium text-slate-800 transition-all outline-hidden"
-            />
-          </div>
-
-          {requires2FA && (
-            <div className="p-3 bg-sky-50 border border-sky-200 rounded-xl space-y-1.5">
+            <div>
               <label
-                htmlFor="dev-auth-totp"
-                className="block text-[10px] font-mono tracking-widest text-[#0b3c7a] uppercase font-bold"
+                htmlFor="dev-boot-username"
+                className="block text-[10px] font-mono tracking-widest text-slate-500 uppercase mb-1.5 font-semibold"
               >
-                {lang === "en" ? "2FA Code (6 Digits)" : "Kod 2FA (6 Digit)"}
+                {lang === "en" ? "Developer Username" : "Nama Pengguna Pembangun"}
               </label>
               <input
-                id="dev-auth-totp"
+                id="dev-boot-username"
                 type="text"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                maxLength={6}
-                value={totpCode}
+                autoComplete="username"
+                value={bootstrapUsername}
                 onChange={(e) => {
-                  setTotpCode(e.target.value.replace(/\D/g, "").slice(0, 6));
+                  setBootstrapUsername(e.target.value);
                   if (error) setError("");
                 }}
-                placeholder="000000"
-                className="w-full px-3 py-2 bg-white border border-sky-300 focus:border-[#0b3c7a] rounded-xl text-sm font-mono font-bold tracking-[0.3em] text-center text-slate-900 outline-hidden"
-                autoFocus
+                placeholder="developer"
+                className="w-full px-3.5 py-2.5 bg-slate-50 hover:bg-slate-100/60 focus:bg-white border border-slate-200 focus:border-[#0b3c7a] rounded-xl text-xs sm:text-sm font-medium text-slate-800 transition-all outline-hidden"
               />
             </div>
-          )}
 
-          <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={isSubmitting || isGoogleSubmitting}
-              className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition-all cursor-pointer disabled:opacity-60"
-            >
-              {lang === "en" ? "Cancel" : "Batal"}
-            </button>
-            <button
-              type="submit"
-              disabled={isSubmitting || isGoogleSubmitting}
-              className="px-4 py-2 bg-[#0b3c7a] hover:bg-[#082d5a] text-white font-bold text-xs rounded-xl shadow-sm transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
-            >
-              {isSubmitting ? (
-                <div className="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin" />
-              ) : (
-                <Lock className="w-3.5 h-3.5" />
-              )}
-              <span>{lang === "en" ? "Authenticate" : "Sahkan"}</span>
-            </button>
-          </div>
+            <div>
+              <label
+                htmlFor="dev-boot-password"
+                className="block text-[10px] font-mono tracking-widest text-slate-500 uppercase mb-1.5 font-semibold"
+              >
+                {lang === "en" ? "New Developer Password" : "Kata Laluan Pembangun Baharu"}
+              </label>
+              <input
+                id="dev-boot-password"
+                type="password"
+                autoComplete="new-password"
+                value={bootstrapPassword}
+                onChange={(e) => {
+                  setBootstrapPassword(e.target.value);
+                  if (error) setError("");
+                }}
+                placeholder="••••••••••"
+                className="w-full px-3.5 py-2.5 bg-slate-50 hover:bg-slate-100/60 focus:bg-white border border-slate-200 focus:border-[#0b3c7a] rounded-xl text-xs sm:text-sm font-medium text-slate-800 transition-all outline-hidden"
+              />
+            </div>
 
-          <div className="pt-2 border-t border-slate-100">
-            <button
-              type="button"
-              onClick={handleGoogleDeveloperAuth}
-              disabled={isSubmitting || isGoogleSubmitting}
-              className="w-full px-3.5 py-2 bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 font-semibold text-xs rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
-            >
-              {isGoogleSubmitting ? (
-                <div className="w-3.5 h-3.5 border-2 border-slate-400 border-t-[#0b3c7a] rounded-full animate-spin" />
-              ) : (
-                <ShieldCheck className="w-3.5 h-3.5 text-[#0b3c7a]" />
-              )}
-              <span>
-                {lang === "en"
-                  ? "Verify with Developer Google Account"
-                  : "Sahkan dengan Google Pembangun"}
-              </span>
-            </button>
-          </div>
-        </form>
+            <div>
+              <label
+                htmlFor="dev-boot-confirm"
+                className="block text-[10px] font-mono tracking-widest text-slate-500 uppercase mb-1.5 font-semibold"
+              >
+                {lang === "en" ? "Confirm Password" : "Sahkan Kata Laluan"}
+              </label>
+              <input
+                id="dev-boot-confirm"
+                type="password"
+                autoComplete="new-password"
+                value={bootstrapConfirmPassword}
+                onChange={(e) => {
+                  setBootstrapConfirmPassword(e.target.value);
+                  if (error) setError("");
+                }}
+                placeholder="••••••••••"
+                className="w-full px-3.5 py-2.5 bg-slate-50 hover:bg-slate-100/60 focus:bg-white border border-slate-200 focus:border-[#0b3c7a] rounded-xl text-xs sm:text-sm font-medium text-slate-800 transition-all outline-hidden"
+              />
+            </div>
+
+            <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => {
+                  setDevBootstrapOpen(false);
+                  setError("");
+                }}
+                disabled={isBootstrappingDev || isGoogleSubmitting}
+                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition-all cursor-pointer disabled:opacity-60"
+              >
+                {lang === "en" ? "Back" : "Kembali"}
+              </button>
+              <button
+                type="submit"
+                disabled={isBootstrappingDev || isGoogleSubmitting}
+                className="px-4 py-2 bg-[#0b3c7a] hover:bg-[#082d5a] text-white font-bold text-xs rounded-xl shadow-sm transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+              >
+                {isBootstrappingDev ? (
+                  <div className="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                ) : (
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                )}
+                <span>{lang === "en" ? "Activate & Sign In" : "Aktifkan & Masuk"}</span>
+              </button>
+            </div>
+
+            <div className="pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={handleGoogleDeveloperAuth}
+                disabled={isBootstrappingDev || isGoogleSubmitting}
+                className="w-full px-3.5 py-2 bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 font-semibold text-xs rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+              >
+                {isGoogleSubmitting ? (
+                  <div className="w-3.5 h-3.5 border-2 border-slate-400 border-t-[#0b3c7a] rounded-full animate-spin" />
+                ) : (
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#0b3c7a]" />
+                )}
+                <span>
+                  {lang === "en"
+                    ? "Verify with Developer Google Account"
+                    : "Sahkan dengan Google Pembangun"}
+                </span>
+              </button>
+            </div>
+          </form>
+        ) : (
+          <form onSubmit={handleSubmit} noValidate className="p-5 space-y-3.5 bg-white">
+            {mode === "refresh" && !error && (
+              <div className="p-2.5 bg-amber-50 border border-amber-200 text-amber-800 rounded-xl text-xs font-medium flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <span>
+                  {lang === "en"
+                    ? "Developer session has expired. Please re-authenticate to continue."
+                    : "Sesi pembangun telah tamat tempoh. Sila sahkan semula untuk meneruskan."}
+                </span>
+              </div>
+            )}
+
+            {error && (
+              <div className="p-2.5 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs font-medium flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            <div>
+              <label
+                htmlFor="dev-auth-username"
+                className="block text-[10px] font-mono tracking-widest text-slate-500 uppercase mb-1.5 font-semibold"
+              >
+                {lang === "en" ? "Developer Username" : "Nama Pengguna Pembangun"}
+              </label>
+              <input
+                id="dev-auth-username"
+                name="username"
+                ref={usernameInputRef}
+                type="text"
+                autoComplete="username"
+                value={username}
+                onChange={(e) => {
+                  setUsername(e.target.value);
+                  if (error) setError("");
+                }}
+                placeholder={lang === "en" ? "Enter username" : "Masukkan nama pengguna"}
+                className="w-full px-3.5 py-2.5 bg-slate-50 hover:bg-slate-100/60 focus:bg-white border border-slate-200 focus:border-[#0b3c7a] rounded-xl text-xs sm:text-sm font-medium text-slate-800 transition-all outline-hidden"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="dev-auth-password"
+                className="block text-[10px] font-mono tracking-widest text-slate-500 uppercase mb-1.5 font-semibold"
+              >
+                {lang === "en" ? "Developer Password" : "Kata Laluan Pembangun"}
+              </label>
+              <input
+                id="dev-auth-password"
+                name="password"
+                ref={passwordInputRef}
+                type="password"
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                  if (error) setError("");
+                }}
+                placeholder="••••••••"
+                className="w-full px-3.5 py-2.5 bg-slate-50 hover:bg-slate-100/60 focus:bg-white border border-slate-200 focus:border-[#0b3c7a] rounded-xl text-xs sm:text-sm font-medium text-slate-800 transition-all outline-hidden"
+              />
+            </div>
+
+            {requires2FA && (
+              <div className="p-3 bg-sky-50 border border-sky-200 rounded-xl space-y-1.5">
+                <label
+                  htmlFor="dev-auth-totp"
+                  className="block text-[10px] font-mono tracking-widest text-[#0b3c7a] uppercase font-bold"
+                >
+                  {lang === "en" ? "2FA Code (6 Digits)" : "Kod 2FA (6 Digit)"}
+                </label>
+                <input
+                  id="dev-auth-totp"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  value={totpCode}
+                  onChange={(e) => {
+                    setTotpCode(e.target.value.replace(/\D/g, "").slice(0, 6));
+                    if (error) setError("");
+                  }}
+                  placeholder="000000"
+                  className="w-full px-3 py-2 bg-white border border-sky-300 focus:border-[#0b3c7a] rounded-xl text-sm font-mono font-bold tracking-[0.3em] text-center text-slate-900 outline-hidden"
+                  autoFocus
+                />
+              </div>
+            )}
+
+            <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={onClose}
+                disabled={isSubmitting || isGoogleSubmitting}
+                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition-all cursor-pointer disabled:opacity-60"
+              >
+                {lang === "en" ? "Cancel" : "Batal"}
+              </button>
+              <button
+                type="submit"
+                disabled={isSubmitting || isGoogleSubmitting}
+                className="px-4 py-2 bg-[#0b3c7a] hover:bg-[#082d5a] text-white font-bold text-xs rounded-xl shadow-sm transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+              >
+                {isSubmitting ? (
+                  <div className="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                ) : (
+                  <Lock className="w-3.5 h-3.5" />
+                )}
+                <span>{lang === "en" ? "Authenticate" : "Sahkan"}</span>
+              </button>
+            </div>
+
+            <div className="pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={handleGoogleDeveloperAuth}
+                disabled={isSubmitting || isGoogleSubmitting}
+                className="w-full px-3.5 py-2 bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 font-semibold text-xs rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+              >
+                {isGoogleSubmitting ? (
+                  <div className="w-3.5 h-3.5 border-2 border-slate-400 border-t-[#0b3c7a] rounded-full animate-spin" />
+                ) : (
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#0b3c7a]" />
+                )}
+                <span>
+                  {lang === "en"
+                    ? "Verify with Developer Google Account"
+                    : "Sahkan dengan Google Pembangun"}
+                </span>
+              </button>
+            </div>
+          </form>
+        )}
       </div>
     </div>
   );

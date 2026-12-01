@@ -246,7 +246,7 @@ export async function edgeRegisterManual(params: {
     username: cleanUser,
     fullName: params.fullName.trim() || cleanUser,
     companyName: company,
-    role: "staf",
+    role: "admin",
     email: cleanEmail,
     dbKey,
     passwordSalt: salt,

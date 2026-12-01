@@ -89,6 +89,30 @@ export interface GeneralSetupConfig {
   sstServiceTaxRegNo?: string;
 }
 
+export interface StoreLocation {
+  id: string;
+  name: string;
+  transportOrDeliveryCost: number;
+  distanceKm?: number;
+}
+
+export interface PurchaseComparisonItem {
+  id: string;
+  name: string;
+  quantityLabel: string;
+  multiplier: number;
+  prices: Record<string, number | null>;
+  linkedMaterialId?: string;
+}
+
+export interface StoreComparisonConfig {
+  stores: StoreLocation[];
+  items: PurchaseComparisonItem[];
+  pricingMode: "line_total" | "unit_times_qty";
+  splitTripExtraTransport: number;
+  updatedAt?: string;
+}
+
 export interface KonfigurasiSistem {
   namaSyarikat: string;
   namaProduk: string;
@@ -107,6 +131,7 @@ export interface KonfigurasiSistem {
   usernameLogMasuk: string;
   kataLaluanLogMasuk: string;
   generalSetup?: GeneralSetupConfig;
+  storeComparison?: StoreComparisonConfig;
 }
 
 export type UserRole = 
@@ -150,7 +175,7 @@ export const ROLE_DEFINITIONS: Record<UserRole, RoleDefinition> = {
     canManageDatabase: true,
     canAccessDifferentDatabases: true,
     canAccessDeveloperTools: true,
-    allowedTabs: ["dashboard", "standard", "sebenar", "varians", "bep", "chart", "statement", "mrcost", "settings", "developer"],
+    allowedTabs: ["dashboard", "standard", "sebenar", "varians", "bep", "chart", "procurement", "statement", "mrcost", "settings", "developer"],
   },
   admin: {
     key: "admin",
@@ -166,7 +191,7 @@ export const ROLE_DEFINITIONS: Record<UserRole, RoleDefinition> = {
     canManageDatabase: true,
     canAccessDifferentDatabases: false,
     canAccessDeveloperTools: false,
-    allowedTabs: ["dashboard", "standard", "sebenar", "varians", "bep", "chart", "statement", "mrcost", "settings"],
+    allowedTabs: ["dashboard", "standard", "sebenar", "varians", "bep", "chart", "procurement", "statement", "mrcost", "settings"],
   },
   kerani: {
     key: "kerani",
@@ -180,7 +205,7 @@ export const ROLE_DEFINITIONS: Record<UserRole, RoleDefinition> = {
     canApproveTasks: false,
     canExportReports: true,
     canManageDatabase: false,
-    allowedTabs: ["dashboard", "standard", "sebenar", "varians", "bep", "chart", "statement", "mrcost"],
+    allowedTabs: ["dashboard", "standard", "sebenar", "varians", "bep", "chart", "procurement", "statement", "mrcost"],
   },
   pengurus: {
     key: "pengurus",
@@ -194,7 +219,7 @@ export const ROLE_DEFINITIONS: Record<UserRole, RoleDefinition> = {
     canApproveTasks: true,
     canExportReports: true,
     canManageDatabase: false,
-    allowedTabs: ["dashboard", "chart", "statement"],
+    allowedTabs: ["dashboard", "chart", "procurement", "statement"],
   },
   penyelia: {
     key: "penyelia",
@@ -208,7 +233,7 @@ export const ROLE_DEFINITIONS: Record<UserRole, RoleDefinition> = {
     canApproveTasks: true,
     canExportReports: true,
     canManageDatabase: false,
-    allowedTabs: ["dashboard", "standard", "sebenar", "varians", "bep", "chart", "statement", "mrcost"],
+    allowedTabs: ["dashboard", "standard", "sebenar", "varians", "bep", "chart", "procurement", "statement", "mrcost"],
   },
   staf: {
     key: "staf",
@@ -245,7 +270,16 @@ export const getActiveRoleDefinitions = (): Record<UserRole, RoleDefinition> => 
     const saved = localStorage.getItem("pengekosan_custom_role_permissions");
     if (saved) {
       const parsed = JSON.parse(saved);
-      return { ...ROLE_DEFINITIONS, ...parsed };
+      const merged: Record<UserRole, RoleDefinition> = { ...ROLE_DEFINITIONS, ...parsed };
+      (["developer", "admin", "kerani", "pengurus", "penyelia"] as UserRole[]).forEach((role) => {
+        if (merged[role] && Array.isArray(merged[role].allowedTabs) && !merged[role].allowedTabs.includes("procurement")) {
+          merged[role] = {
+            ...merged[role],
+            allowedTabs: [...merged[role].allowedTabs, "procurement"],
+          };
+        }
+      });
+      return merged;
     }
   } catch (e) {
     console.error("Gagal membaca tetapan peranan tersuai:", e);

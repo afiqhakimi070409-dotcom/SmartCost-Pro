@@ -803,6 +803,7 @@ export default function LoginScreen({
 
       setLoginUsername(newUser.username || username);
       setLoginPassword("");
+      setLoginRole("admin");
       setMode("login");
       setSuccess(
         lang === "en"
@@ -1293,10 +1294,10 @@ export default function LoginScreen({
                 <div className="p-3 bg-purple-50/80 border border-purple-200 rounded-xl text-purple-900 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <span className="px-2.5 py-1 rounded-lg text-xs font-bold bg-purple-100 text-purple-800 border border-purple-300">
-                      {lang === "en" ? "Staff (Staf)" : "Staf Sistem (Staf)"}
+                      {lang === "en" ? "Admin" : "Pentadbir Sistem (Admin)"}
                     </span>
                     <span className="text-[11px] text-purple-700 font-medium">
-                      ({lang === "en" ? "Standard Workspace Access" : "Akses Asas Ruang Kerja"})
+                      ({lang === "en" ? "Full Company Workspace Access" : "Akses Penuh Ruang Kerja Syarikat"})
                     </span>
                   </div>
                   <span className="text-[10px] font-bold text-purple-600 bg-purple-100 px-2 py-0.5 rounded-full uppercase">
@@ -1305,8 +1306,8 @@ export default function LoginScreen({
                 </div>
                 <p className="text-[10px] text-slate-400 mt-1 italic">
                   {lang === "en"
-                    ? "Newly registered accounts start with standard Staff access; admins can update roles in Access Matrix."
-                    : "Akaun yang baru didaftarkan bermula dengan peranan Staf; pentadbir boleh mengemas kini peranan dalam Matriks Akses."}
+                    ? "Newly registered company accounts receive Admin access for their own isolated workspace."
+                    : "Akaun syarikat yang baru didaftarkan menerima peranan Admin untuk ruang kerja terasing mereka."}
                 </p>
               </div>
 

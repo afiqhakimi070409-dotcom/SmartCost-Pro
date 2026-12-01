@@ -5,9 +5,9 @@
 
 import React, { useState } from "react";
 import { KonfigurasiSistem, BahanMentah, BuruhLangsung, OverheadBerubah, OverheadTetap } from "../types";
-import { RingkasanKos } from "../utils/costCalculations";
+import { RingkasanKos, formatCurrencyRM, roundToPrecision } from "../utils/costCalculations";
 import { handleInputEnterKey } from "../utils/inputNavigation";
-import { formatCurrencyRM } from "../utils/costCalculations";
+import DecimalNumberInput from "./DecimalNumberInput";
 import { 
   Calculator, 
   Copy, 
@@ -93,34 +93,37 @@ export default function BatchQuotationSheet({
   const unitVarCost = unitMatCost + unitLabCost + unitVohCost;
 
   // Batch Direct Calculations
-  const validQty = Math.max(1, orderQty);
-  const batchMaterialCost = unitMatCost * validQty;
-  const batchLaborCost = unitLabCost * validQty;
-  const batchVohCost = unitVohCost * validQty;
-  const batchDirectCost = batchMaterialCost + batchLaborCost + batchVohCost;
+  const validQty = Math.max(0.01, orderQty);
+  const batchMaterialCost = roundToPrecision(unitMatCost * validQty, 6);
+  const batchLaborCost = roundToPrecision(unitLabCost * validQty, 6);
+  const batchVohCost = roundToPrecision(unitVohCost * validQty, 6);
+  const batchDirectCost = roundToPrecision(batchMaterialCost + batchLaborCost + batchVohCost, 6);
 
   // Fixed Overhead Share Allocation
-  const allocatedFixedCost = (actSummary.jumlahKosTetapMingguan > 0 ? actSummary.jumlahKosTetapMingguan : stdSummary.jumlahKosTetapMingguan) * (validQty / (config.sasaranKuantitiStandard || 1000));
+  const allocatedFixedCost = roundToPrecision(
+    (actSummary.jumlahKosTetapMingguan > 0 ? actSummary.jumlahKosTetapMingguan : stdSummary.jumlahKosTetapMingguan) * (validQty / (config.sasaranKuantitiStandard || 1000)),
+    6
+  );
   
-  const totalProductionCost = batchDirectCost + allocatedFixedCost;
-  const unitProductionCost = totalProductionCost / validQty;
+  const totalProductionCost = roundToPrecision(batchDirectCost + allocatedFixedCost, 6);
+  const unitProductionCost = roundToPrecision(totalProductionCost / validQty, 6);
 
   // Pricing based on target margin: Price = Cost / (1 - Margin%)
   const marginDecimal = Math.min(Math.max(targetMarginPct, 5), 85) / 100;
-  const recommendedUnitPrice = unitProductionCost / (1 - marginDecimal);
+  const recommendedUnitPrice = roundToPrecision(unitProductionCost / (1 - marginDecimal), 6);
   const regularRetailPrice = config.hargaJualanSebenar > 0 ? config.hargaJualanSebenar : config.hargaJualanStandard;
 
-  const subtotalProducts = recommendedUnitPrice * validQty;
-  const additionalFees = deliveryFee + customPackagingFee + expeditedFee;
-  const grandTotalQuote = subtotalProducts + additionalFees;
+  const subtotalProducts = roundToPrecision(recommendedUnitPrice * validQty, 6);
+  const additionalFees = roundToPrecision(deliveryFee + customPackagingFee + expeditedFee, 6);
+  const grandTotalQuote = roundToPrecision(subtotalProducts + additionalFees, 6);
 
-  const projectedGrossProfit = grandTotalQuote - totalProductionCost;
-  const effectiveMarginPct = grandTotalQuote > 0 ? (projectedGrossProfit / grandTotalQuote) * 100 : 0;
+  const projectedGrossProfit = roundToPrecision(grandTotalQuote - totalProductionCost, 6);
+  const effectiveMarginPct = grandTotalQuote > 0 ? roundToPrecision((projectedGrossProfit / grandTotalQuote) * 100, 4) : 0;
 
   // Bill of Materials scaling
   const batchBOM = bahanMentah.map((item) => {
-    const requiredQty = item.stdKuantitiPerUnit * validQty;
-    const itemCost = requiredQty * item.stdHargaPerUnit;
+    const requiredQty = roundToPrecision(item.stdKuantitiPerUnit * validQty, 4);
+    const itemCost = roundToPrecision(requiredQty * item.stdHargaPerUnit, 6);
     return {
       id: item.id,
       nama: item.nama,
@@ -133,8 +136,8 @@ export default function BatchQuotationSheet({
 
   // Direct Labor scaling
   const batchLabor = buruhLangsung.map((item) => {
-    const requiredHours = item.stdJamPerUnit * validQty;
-    const itemCost = requiredHours * item.stdKadarPerJam;
+    const requiredHours = roundToPrecision(item.stdJamPerUnit * validQty, 4);
+    const itemCost = roundToPrecision(requiredHours * item.stdKadarPerJam, 6);
     return {
       id: item.id,
       nama: item.nama,
@@ -240,7 +243,11 @@ Enjin Perakaunan Komersial SmartCost`;
     const headers = lang === "en"
       ? "Ingredient,Required Quantity,Unit,Unit Price,Total Cost\n"
       : "Bahan Mentah,Kuantiti Diperlukan,Unit,Harga Seunit,Jumlah Kos\n";
-    const rows = batchBOM.map(b => `"${b.nama}",${b.requiredQty.toFixed(2)},"${b.unit}",${b.rate.toFixed(2)},${b.itemCost.toFixed(2)}`).join("\n");
+    const fmtCsvAmt = (n: number) => {
+      const abs = Math.abs(n);
+      return abs > 0.00005 && abs < 0.01 ? roundToPrecision(n, 4).toFixed(4) : roundToPrecision(n, 2).toFixed(2);
+    };
+    const rows = batchBOM.map(b => `"${b.nama}",${b.requiredQty},"${b.unit}",${fmtCsvAmt(b.rate)},${fmtCsvAmt(b.itemCost)}`).join("\n");
     const csvContent = "data:text/csv;charset=utf-8," + encodeURIComponent(headers + rows);
     const link = document.createElement("a");
     link.setAttribute("href", csvContent);
@@ -414,11 +421,11 @@ Enjin Perakaunan Komersial SmartCost`;
                 <label className="block text-xs font-semibold text-slate-700">
                   {lang === "en" ? "Batch Quantity" : "Kuantiti Pukal"} ({unitLabel})
                 </label>
-                <input
-                  type="number"
-                  min="1"
+                <DecimalNumberInput
+                  min={1}
+                  step="any"
                   value={orderQty}
-                  onChange={(e) => setOrderQty(Math.max(1, parseInt(e.target.value) || 0))}
+                  onChangeValue={setOrderQty}
                   onKeyDown={(e) => handleInputEnterKey(e)}
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 focus:bg-white focus:border-blue-600 rounded-lg text-xs font-bold font-mono text-slate-900 outline-hidden transition-all"
                 />
@@ -446,12 +453,12 @@ Enjin Perakaunan Komersial SmartCost`;
                   {lang === "en" ? "Target Margin (%)" : "Sasaran Margin (%)"}
                 </label>
                 <div className="relative">
-                  <input
-                    type="number"
-                    min="5"
-                    max="80"
+                  <DecimalNumberInput
+                    min={5}
+                    max={80}
+                    step="any"
                     value={targetMarginPct}
-                    onChange={(e) => setTargetMarginPct(Math.max(5, Math.min(80, parseInt(e.target.value) || 0)))}
+                    onChangeValue={setTargetMarginPct}
                     onKeyDown={(e) => handleInputEnterKey(e)}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 focus:bg-white focus:border-blue-600 rounded-lg text-xs font-bold font-mono text-slate-900 outline-hidden transition-all"
                   />
@@ -488,10 +495,11 @@ Enjin Perakaunan Komersial SmartCost`;
               <div className="grid grid-cols-3 gap-2.5">
                 <div className="space-y-1">
                   <label className="block text-[10px] font-mono text-slate-500 uppercase">{lang === "en" ? "Delivery" : "Logistik"}</label>
-                  <input
-                    type="number"
+                  <DecimalNumberInput
+                    min={0}
+                    step="any"
                     value={deliveryFee}
-                    onChange={(e) => setDeliveryFee(Math.max(0, parseFloat(e.target.value) || 0))}
+                    onChangeValue={setDeliveryFee}
                     onKeyDown={(e) => handleInputEnterKey(e)}
                     className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono font-bold text-slate-800"
                   />
@@ -499,10 +507,11 @@ Enjin Perakaunan Komersial SmartCost`;
 
                 <div className="space-y-1">
                   <label className="block text-[10px] font-mono text-slate-500 uppercase">{lang === "en" ? "Packaging" : "Kotak Khas"}</label>
-                  <input
-                    type="number"
+                  <DecimalNumberInput
+                    min={0}
+                    step="any"
                     value={customPackagingFee}
-                    onChange={(e) => setCustomPackagingFee(Math.max(0, parseFloat(e.target.value) || 0))}
+                    onChangeValue={setCustomPackagingFee}
                     onKeyDown={(e) => handleInputEnterKey(e)}
                     className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono font-bold text-slate-800"
                   />
@@ -510,10 +519,11 @@ Enjin Perakaunan Komersial SmartCost`;
 
                 <div className="space-y-1">
                   <label className="block text-[10px] font-mono text-slate-500 uppercase">{lang === "en" ? "Rush Order" : "Caj Segera"}</label>
-                  <input
-                    type="number"
+                  <DecimalNumberInput
+                    min={0}
+                    step="any"
                     value={expeditedFee}
-                    onChange={(e) => setExpeditedFee(Math.max(0, parseFloat(e.target.value) || 0))}
+                    onChangeValue={setExpeditedFee}
                     onKeyDown={(e) => handleInputEnterKey(e)}
                     className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono font-bold text-slate-800"
                   />
@@ -557,7 +567,7 @@ Enjin Perakaunan Komersial SmartCost`;
                   <div className="min-w-0 pr-2">
                     <span className="font-semibold text-slate-800 block truncate">{b.nama}</span>
                     <span className="text-[10px] text-slate-400 font-mono">
-                      {fNum(b.requiredQty)} {b.unit} @ {config.currency}{b.rate.toFixed(2)}
+                      {fNum(b.requiredQty)} {b.unit} @ {f(b.rate)}
                     </span>
                   </div>
                   <span className="font-mono font-bold text-slate-900 tabular-nums shrink-0">
