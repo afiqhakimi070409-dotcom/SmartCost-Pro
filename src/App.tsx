@@ -2794,37 +2794,15 @@ export default function App() {
               )}
             </div>
 
-            {/* Right side controls: JSON Export/Import, theme & database pills for desktop */}
+            {/* Right side controls: theme & database pills for desktop */}
+            <input
+              ref={quickJsonImportInputRef}
+              type="file"
+              accept=".json,application/json"
+              className="hidden"
+              onChange={handleQuickJsonFileChange}
+            />
             <div className="hidden sm:flex items-center gap-2">
-              <input
-                ref={quickJsonImportInputRef}
-                type="file"
-                accept=".json,application/json"
-                className="hidden"
-                onChange={handleQuickJsonFileChange}
-              />
-              <button
-                type="button"
-                id="quick-export-json-btn"
-                onClick={handleExportCompanyDb}
-                className="px-3 py-2 bg-white dark:bg-[#182a44] hover:bg-emerald-50 dark:hover:bg-[#1f3554] text-emerald-700 dark:text-emerald-300 border border-slate-200 dark:border-slate-700 rounded-[10px] text-xs font-semibold flex items-center gap-1.5 transition-all shadow-2xs hover:shadow-xs cursor-pointer min-h-[40px]"
-                title={systemLang === "en" ? "Export company & product data (JSON)" : "Eksport data syarikat & produk (JSON)"}
-              >
-                <Download className="w-3.5 h-3.5 shrink-0" />
-                <span>{systemLang === "en" ? "Export JSON" : "Eksport JSON"}</span>
-              </button>
-              {(userRole === "admin" || userRole === "developer" || roleDef.canEditSettings) && (
-                <button
-                  type="button"
-                  id="quick-import-json-btn"
-                  onClick={() => quickJsonImportInputRef.current?.click()}
-                  className="px-3 py-2 bg-white dark:bg-[#182a44] hover:bg-sky-50 dark:hover:bg-[#1f3554] text-[#0b3c7a] dark:text-sky-300 border border-slate-200 dark:border-slate-700 rounded-[10px] text-xs font-semibold flex items-center gap-1.5 transition-all shadow-2xs hover:shadow-xs cursor-pointer min-h-[40px]"
-                  title={systemLang === "en" ? "Import company & product data (JSON)" : "Import data syarikat & produk (JSON)"}
-                >
-                  <Upload className="w-3.5 h-3.5 shrink-0" />
-                  <span>{systemLang === "en" ? "Import JSON" : "Import JSON"}</span>
-                </button>
-              )}
               <button
                 type="button"
                 id="quick-theme-toggle-btn"
