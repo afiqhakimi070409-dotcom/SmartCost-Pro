@@ -329,6 +329,14 @@ export default function App() {
       language: lang,
     };
   });
+  const [brandLogoFailed, setBrandLogoFailed] = useState<boolean>(false);
+  const brandLogoUrl = (config.generalSetup?.logoUrl || "").trim();
+  const hasValidBrandLogo = Boolean(brandLogoUrl && !brandLogoFailed);
+
+  useEffect(() => {
+    setBrandLogoFailed(false);
+  }, [brandLogoUrl]);
+
   const [bahanMentah, setBahanMentah] = useState<BahanMentah[]>([]);
   const [buruhLangsung, setBuruhLangsung] = useState<BuruhLangsung[]>([]);
   const [overheadBerubah, setOverheadBerubah] = useState<OverheadBerubah[]>([]);
@@ -1757,14 +1765,15 @@ export default function App() {
           overheadTetap: ot
         };
       }
-      // Keep other templates' business names synchronized too
+      // Keep other templates' business names and company profile/logo synchronized too
       return {
         ...tpl,
         namaPerniagaan: finalBusinessName,
         namaSyarikat: finalBusinessName,
         konfigurasi: {
           ...tpl.konfigurasi,
-          namaSyarikat: finalBusinessName
+          namaSyarikat: finalBusinessName,
+          ...(c.generalSetup ? { generalSetup: c.generalSetup } : {}),
         }
       };
     });
@@ -1987,6 +1996,9 @@ export default function App() {
         usernameLogMasuk: currentUser?.username || snap.config.usernameLogMasuk || targetTpl.konfigurasi.usernameLogMasuk,
         kataLaluanLogMasuk: "",
         storeComparison: targetTpl.konfigurasi.storeComparison || snap.config.storeComparison,
+        ...(snap.config.generalSetup || targetTpl.konfigurasi.generalSetup
+          ? { generalSetup: snap.config.generalSetup || targetTpl.konfigurasi.generalSetup }
+          : {}),
       };
 
       const nextBahan = [...targetTpl.bahanMentah];
@@ -2445,9 +2457,20 @@ export default function App() {
       <aside className="hidden lg:flex print:hidden flex-col w-64 xl:w-72 h-dvh max-h-dvh sticky top-0 bg-[#061830] text-white shrink-0 shadow-2xl border-r border-blue-950/60 overflow-hidden z-30">
         {/* Company Logo & Brand Header */}
         <div className="shrink-0 p-5 xl:p-6 border-b border-white/10 relative z-10 flex items-center gap-3 bg-black/15">
-          <div className="w-10 h-10 bg-sky-500/20 rounded-[10px] flex items-center justify-center border border-sky-300/30 shrink-0">
-            <Soup className="w-5 h-5 text-sky-300" />
-          </div>
+          {hasValidBrandLogo ? (
+            <div className="w-10 h-10 bg-white rounded-[10px] flex items-center justify-center border border-sky-300/30 p-0.5 shrink-0 overflow-hidden shadow-2xs">
+              <img
+                src={brandLogoUrl}
+                alt={config.namaSyarikat || t.nav.systemTitle}
+                className="w-full h-full object-contain rounded-[8px]"
+                onError={() => setBrandLogoFailed(true)}
+              />
+            </div>
+          ) : (
+            <div className="w-10 h-10 bg-sky-500/20 rounded-[10px] flex items-center justify-center border border-sky-300/30 shrink-0">
+              <Soup className="w-5 h-5 text-sky-300" />
+            </div>
+          )}
           <div className="min-w-0">
             <h1 className="font-bold text-xs tracking-wide text-sky-300">
               {t.nav.systemTitle}
@@ -2538,7 +2561,18 @@ export default function App() {
       {/* 2. MOBILE HEADER & SIDEBAR OVERLAY */}
       <div className="lg:hidden print:hidden w-full sticky top-0 left-0 bg-[#061830] text-white p-3 flex items-center justify-between shadow-md z-40 border-b border-white/10">
         <div className="flex items-center gap-2.5 min-w-0 flex-1 mr-2">
-          <Soup className="w-5 h-5 text-sky-300 shrink-0" />
+          {hasValidBrandLogo ? (
+            <div className="w-8 h-8 bg-white rounded-[8px] flex items-center justify-center border border-sky-300/30 p-0.5 shrink-0 overflow-hidden">
+              <img
+                src={brandLogoUrl}
+                alt={config.namaSyarikat || "SmartCost"}
+                className="w-full h-full object-contain rounded-[6px]"
+                onError={() => setBrandLogoFailed(true)}
+              />
+            </div>
+          ) : (
+            <Soup className="w-5 h-5 text-sky-300 shrink-0" />
+          )}
           <div className="min-w-0 flex-1">
             <h1 className="font-bold text-xs text-white truncate leading-tight">
               {config.namaSyarikat || "SmartCost"}
@@ -2585,7 +2619,18 @@ export default function App() {
             {/* Fixed Top Header */}
             <div className="shrink-0 flex items-center justify-between px-4 pt-4 pb-3 border-b border-white/10 bg-black/15">
               <div className="flex items-center gap-2 min-w-0">
-                <Soup className="w-5 h-5 text-sky-300 shrink-0" />
+                {hasValidBrandLogo ? (
+                  <div className="w-8 h-8 bg-white rounded-[8px] flex items-center justify-center border border-sky-300/30 p-0.5 shrink-0 overflow-hidden">
+                    <img
+                      src={brandLogoUrl}
+                      alt={config.namaSyarikat || t.nav.menuSystem}
+                      className="w-full h-full object-contain rounded-[6px]"
+                      onError={() => setBrandLogoFailed(true)}
+                    />
+                  </div>
+                ) : (
+                  <Soup className="w-5 h-5 text-sky-300 shrink-0" />
+                )}
                 <span className="font-bold text-sm text-white truncate">
                   {t.nav.menuSystem}
                 </span>

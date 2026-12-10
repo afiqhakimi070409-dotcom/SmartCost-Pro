@@ -894,6 +894,7 @@ export default function SettingsSheet({
       if (logoInputRef.current) logoInputRef.current.value = "";
       return;
     }
+    if (logoInputRef.current) logoInputRef.current.value = "";
     commitAutoBusinessForm({ ...businessForm, logoUrl: res.dataUrl }, true);
   };
 
@@ -1101,7 +1102,10 @@ export default function SettingsSheet({
                         {businessForm.logoUrl && (
                           <button
                             type="button"
-                            onClick={() => commitAutoBusinessForm({ ...businessForm, logoUrl: "" }, true)}
+                            onClick={() => {
+                              if (logoInputRef.current) logoInputRef.current.value = "";
+                              commitAutoBusinessForm({ ...businessForm, logoUrl: "" }, true);
+                            }}
                             disabled={!roleDef.canEditSettings}
                             className="p-1.5 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg transition-all cursor-pointer"
                             title={currentLang === "en" ? "Remove Logo" : "Padam Logo"}

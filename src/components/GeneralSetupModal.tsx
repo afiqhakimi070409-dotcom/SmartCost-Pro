@@ -109,12 +109,26 @@ export default function GeneralSetupModal({
       if (fileInputRef.current) fileInputRef.current.value = "";
       return;
     }
-    handleFieldChange("logoUrl", res.dataUrl);
+    const nextFormData = { ...formData, logoUrl: res.dataUrl };
+    setFormData(nextFormData);
+    onSaveConfig({
+      ...config,
+      namaSyarikat: nextFormData.companyName.trim() || config.namaSyarikat,
+      currency: nextFormData.defaultCurrency || config.currency || "RM",
+      generalSetup: nextFormData,
+    });
   };
 
   const handleClearLogo = () => {
     setLogoUploadError(null);
-    handleFieldChange("logoUrl", "");
+    const nextFormData = { ...formData, logoUrl: "" };
+    setFormData(nextFormData);
+    onSaveConfig({
+      ...config,
+      namaSyarikat: nextFormData.companyName.trim() || config.namaSyarikat,
+      currency: nextFormData.defaultCurrency || config.currency || "RM",
+      generalSetup: nextFormData,
+    });
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
     }
