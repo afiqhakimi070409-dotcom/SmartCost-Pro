@@ -12,6 +12,11 @@ import dotenv from "dotenv";
 import { GoogleGenAI, ThinkingLevel } from "@google/genai";
 import { DATA_DIR, DIST_DIR, PROJECT_ROOT } from "./src/serverPaths.ts";
 import {
+  readServerCompanyDatabase,
+  writeServerCompanyDatabase,
+  deleteServerCompanyDatabaseFile,
+} from "./src/serverCompanyDb.ts";
+import {
   generateBackupFileName,
   sanitizeConfigForBackup,
   validateBackupContent,
@@ -280,21 +285,38 @@ const isProduction =
   Boolean(process.env.K_REVISION) ||
   (fs.existsSync(path.join(distPath, "index.html")) && process.env.NODE_ENV !== "development");
 
-function isAllowedCorsOrigin(origin: string | undefined, reqHostHeader?: string): boolean {
+function isPrivateLanHostname(hostname: string): boolean {
+  const lower = hostname.trim().toLowerCase();
+  if (!lower) return false;
+  if (lower === "localhost" || lower === "127.0.0.1" || lower === "0.0.0.0" || lower === "::1" || lower === "[::1]") {
+    return true;
+  }
+  if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(lower)) return true;
+  if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(lower)) return true;
+  if (/^172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}$/.test(lower)) return true;
+  return false;
+}
+
+function isAllowedCorsOrigin(origin: string | undefined, reqHostHeader?: string, reqForwardedHostHeader?: string): boolean {
   if (!origin) return false;
   try {
     const parsed = new URL(origin);
-    const reqHostname = String(reqHostHeader || "").split(":")[0].trim().toLowerCase();
-    if (reqHostname && parsed.hostname.toLowerCase() === reqHostname) {
-      return true;
+    const originHost = parsed.hostname.toLowerCase();
+    for (const rawHost of [reqForwardedHostHeader, reqHostHeader]) {
+      const reqHostname = String(rawHost || "").split(",")[0].split(":")[0].trim().toLowerCase();
+      if (reqHostname && originHost === reqHostname) {
+        return true;
+      }
     }
     if (
-      parsed.hostname === "localhost" ||
-      parsed.hostname === "127.0.0.1" ||
-      parsed.hostname.endsWith(".pages.dev") ||
-      parsed.hostname.endsWith(".workers.dev") ||
-      parsed.hostname.endsWith(".onrender.com") ||
-      parsed.hostname.endsWith(".run.app")
+      isPrivateLanHostname(originHost) ||
+      originHost.endsWith(".pages.dev") ||
+      originHost.endsWith(".workers.dev") ||
+      originHost.endsWith(".onrender.com") ||
+      originHost.endsWith(".run.app") ||
+      originHost.endsWith(".aistudio.google.com") ||
+      originHost.endsWith(".googleusercontent.com") ||
+      originHost.endsWith(".scf.usercontent.goog")
     ) {
       return true;
     }
@@ -307,14 +329,14 @@ function isAllowedCorsOrigin(origin: string | undefined, reqHostHeader?: string)
       for (const entry of allowedList) {
         if (entry === "*") return true;
         if (entry === origin || entry.toLowerCase() === parsed.origin.toLowerCase()) return true;
-        if (entry.toLowerCase() === parsed.hostname.toLowerCase()) return true;
+        if (entry.toLowerCase() === originHost) return true;
         if (entry.startsWith("*.")) {
           const suffix = entry.slice(1).toLowerCase();
-          if (parsed.hostname.toLowerCase().endsWith(suffix)) return true;
+          if (originHost.endsWith(suffix)) return true;
         }
         try {
           const parsedEntry = new URL(entry.includes("://") ? entry : `https://${entry}`);
-          if (parsedEntry.hostname.toLowerCase() === parsed.hostname.toLowerCase()) return true;
+          if (parsedEntry.hostname.toLowerCase() === originHost) return true;
         } catch {}
       }
     }
@@ -369,7 +391,9 @@ app.use((req, res, next) => {
   }
 
   const origin = req.headers.origin;
-  if (origin && isAllowedCorsOrigin(origin, String(req.headers.host || ""))) {
+  const hostHeader = String(req.headers.host || "");
+  const forwardedHostHeader = String(req.headers["x-forwarded-host"] || "");
+  if (origin && isAllowedCorsOrigin(origin, hostHeader, forwardedHostHeader)) {
     res.setHeader("Access-Control-Allow-Origin", origin);
     res.setHeader("Vary", "Origin");
     res.setHeader("Access-Control-Allow-Credentials", "true");
@@ -436,6 +460,10 @@ import { quotaTracker } from "./src/quotaTracker.ts";
 
 // Real Load Balancer, Free-Tier Quota Telemetry & Logical Pool Dispatch Middleware for /api/*
 app.use("/api", (req, res, next) => {
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+  res.setHeader("Pragma", "no-cache");
+  res.setHeader("Expires", "0");
+
   const target = infraManager.selectNodeForRequest();
   if (!target) {
     infraManager.addLog({
@@ -701,8 +729,16 @@ function parseCookies(req: express.Request): Record<string, string> {
   return result;
 }
 
+function isHttpsRequest(req: express.Request): boolean {
+  const proto = String(req.headers["x-forwarded-proto"] || "")
+    .split(",")[0]
+    .trim()
+    .toLowerCase();
+  return Boolean(req.secure) || proto === "https";
+}
+
 function setSessionCookie(req: express.Request, res: express.Response, token: string): void {
-  const isHttps = req.secure || req.headers["x-forwarded-proto"] === "https";
+  const isHttps = isHttpsRequest(req);
   const attrs = [
     `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
     "HttpOnly",
@@ -717,7 +753,7 @@ function setSessionCookie(req: express.Request, res: express.Response, token: st
 }
 
 function clearSessionCookie(req: express.Request, res: express.Response): void {
-  const isHttps = req.secure || req.headers["x-forwarded-proto"] === "https";
+  const isHttps = isHttpsRequest(req);
   const attrs = [
     `${SESSION_COOKIE_NAME}=`,
     "HttpOnly",
@@ -731,14 +767,20 @@ function clearSessionCookie(req: express.Request, res: express.Response): void {
   res.setHeader("Set-Cookie", attrs.join("; "));
 }
 
+function extractBearerToken(req: express.Request): string {
+  const authHeader = typeof req.headers.authorization === "string" ? req.headers.authorization.trim() : "";
+  if (!authHeader) return "";
+  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+  return match ? match[1].trim() : "";
+}
+
 function inspectExpiredDeveloperTokenFromReq(req: express.Request): { isExpiredDeveloperSession: boolean; uid?: string } {
   const cookies = parseCookies(req);
   const cookieToken = cookies[SESSION_COOKIE_NAME];
   const headerScsToken = typeof req.headers["x-smartcost-session"] === "string"
     ? req.headers["x-smartcost-session"].trim()
     : "";
-  const authHeader = req.headers.authorization;
-  const bearerRaw = authHeader && authHeader.startsWith("Bearer ") ? authHeader.substring(7).trim() : "";
+  const bearerRaw = extractBearerToken(req);
   const bearerScsToken = bearerRaw.startsWith("scs.") ? bearerRaw.slice(4).trim() : "";
 
   for (const candidate of [headerScsToken, bearerScsToken, cookieToken]) {
@@ -778,8 +820,7 @@ async function resolveVerifiedActor(req: express.Request): Promise<VerifiedActor
   const headerScsToken = typeof req.headers["x-smartcost-session"] === "string"
     ? req.headers["x-smartcost-session"].trim()
     : "";
-  const authHeader = req.headers.authorization;
-  const bearerRaw = authHeader && authHeader.startsWith("Bearer ") ? authHeader.substring(7).trim() : "";
+  const bearerRaw = extractBearerToken(req);
   const bearerScsToken = bearerRaw.startsWith("scs.") ? bearerRaw.slice(4).trim() : "";
 
   const headerSession = verifySessionToken(headerScsToken) || verifySessionToken(bearerScsToken);
@@ -987,63 +1028,79 @@ app.get("/api/auth/session", async (req, res) => {
     res.status(429).json({ authenticated: false, error: "Terlalu banyak permintaan semakan sesi." });
     return;
   }
-  const actor = await resolveVerifiedActor(req);
-  if (!actor) {
-    const expiredCheck = inspectExpiredDeveloperTokenFromReq(req);
-    if (expiredCheck.isExpiredDeveloperSession) {
-      res.status(401).json({
+  try {
+    const actor = await resolveVerifiedActor(req);
+    if (!actor) {
+      const expiredCheck = inspectExpiredDeveloperTokenFromReq(req);
+      if (expiredCheck.isExpiredDeveloperSession) {
+        res.status(401).json({
+          authenticated: false,
+          sessionExpired: true,
+          code: "SESSION_EXPIRED",
+        });
+        return;
+      }
+      res.status(401).json({ authenticated: false });
+      return;
+    }
+
+    let hydratedSessionToken = actor.sessionToken || buildSessionTokenForRecord(actor.sid);
+    let hydratedCsrfToken = actor.csrfToken;
+    if (!actor.sid) {
+      const created = createServerSession({
+        uid: actor.uid,
+        username: actor.username,
+        role: actor.role as ServerUserRole,
+        activeDbKey: actor.activeDbKey,
+      });
+      hydratedSessionToken = created.token;
+      hydratedCsrfToken = created.csrfToken;
+      setSessionCookie(req, res, created.token);
+    }
+
+    const serverUser = findUserById(actor.uid);
+    const isVerifiedDeveloper = actor.role === "developer" && isVerifiedDeveloperActor(actor);
+    const reauthExpiresAt =
+      actor.isRecentlyReauthenticated && actor.lastReauthAt
+        ? actor.lastReauthAt + REAUTH_FRESH_WINDOW_MS
+        : 0;
+    res.json({
+      authenticated: true,
+      user: serverUser
+        ? { ...sanitizeUserForClient(serverUser), dbKey: actor.activeDbKey, role: actor.role }
+        : {
+            id: actor.uid,
+            username: actor.username,
+            fullName: actor.username,
+            role: actor.role,
+            email: actor.email,
+            dbKey: actor.activeDbKey,
+          },
+      activeDbKey: actor.activeDbKey,
+      role: actor.role,
+      isVerifiedDeveloper,
+      isRecentlyReauthenticated: actor.isRecentlyReauthenticated,
+      reauthExpiresAt,
+      ...(hydratedSessionToken ? { sessionToken: hydratedSessionToken } : {}),
+      ...(hydratedCsrfToken ? { csrfToken: hydratedCsrfToken } : {}),
+      devEntryEnabled: isDevEntryEnabled(),
+      devSandboxEnabled: isDevSandboxEnabled(),
+    });
+  } catch (err: any) {
+    if (err?.message === "DATABASE_READ_FAILED") {
+      res.status(503).json({
         authenticated: false,
-        sessionExpired: true,
-        code: "SESSION_EXPIRED",
+        error: "Ralat sambungan pangkalan data pelayan. Sila cuba sebentar lagi.",
+        code: "DATABASE_CONNECTION_ERROR",
       });
       return;
     }
-    res.status(401).json({ authenticated: false });
-    return;
-  }
-
-  let hydratedSessionToken = actor.sessionToken || buildSessionTokenForRecord(actor.sid);
-  let hydratedCsrfToken = actor.csrfToken;
-  if (!actor.sid) {
-    const created = createServerSession({
-      uid: actor.uid,
-      username: actor.username,
-      role: actor.role as ServerUserRole,
-      activeDbKey: actor.activeDbKey,
+    res.status(500).json({
+      authenticated: false,
+      error: "Ralat pelayan semasa menyemak sesi.",
+      code: "SERVER_ERROR",
     });
-    hydratedSessionToken = created.token;
-    hydratedCsrfToken = created.csrfToken;
-    setSessionCookie(req, res, created.token);
   }
-
-  const serverUser = findUserById(actor.uid);
-  const isVerifiedDeveloper = actor.role === "developer" && isVerifiedDeveloperActor(actor);
-  const reauthExpiresAt =
-    actor.isRecentlyReauthenticated && actor.lastReauthAt
-      ? actor.lastReauthAt + REAUTH_FRESH_WINDOW_MS
-      : 0;
-  res.json({
-    authenticated: true,
-    user: serverUser
-      ? { ...sanitizeUserForClient(serverUser), dbKey: actor.activeDbKey, role: actor.role }
-      : {
-          id: actor.uid,
-          username: actor.username,
-          fullName: actor.username,
-          role: actor.role,
-          email: actor.email,
-          dbKey: actor.activeDbKey,
-        },
-    activeDbKey: actor.activeDbKey,
-    role: actor.role,
-    isVerifiedDeveloper,
-    isRecentlyReauthenticated: actor.isRecentlyReauthenticated,
-    reauthExpiresAt,
-    ...(hydratedSessionToken ? { sessionToken: hydratedSessionToken } : {}),
-    ...(hydratedCsrfToken ? { csrfToken: hydratedCsrfToken } : {}),
-    devEntryEnabled: isDevEntryEnabled(),
-    devSandboxEnabled: isDevSandboxEnabled(),
-  });
 });
 
 // Auth endpoint IP rate limiter (registration & password reset)
@@ -1115,8 +1172,15 @@ app.post("/api/auth/register-manual", (req, res) => {
       success: true,
       user: result.user,
     });
-  } catch {
-    res.status(500).json({ error: "Ralat pelayan semasa pendaftaran." });
+  } catch (err: any) {
+    if (err?.message === "DATABASE_READ_FAILED") {
+      res.status(503).json({
+        error: "Ralat sambungan pangkalan data pengguna di pelayan. Sila cuba lagi sebentar.",
+        code: "DATABASE_CONNECTION_ERROR",
+      });
+      return;
+    }
+    res.status(500).json({ error: "Ralat pelayan semasa pendaftaran.", code: "SERVER_ERROR" });
   }
 });
 
@@ -1394,7 +1458,14 @@ app.post("/api/auth/login-manual", (req, res) => {
       devEntryEnabled: isDevEntryEnabled(),
       devSandboxEnabled: isDevSandboxEnabled(),
     });
-  } catch {
+  } catch (err: any) {
+    if (err?.message === "DATABASE_READ_FAILED") {
+      res.status(503).json({
+        error: "Ralat sambungan pangkalan data pengguna di pelayan. Sila cuba lagi sebentar.",
+        code: "DATABASE_CONNECTION_ERROR",
+      });
+      return;
+    }
     res.status(500).json({ error: "Ralat pelayan semasa log masuk.", code: "SERVER_ERROR" });
   }
 });
@@ -2682,6 +2753,140 @@ app.post("/api/databases/register", async (req, res) => {
   res.json({ success: true, databaseId: record.databaseId });
 });
 
+// 5b-data. Server-Side Cross-Device Workspace Persistence (GET & PUT /api/databases/data)
+app.get("/api/databases/data", async (req, res) => {
+  if (!checkEndpointRateLimit("db-data-get", getClientIp(req), 120)) {
+    res.setHeader("Retry-After", "60");
+    res.status(429).json({ error: "Terlalu banyak permintaan." });
+    return;
+  }
+  try {
+    const actor = await resolveVerifiedActor(req);
+    if (!actor) {
+      res.status(401).json({ error: "Sesi tamat tempoh atau tidak sah.", code: "SESSION_REQUIRED" });
+      return;
+    }
+
+    const requestedDbId = typeof req.query?.databaseId === "string" ? req.query.databaseId.trim() : "";
+    const targetDbId = requestedDbId || actor.activeDbKey || "";
+
+    if (!targetDbId || !/^[a-zA-Z0-9_\-:.]{1,128}$/.test(targetDbId)) {
+      res.status(400).json({ error: "Kunci pangkalan data tidak sah.", code: "INVALID_DB_KEY" });
+      return;
+    }
+
+    const isTombstoned = isDatabaseDeletedTombstone(targetDbId) && !findServerDatabaseById(targetDbId);
+    if (isTombstoned) {
+      res.status(410).json({ error: "Pangkalan data ini telah dipadam.", code: "DATABASE_DELETED" });
+      return;
+    }
+
+    if (!canUserAccessDatabase(actor, targetDbId)) {
+      res.status(403).json({ error: DATABASE_ACCESS_DENIED_MESSAGE, code: "DB_ACCESS_DENIED" });
+      return;
+    }
+
+    const dbMeta = findServerDatabaseById(targetDbId);
+    const data = readServerCompanyDatabase(targetDbId, {
+      isDeletedTombstone: isTombstoned,
+      ownerUsername: dbMeta?.ownerUsername || actor.username,
+      companyName: dbMeta?.companyName,
+    });
+
+    res.json({
+      found: Boolean(data),
+      databaseId: targetDbId,
+      data: data || null,
+    });
+  } catch (err: any) {
+    if (err?.message === "DATABASE_READ_FAILED") {
+      res.status(503).json({
+        error: "Ralat membaca fail pangkalan data syarikat di pelayan.",
+        code: "DATABASE_CONNECTION_ERROR",
+      });
+      return;
+    }
+    res.status(500).json({ error: "Ralat pelayan semasa memuatkan data syarikat.", code: "SERVER_ERROR" });
+  }
+});
+
+app.put("/api/databases/data", async (req, res) => {
+  if (!checkEndpointRateLimit("db-data-put", getClientIp(req), 90)) {
+    res.setHeader("Retry-After", "60");
+    res.status(429).json({ error: "Terlalu banyak permintaan." });
+    return;
+  }
+  try {
+    const actor = await resolveVerifiedActor(req);
+    if (!actor) {
+      res.status(401).json({ error: "Sesi tamat tempoh atau tidak sah.", code: "SESSION_REQUIRED" });
+      return;
+    }
+    if (!verifyCsrfForMutation(req, actor)) {
+      res.status(403).json({ error: DATABASE_ACCESS_DENIED_MESSAGE, code: "CSRF_FAILED" });
+      return;
+    }
+
+    if (actor.role === "auditor") {
+      res.status(403).json({ error: "Peranan Juruaudit adalah baca-sahaja dan tidak boleh mengubah data.", code: "READ_ONLY_ROLE" });
+      return;
+    }
+
+    const requestedDbId =
+      typeof req.body?.databaseId === "string"
+        ? req.body.databaseId.trim()
+        : (typeof req.query?.databaseId === "string" ? req.query.databaseId.trim() : "");
+    const targetDbId = requestedDbId || actor.activeDbKey || "";
+
+    if (!targetDbId || !/^[a-zA-Z0-9_\-:.]{1,128}$/.test(targetDbId)) {
+      res.status(400).json({ error: "Kunci pangkalan data tidak sah.", code: "INVALID_DB_KEY" });
+      return;
+    }
+
+    if (isDatabaseDeletedTombstone(targetDbId) && !findServerDatabaseById(targetDbId)) {
+      res.status(410).json({ error: "Pangkalan data ini telah dipadam dan tidak boleh ditulis semula.", code: "DATABASE_DELETED" });
+      return;
+    }
+
+    // Strict zero-collision guard: developers may only write to DEV_SANDBOX_DB_ID
+    if (actor.role === "developer" && targetDbId !== DEV_SANDBOX_DB_ID) {
+      res.status(403).json({ error: "Mod Pembangun hanya dibenarkan menulis ke Sandbox Pembangun.", code: "SANDBOX_ISOLATION" });
+      return;
+    }
+
+    if (!canUserAccessDatabase(actor, targetDbId)) {
+      res.status(403).json({ error: DATABASE_ACCESS_DENIED_MESSAGE, code: "DB_ACCESS_DENIED" });
+      return;
+    }
+
+    const payload = req.body?.data && typeof req.body.data === "object" ? req.body.data : req.body;
+    const writeRes = writeServerCompanyDatabase(targetDbId, payload);
+    if (!writeRes.ok || !writeRes.data) {
+      res.status(400).json({ error: writeRes.error || "Gagal menyimpan data pangkalan data.", code: "INVALID_DB_PAYLOAD" });
+      return;
+    }
+
+    if (actor.role !== "developer" && !classifyDatabaseRecord(targetDbId).isSystemInfrastructure) {
+      const existing = findServerDatabaseById(targetDbId);
+      registerServerDatabase({
+        databaseId: targetDbId,
+        companyName: writeRes.data.companyName || existing?.companyName || targetDbId,
+        ownerId: existing ? existing.ownerId : actor.uid,
+        ownerUsername: existing ? existing.ownerUsername : actor.username,
+        allowNameUpdate: Boolean(existing && existing.ownerId === actor.uid),
+      });
+    }
+
+    res.json({
+      success: true,
+      databaseId: targetDbId,
+      updatedAt: writeRes.data.updatedAt,
+    });
+  } catch {
+    res.status(500).json({ error: "Ralat pelayan semasa menyimpan data syarikat.", code: "SERVER_ERROR" });
+  }
+});
+
 // 5c. Per-Database Mr Cost Chat History Isolation Endpoints
 app.get("/api/mrcost/history", async (req, res) => {
   const actor = await resolveVerifiedActor(req);
@@ -3029,6 +3234,7 @@ app.post("/api/auth/delete-company-db", async (req, res) => {
     }
 
     purgeMrCostCacheForDatabase(cleanDbKey);
+    deleteServerCompanyDatabaseFile(cleanDbKey);
 
     // Tombstone deleted DB key to prevent stale writes or silent re-registration,
     // and invalidate all other sessions currently connected to this deleted database.
@@ -4842,13 +5048,26 @@ async function setupServer() {
   // If dist/index.html exists, serve pre-built static client assets
   if (fs.existsSync(distIndexPath)) {
     console.log(`[Production] Serving static files from: ${distPath}`);
-    app.use(express.static(distPath));
+    app.use(
+      express.static(distPath, {
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith(".html")) {
+            res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+            res.setHeader("Pragma", "no-cache");
+            res.setHeader("Expires", "0");
+          }
+        },
+      })
+    );
     app.get("*", (req, res, next) => {
       if (req.path.startsWith("/api/") || req.path === "/healthz") {
         next();
         return;
       }
       if (fs.existsSync(distIndexPath)) {
+        res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+        res.setHeader("Pragma", "no-cache");
+        res.setHeader("Expires", "0");
         res.sendFile(distIndexPath, (err) => {
           if (err) {
             console.error("Error serving index.html:", err);

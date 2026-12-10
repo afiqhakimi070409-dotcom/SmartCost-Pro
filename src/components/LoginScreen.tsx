@@ -7,6 +7,7 @@ import React, { useState, useEffect } from "react";
 import { KeyRound, User, LogIn, Soup, UserPlus, Building2, CheckCircle2, AlertCircle, Eye, EyeOff, Sparkles, Database, Coins, X, Mail } from "lucide-react";
 import { RegisteredUser, UserRole, ROLE_DEFINITIONS } from "../types";
 import { defaultTemplates, createEmptyBusinessDatabase } from "../data/defaultTemplates";
+import { createSabaideeMeeCelupDatabase, SABAIDEE_SEED_USER } from "../data/sabaideeSeed";
 import smartcostLogo from "../assets/images/smartcost_official_logo_1786593263808.jpg";
 import {
   Language,
@@ -30,7 +31,13 @@ import { formatCurrencyRM } from "../utils/costCalculations";
 import { saveServerSessionToken } from "../utils/authSessionClient";
 import { isDeveloperShortcutEvent } from "../utils/devShortcut";
 import DeveloperAuthModal from "./DeveloperAuthModal";
-import { apiUrl, getFetchCredentialsMode, isEdgeStandaloneResponse, isOriginUnavailableError } from "../utils/apiBase";
+import {
+  apiUrl,
+  canUseEdgeFallbackOnNetworkError,
+  getFetchCredentialsMode,
+  isEdgeStandaloneResponse,
+  isOriginUnavailableError,
+} from "../utils/apiBase";
 import { edgeBootstrapAdmin, edgeLoginManual, edgeRegisterManual } from "../utils/edgeLocalAuth";
 
 export interface LoginUserPayload {
@@ -128,9 +135,22 @@ export default function LoginScreen({
         verifiedUser.dbKey ||
         `pengekosan_company_db_${safeUserSlug}_${String(verifiedUser.id || "usr").slice(0, 8)}`;
 
-      if (userDbKey && !localStorage.getItem(userDbKey)) {
-        const newDb = createEmptyBusinessDatabase(compName, verifiedUser.username);
-        localStorage.setItem(userDbKey, JSON.stringify(newDb));
+      if (userDbKey) {
+        const isSabaideeSeed =
+          verifiedUser.id === SABAIDEE_SEED_USER.id ||
+          String(verifiedUser.username || "").trim().toLowerCase() === "sabaidee siah";
+        const existingRaw = localStorage.getItem(userDbKey);
+        if (existingRaw && isSabaideeSeed) {
+          try {
+            const parsedExisting = JSON.parse(existingRaw);
+            if (
+              parsedExisting?.activeProductId === "popia-cabonara" ||
+              parsedExisting?.activeProductId === "school-enterprise-primary-product"
+            ) {
+              localStorage.removeItem(userDbKey);
+            }
+          } catch {}
+        }
       }
 
       let baseUsers: RegisteredUser[] = [];
@@ -244,7 +264,7 @@ export default function LoginScreen({
     }
 
     const shouldFallback =
-      (networkErr && isOriginUnavailableError(networkErr)) ||
+      (networkErr && canUseEdgeFallbackOnNetworkError() && isOriginUnavailableError(networkErr)) ||
       (fbResp !== null && isEdgeStandaloneResponse(fbResp.status, fbData));
 
     if (shouldFallback) {
@@ -379,9 +399,9 @@ export default function LoginScreen({
   }, []);
 
   // Dynamic company name based on username input or default config (never expose developer identities)
-  const trimmedInputUser = loginUsername.trim().toLowerCase();
+  const trimmedInputUser = loginUsername.trim().replace(/\s+/g, " ").toLowerCase();
   const matchedUserForDisplay = registeredUsers.find(
-    (u) => u.username.toLowerCase() === trimmedInputUser && u.role !== "developer"
+    (u) => u.username.trim().replace(/\s+/g, " ").toLowerCase() === trimmedInputUser && u.role !== "developer"
   );
   const displayCompanyName =
     matchedUserForDisplay?.companyName || namaSyarikat || (lang === "en" ? "SCHOOL ENTERPRISE" : "PERNIAGAAN BAHARU");
@@ -392,7 +412,7 @@ export default function LoginScreen({
     setError("");
     setSuccess("");
 
-    const rawUser = loginUsername.trim();
+    const rawUser = loginUsername.trim().replace(/\s+/g, " ");
     const rawEmail = loginEmail.trim().toLowerCase();
     const password = loginPassword;
 
@@ -401,7 +421,7 @@ export default function LoginScreen({
       return;
     }
 
-    if (!password) {
+    if (!password || !password.trim()) {
       setError(lang === "en" ? "Please enter your password." : "Sila masukkan kata laluan anda.");
       return;
     }
@@ -436,9 +456,9 @@ export default function LoginScreen({
         fetchNetworkErr = err;
       }
 
-      // Cloudflare Standalone Edge Mode (when external Express origin is not configured or unreachable)
+      // Cloudflare Standalone Edge Mode (only when truly running without an Express origin)
       const shouldUseEdgeLogin =
-        (fetchNetworkErr && isOriginUnavailableError(fetchNetworkErr)) ||
+        (fetchNetworkErr && canUseEdgeFallbackOnNetworkError() && isOriginUnavailableError(fetchNetworkErr)) ||
         (resp !== null && isEdgeStandaloneResponse(resp.status, data));
 
       if (shouldUseEdgeLogin) {
@@ -523,12 +543,30 @@ export default function LoginScreen({
         return;
       }
 
-      // Server-side 5xx errors (never expose raw technical gateway/Express messages)
+      // Server-side 5xx or database connection errors (distinct, actionable messages)
+      if (data?.code === "DATABASE_CONNECTION_ERROR") {
+        setError(
+          lang === "en"
+            ? "Database connection error on the server. Please try again shortly."
+            : (data.error || "Ralat sambungan pangkalan data pengguna di pelayan. Sila cuba lagi sebentar.")
+        );
+        return;
+      }
+
+      if (data?.code === "ORIGIN_UNREACHABLE") {
+        setError(
+          lang === "en"
+            ? "Unable to reach the authentication database server. Please check your connection and try again."
+            : (data.error || "Pelayan pengesahan pangkalan data tidak dapat dicapai buat masa ini. Sila cuba lagi sebentar.")
+        );
+        return;
+      }
+
       if (resolvedStatus >= 500) {
         setError(
           lang === "en"
-            ? "Unable to connect to the authentication service. Please try again or use Google Sign-In."
-            : "Tidak dapat menghubungi perkhidmatan pengesahan buat masa ini. Sila cuba lagi atau gunakan Log Masuk Google."
+            ? "Authentication server error occurred. Please try again shortly."
+            : (data?.error || "Ralat pelayan semasa mengesahkan log masuk. Sila cuba lagi sebentar.")
         );
         return;
       }
@@ -581,6 +619,12 @@ export default function LoginScreen({
         setError(lang === "en" ? "Too many login attempts. Please try again shortly." : "Terlalu banyak percubaan log masuk. Sila cuba lagi sebentar.");
       } else if (errCode.startsWith("auth/")) {
         setError(formatAuthErrorMessage(err, lang === "en" ? "en" : "ms"));
+      } else if (isOriginUnavailableError(err)) {
+        setError(
+          lang === "en"
+            ? "Cannot connect to the authentication server (network or CORS issue). Please verify your connection and try again."
+            : "Tidak dapat menghubungi pelayan pengesahan (ralat rangkaian atau CORS). Sila semak sambungan internet anda dan cuba lagi."
+        );
       } else {
         setError(
           lang === "en"
@@ -630,7 +674,7 @@ export default function LoginScreen({
       }
 
       if (
-        (netErr && isOriginUnavailableError(netErr)) ||
+        (netErr && canUseEdgeFallbackOnNetworkError() && isOriginUnavailableError(netErr)) ||
         (resp !== null && isEdgeStandaloneResponse(resp.status, data))
       ) {
         const edgeRes = await edgeBootstrapAdmin({
@@ -678,7 +722,7 @@ export default function LoginScreen({
     setSuccess("");
 
     const fullName = regFullName.trim();
-    const username = regUsername.trim();
+    const username = regUsername.trim().replace(/\s+/g, " ");
     const company = regCompanyName.trim() || `${fullName.toUpperCase()} ENTERPRISE`;
     const email = regEmail.trim().toLowerCase() || undefined; // OPTIONAL!
     const password = regPassword;
@@ -689,11 +733,16 @@ export default function LoginScreen({
       return;
     }
 
-    if (!username || !/^[a-zA-Z0-9._-]{3,64}$/.test(username)) {
+    if (
+      !username ||
+      username.length < 3 ||
+      username.length > 64 ||
+      !/^[a-zA-Z0-9._-]+(?: [a-zA-Z0-9._-]+)*$/.test(username)
+    ) {
       setError(
         lang === "en"
-          ? "Username must be 3–64 characters and contain only letters, numbers, dots (.), underscores (_), or hyphens (-)."
-          : "Nama pengguna mestilah 3–64 aksara dan hanya huruf, nombor, titik (.), garis bawah (_), atau sempang (-)."
+          ? "Username must be 3–64 characters and contain only letters, numbers, single spaces, dots (.), underscores (_), or hyphens (-)."
+          : "Nama pengguna mestilah 3–64 aksara dan hanya huruf, nombor, ruang tunggal, titik (.), garis bawah (_), atau sempang (-)."
       );
       return;
     }
@@ -744,7 +793,7 @@ export default function LoginScreen({
       }
 
       if (
-        (netErr && isOriginUnavailableError(netErr)) ||
+        (netErr && canUseEdgeFallbackOnNetworkError() && isOriginUnavailableError(netErr)) ||
         (resp !== null && isEdgeStandaloneResponse(resp.status, data))
       ) {
         const edgeRes = await edgeRegisterManual({
@@ -1018,6 +1067,10 @@ export default function LoginScreen({
                   </span>
                   <input
                     type="text"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    autoComplete="username"
                     value={loginUsername}
                     onChange={(e) => {
                       const val = e.target.value;
@@ -1029,8 +1082,9 @@ export default function LoginScreen({
                       }
 
                       // Auto-select role if cached non-developer user found
+                      const normVal = val.trim().replace(/\s+/g, " ").toLowerCase();
                       const matching = registeredUsers.find(
-                        (u) => u.username.toLowerCase() === val.trim().toLowerCase() && u.role !== "developer"
+                        (u) => u.username.trim().replace(/\s+/g, " ").toLowerCase() === normVal && u.role !== "developer"
                       );
                       if (matching && matching.role) {
                         setLoginRole(matching.role);
@@ -1053,6 +1107,10 @@ export default function LoginScreen({
                   </span>
                   <input
                     type="email"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    autoComplete="email"
                     value={loginEmail}
                     onChange={(e) => {
                       const val = e.target.value;
@@ -1323,6 +1381,10 @@ export default function LoginScreen({
                   <input
                     type="text"
                     required
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    autoComplete="username"
                     value={regUsername}
                     onChange={(e) => {
                       setRegUsername(e.target.value);
@@ -1350,6 +1412,10 @@ export default function LoginScreen({
                   </span>
                   <input
                     type="email"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    autoComplete="email"
                     value={regEmail}
                     onChange={(e) => {
                       setRegEmail(e.target.value);

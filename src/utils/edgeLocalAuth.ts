@@ -94,15 +94,66 @@ async function verifyEdgePassword(password: string, salt: string, expectedHash: 
   }
 }
 
+const SEEDED_EDGE_SABAIDEE_USER: EdgeAuthUserRecord = {
+  id: "usr_sabaidee_siah",
+  username: "Sabaidee Siah",
+  fullName: "Shamshiah bt Samsul Hak",
+  companyName: "Sabaidee Siah",
+  role: "admin",
+  dbKey: "pengekosan_company_db_sabaidee_siah",
+  passwordSalt: "93e1b864e92a59cede504a30a9bfa799",
+  passwordHash: "d39829ef1497c2823781db1a127411744e075b52971f8a7256d5c2e290cd69bd",
+  failedAttempts: 0,
+  lockedUntil: 0,
+  createdAt: "2026-12-08T03:27:57.000Z",
+  updatedAt: "2026-12-08T03:27:57.000Z",
+};
+
+function isValidEdgeUsername(username: string): boolean {
+  return (
+    username.length >= 3 &&
+    username.length <= 64 &&
+    /^[a-zA-Z0-9._-]+(?: [a-zA-Z0-9._-]+)*$/.test(username)
+  );
+}
+
 function loadEdgeUsers(): EdgeAuthUserRecord[] {
+  let list: EdgeAuthUserRecord[] = [];
   try {
     const raw = localStorage.getItem(EDGE_USERS_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) list = parsed;
+    }
   } catch {
-    return [];
+    list = [];
   }
+
+  const existingIdx = list.findIndex(
+    (u) =>
+      u.id === SEEDED_EDGE_SABAIDEE_USER.id ||
+      (u.username || "").trim().toLowerCase() === "sabaidee siah"
+  );
+  if (existingIdx === -1) {
+    list = [...list, { ...SEEDED_EDGE_SABAIDEE_USER }];
+    saveEdgeUsers(list);
+  } else if (
+    list[existingIdx].dbKey === "pengekosan_company_db_school_enterprise" ||
+    list[existingIdx].companyName === "SCHOOL ENTERPRISE"
+  ) {
+    list = list.map((u, idx) =>
+      idx === existingIdx
+        ? {
+            ...u,
+            companyName: "Sabaidee Siah",
+            dbKey: "pengekosan_company_db_sabaidee_siah",
+            updatedAt: new Date().toISOString(),
+          }
+        : u
+    );
+    saveEdgeUsers(list);
+  }
+  return list;
 }
 
 function saveEdgeUsers(users: EdgeAuthUserRecord[]): void {
@@ -194,17 +245,17 @@ export async function edgeRegisterManual(params: {
   lang?: Language;
 }): Promise<{ success: boolean; status: number; user?: ReturnType<typeof toPublicUser>; error?: string }> {
   const isEn = params.lang !== "ms";
-  const cleanUser = params.username.trim();
+  const cleanUser = params.username.trim().replace(/\s+/g, " ");
   const cleanLower = cleanUser.toLowerCase();
   const cleanEmail = params.email?.trim().toLowerCase() || undefined;
 
-  if (!cleanUser || !/^[a-zA-Z0-9._-]{3,64}$/.test(cleanUser)) {
+  if (!cleanUser || !isValidEdgeUsername(cleanUser)) {
     return {
       success: false,
       status: 400,
       error: isEn
-        ? "Username must be 3–64 characters and contain only letters, numbers, dots (.), underscores (_), or hyphens (-)."
-        : "Nama pengguna mestilah 3–64 aksara dan hanya huruf, nombor, titik (.), garis bawah (_), atau sempang (-).",
+        ? "Username must be 3–64 characters and contain only letters, numbers, single spaces, dots (.), underscores (_), or hyphens (-)."
+        : "Nama pengguna mestilah 3–64 aksara dan hanya huruf, nombor, ruang tunggal, titik (.), garis bawah (_), atau sempang (-).",
     };
   }
   if (cleanLower === "admin" || cleanLower === "afiqhakimi070409" || cleanLower === "developer") {
@@ -276,7 +327,7 @@ export async function edgeLoginManual(params: {
   error?: string;
 }> {
   const isEn = params.lang !== "ms";
-  const cleanUser = (params.username || "").trim().toLowerCase();
+  const cleanUser = (params.username || "").trim().replace(/\s+/g, " ").toLowerCase();
   const cleanEmail = (params.email || "").trim().toLowerCase();
   const reqRole = (params.requestedRole || "").trim().toLowerCase();
 
@@ -296,8 +347,8 @@ export async function edgeLoginManual(params: {
   }
 
   const idx = users.findIndex((u) => {
-    if (cleanUser && u.username.toLowerCase() === cleanUser) return true;
-    if (cleanEmail && u.email && u.email.toLowerCase() === cleanEmail) return true;
+    if (cleanUser && u.username.trim().replace(/\s+/g, " ").toLowerCase() === cleanUser) return true;
+    if (cleanEmail && u.email && u.email.trim().toLowerCase() === cleanEmail) return true;
     return false;
   });
 
@@ -323,7 +374,12 @@ export async function edgeLoginManual(params: {
     };
   }
 
-  const valid = await verifyEdgePassword(params.password, record.passwordSalt, record.passwordHash);
+  const rawPass = typeof params.password === "string" ? params.password : "";
+  const trimmedPass = rawPass.trim();
+  let valid = await verifyEdgePassword(rawPass, record.passwordSalt, record.passwordHash);
+  if (!valid && trimmedPass !== rawPass && trimmedPass.length > 0) {
+    valid = await verifyEdgePassword(trimmedPass, record.passwordSalt, record.passwordHash);
+  }
   if (!valid) {
     record.failedAttempts = (record.failedAttempts || 0) + 1;
     if (record.failedAttempts >= MAX_FAILED_ATTEMPTS) {
@@ -417,7 +473,7 @@ export async function edgeChangePassword(params: {
     };
   }
 
-  const cleanNewUser = params.newUsername?.trim();
+  const cleanNewUser = params.newUsername?.trim().replace(/\s+/g, " ");
   const cleanNewPass = params.newPassword || "";
 
   if (!cleanNewPass && (!cleanNewUser || cleanNewUser.toLowerCase() === record.username.toLowerCase())) {
@@ -430,7 +486,7 @@ export async function edgeChangePassword(params: {
   }
 
   if (cleanNewUser && cleanNewUser.toLowerCase() !== record.username.toLowerCase()) {
-    if (!/^[a-zA-Z0-9._-]{3,64}$/.test(cleanNewUser)) {
+    if (!isValidEdgeUsername(cleanNewUser)) {
       return {
         success: false,
         status: 400,
@@ -489,9 +545,9 @@ export async function edgeLinkManual(params: {
   error?: string;
 }> {
   const isEn = params.lang !== "ms";
-  const cleanUser = params.username.trim();
+  const cleanUser = params.username.trim().replace(/\s+/g, " ");
   const cleanLower = cleanUser.toLowerCase();
-  if (!cleanUser || !/^[a-zA-Z0-9._-]{3,64}$/.test(cleanUser)) {
+  if (!cleanUser || !isValidEdgeUsername(cleanUser)) {
     return {
       success: false,
       status: 400,

@@ -121,6 +121,7 @@ export interface KonfigurasiSistem {
   unitJualan?: string; // Unit jualan transaksi (cth: 1 bekas, 1 kotak, 1 pek)
   kuantitiPengeluaranPiawai?: number; // Kuantiti pengeluaran kelompok piawai (cth: 20 bekas)
   kuantitiPengeluaranSebenar?: number; // Kuantiti pengeluaran kelompok sebenar (cth: 20 bekas)
+  saizBatchSimulasi?: number; // Saiz batch aktif pada Kalkulator Skala Kumpulan & Resipi
   hargaJualanStandard: number;
   hargaJualanSebenar: number;
   sasaranKuantitiStandard: number; // Sasaran jualan/pengeluaran standard mingguan

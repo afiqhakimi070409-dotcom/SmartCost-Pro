@@ -20,22 +20,29 @@ export interface DecimalNumberInputProps
   max?: number;
   step?: string | number;
   precision?: number;
+  fixedDecimals?: number;
 }
 
 function formatPropValue(
   value: number | null | undefined,
   allowNull: boolean,
   emptyWhenZero: boolean,
-  precision: number
+  precision: number,
+  fixedDecimals?: number
 ): string {
+  const formatNum = (num: number) =>
+    typeof fixedDecimals === "number" && fixedDecimals >= 0
+      ? roundToPrecision(num, fixedDecimals).toFixed(fixedDecimals)
+      : String(num);
+
   if (value === null || value === undefined || Number.isNaN(value) || !Number.isFinite(value)) {
-    return allowNull ? "" : emptyWhenZero ? "" : "0";
+    return allowNull ? "" : emptyWhenZero ? "" : formatNum(0);
   }
   const clean = roundToPrecision(value, precision);
   if (emptyWhenZero && clean === 0) {
     return "";
   }
-  return String(clean);
+  return formatNum(clean);
 }
 
 /**
@@ -53,6 +60,7 @@ export default function DecimalNumberInput({
   max,
   step = "any",
   precision = 6,
+  fixedDecimals,
   onFocus,
   onBlur,
   inputMode = "decimal",
@@ -60,14 +68,14 @@ export default function DecimalNumberInput({
 }: DecimalNumberInputProps) {
   const isFocusedRef = useRef(false);
   const [localValue, setLocalValue] = useState<string>(() =>
-    formatPropValue(value, allowNull, emptyWhenZero, precision)
+    formatPropValue(value, allowNull, emptyWhenZero, precision, fixedDecimals)
   );
 
   useEffect(() => {
     if (!isFocusedRef.current) {
-      setLocalValue(formatPropValue(value, allowNull, emptyWhenZero, precision));
+      setLocalValue(formatPropValue(value, allowNull, emptyWhenZero, precision, fixedDecimals));
     }
-  }, [value, allowNull, emptyWhenZero, precision]);
+  }, [value, allowNull, emptyWhenZero, precision, fixedDecimals]);
 
   const handleFocus = (e: React.FocusEvent<HTMLInputElement>) => {
     isFocusedRef.current = true;
@@ -134,6 +142,11 @@ export default function DecimalNumberInput({
     isFocusedRef.current = false;
     const trimmed = localValue.trim();
 
+    const formatCommitted = (num: number) =>
+      typeof fixedDecimals === "number" && fixedDecimals >= 0
+        ? roundToPrecision(num, fixedDecimals).toFixed(fixedDecimals)
+        : String(num);
+
     if (trimmed === "" || trimmed === "." || trimmed === "-" || trimmed === "-.") {
       if (allowNull && onChangeNullable) {
         onChangeNullable(null);
@@ -141,7 +154,7 @@ export default function DecimalNumberInput({
       } else {
         const fallback = min > 0 ? min : 0;
         onChangeValue?.(fallback);
-        setLocalValue(emptyWhenZero && fallback === 0 ? "" : String(fallback));
+        setLocalValue(emptyWhenZero && fallback === 0 ? "" : formatCommitted(fallback));
       }
       onBlur?.(e);
       return;
@@ -155,22 +168,25 @@ export default function DecimalNumberInput({
       } else {
         const fallback = min > 0 ? min : 0;
         onChangeValue?.(fallback);
-        setLocalValue(emptyWhenZero && fallback === 0 ? "" : String(fallback));
+        setLocalValue(emptyWhenZero && fallback === 0 ? "" : formatCommitted(fallback));
       }
       onBlur?.(e);
       return;
     }
 
-    let cleaned = roundToPrecision(parsed, precision);
+    let cleaned = roundToPrecision(
+      parsed,
+      typeof fixedDecimals === "number" && fixedDecimals >= 0 ? fixedDecimals : precision
+    );
     if (cleaned < min) cleaned = min;
     if (max !== undefined && cleaned > max) cleaned = max;
 
     if (allowNull && onChangeNullable) {
       onChangeNullable(cleaned);
-      setLocalValue(String(cleaned));
+      setLocalValue(formatCommitted(cleaned));
     } else {
       onChangeValue?.(cleaned);
-      setLocalValue(emptyWhenZero && cleaned === 0 ? "" : String(cleaned));
+      setLocalValue(emptyWhenZero && cleaned === 0 ? "" : formatCommitted(cleaned));
     }
     onBlur?.(e);
   };

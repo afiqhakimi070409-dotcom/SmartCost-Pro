@@ -16,7 +16,8 @@ import { Language, getTranslation, getStoredLanguage, formatUnitLabel } from "..
 import { 
   FINANCIAL_COLORS, 
   formatCurrencyRM, 
-  getVarianceStatus 
+  getVarianceStatus,
+  roundToPrecision 
 } from "../utils/financialColors";
 
 interface VarianceSheetProps {
@@ -55,36 +56,40 @@ export default function VarianceSheet({
   const variansOHTList = analisisVariansOverheadTetap(overheadTetap);
 
   // Totals for summary cards
-  const totalMPV = variansBahanList.reduce((sum, item) => sum + item.variansHarga, 0);
-  const totalMQV = variansBahanList.reduce((sum, item) => sum + item.variansPenggunaan, 0);
-  const totalDMV = variansBahanList.reduce((sum, item) => sum + item.variansJumlah, 0);
+  const totalMPV = roundToPrecision(variansBahanList.reduce((sum, item) => sum + item.variansHarga, 0), 6);
+  const totalMQV = roundToPrecision(variansBahanList.reduce((sum, item) => sum + item.variansPenggunaan, 0), 6);
+  const totalDMV = roundToPrecision(variansBahanList.reduce((sum, item) => sum + item.variansJumlah, 0), 6);
 
-  const totalLRV = variansBuruhList.reduce((sum, item) => sum + item.variansKadar, 0);
-  const totalLEV = variansBuruhList.reduce((sum, item) => sum + item.variansKecekapan, 0);
-  const totalDLV = variansBuruhList.reduce((sum, item) => sum + item.variansJumlah, 0);
+  const totalLRV = roundToPrecision(variansBuruhList.reduce((sum, item) => sum + item.variansKadar, 0), 6);
+  const totalLEV = roundToPrecision(variansBuruhList.reduce((sum, item) => sum + item.variansKecekapan, 0), 6);
+  const totalDLV = roundToPrecision(variansBuruhList.reduce((sum, item) => sum + item.variansJumlah, 0), 6);
 
-  const totalVOHV = variansOHBList.reduce((sum, item) => sum + item.variansSimbahan, 0);
-  const totalFOHV = variansOHTList.reduce((sum, item) => sum + item.variansPerbelanjaan, 0);
+  const totalVOHV = roundToPrecision(variansOHBList.reduce((sum, item) => sum + item.variansSimbahan, 0), 6);
+  const totalFOHV = roundToPrecision(variansOHTList.reduce((sum, item) => sum + item.variansPerbelanjaan, 0), 6);
 
   // Overarching Variances
-  const totalNetVariance = totalDMV + totalDLV + totalVOHV + totalFOHV;
+  const totalNetVariance = roundToPrecision(totalDMV + totalDLV + totalVOHV + totalFOHV, 6);
 
-  // Direct Standard vs Actual Cost Comparisons for Executive Table
-  const stdMatCost = variansBahanList.reduce((sum, item) => sum + item.kosStandardDibenarkan, 0);
-  const actMatCost = variansBahanList.reduce((sum, item) => sum + item.kosSebenar, 0);
-  const diffMatCost = actMatCost - stdMatCost;
+  // Direct Standard vs Actual Cost Comparisons for Executive & Section Tables
+  const stdMatCost = roundToPrecision(variansBahanList.reduce((sum, item) => sum + item.kosStandardDibenarkan, 0), 6);
+  const actMatCost = roundToPrecision(variansBahanList.reduce((sum, item) => sum + item.kosSebenar, 0), 6);
+  const diffMatCost = roundToPrecision(actMatCost - stdMatCost, 6);
 
-  const stdLabCost = variansBuruhList.reduce((sum, item) => sum + item.kosStandardDibenarkan, 0);
-  const actLabCost = variansBuruhList.reduce((sum, item) => sum + item.kosSebenar, 0);
-  const diffLabCost = actLabCost - stdLabCost;
+  const stdLabCost = roundToPrecision(variansBuruhList.reduce((sum, item) => sum + item.kosStandardDibenarkan, 0), 6);
+  const actLabCost = roundToPrecision(variansBuruhList.reduce((sum, item) => sum + item.kosSebenar, 0), 6);
+  const diffLabCost = roundToPrecision(actLabCost - stdLabCost, 6);
 
-  const stdOHCost = variansOHBList.reduce((sum, item) => sum + item.kosStandardDibenarkan, 0) + variansOHTList.reduce((sum, item) => sum + item.stdKosMingguan, 0);
-  const actOHCost = variansOHBList.reduce((sum, item) => sum + item.sebenarKosJumlah, 0) + variansOHTList.reduce((sum, item) => sum + item.sebenarKosJumlah, 0);
-  const diffOHCost = actOHCost - stdOHCost;
+  const stdOHTCost = roundToPrecision(variansOHTList.reduce((sum, item) => sum + item.stdKosMingguan, 0), 6);
+  const actOHTCost = roundToPrecision(variansOHTList.reduce((sum, item) => sum + item.sebenarKosJumlah, 0), 6);
+  const diffOHTCost = roundToPrecision(actOHTCost - stdOHTCost, 6);
 
-  const totalStdProdCost = stdMatCost + stdLabCost + stdOHCost;
-  const totalActProdCost = actMatCost + actLabCost + actOHCost;
-  const diffTotalProdCost = totalActProdCost - totalStdProdCost;
+  const stdOHCost = roundToPrecision(variansOHBList.reduce((sum, item) => sum + item.kosStandardDibenarkan, 0) + stdOHTCost, 6);
+  const actOHCost = roundToPrecision(variansOHBList.reduce((sum, item) => sum + item.sebenarKosJumlah, 0) + actOHTCost, 6);
+  const diffOHCost = roundToPrecision(actOHCost - stdOHCost, 6);
+
+  const totalStdProdCost = roundToPrecision(stdMatCost + stdLabCost + stdOHCost, 6);
+  const totalActProdCost = roundToPrecision(actMatCost + actLabCost + actOHCost, 6);
+  const diffTotalProdCost = roundToPrecision(totalActProdCost - totalStdProdCost, 6);
 
   const Badge = ({ condition }: { condition: "F" | "U" }) => {
     if (condition === "F") {
@@ -95,10 +100,10 @@ export default function VarianceSheet({
             borderColor: "rgba(22, 163, 74, 0.3)",
             backgroundColor: "rgba(22, 163, 74, 0.08)"
           }}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono font-bold rounded-lg border shadow-2xs"
+          className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-mono font-bold rounded-md border shadow-2xs whitespace-nowrap"
         >
-          <BadgeCheck className="w-3.5 h-3.5 text-[#16A34A]" />
-          <span>{lang === "en" ? "F (Favorable Variance)" : "F (Menguntungkan)"}</span>
+          <BadgeCheck className="w-3 h-3 shrink-0 text-[#16A34A]" />
+          <span>{lang === "en" ? "F (Fav)" : "F (Untung)"}</span>
         </span>
       );
     }
@@ -109,10 +114,10 @@ export default function VarianceSheet({
           borderColor: "rgba(220, 38, 38, 0.3)",
           backgroundColor: "rgba(220, 38, 38, 0.08)"
         }}
-        className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono font-bold rounded-lg border shadow-2xs"
+        className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-mono font-bold rounded-md border shadow-2xs whitespace-nowrap"
       >
-        <ShieldAlert className="w-3.5 h-3.5 text-[#DC2626]" />
-        <span>{lang === "en" ? "U (Unfavorable Variance)" : "U (Tidak Menguntungkan)"}</span>
+        <ShieldAlert className="w-3 h-3 shrink-0 text-[#DC2626]" />
+        <span>{lang === "en" ? "UF (Unfav)" : "UF (Rugi)"}</span>
       </span>
     );
   };
@@ -121,7 +126,7 @@ export default function VarianceSheet({
   const isNetNeutral = Math.abs(totalNetVariance) <= 0.00001;
 
   return (
-    <div className="space-y-6 sm:space-y-8 animate-fadeIn">
+    <div className="space-y-5 sm:space-y-6 animate-fadeIn">
       {/* 1. EXECUTIVE HEADER BANNER */}
       <div className="bg-white dark:bg-[#132238] rounded-3xl p-5 sm:p-7 border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-6">
         <div className="space-y-1">
@@ -177,8 +182,8 @@ export default function VarianceSheet({
         </div>
       </div>
 
-      {/* 2. FOUR SUMMARY METRIC CARDS */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* 2. SUMMARY METRIC CARDS */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         
         {/* DMV Card */}
         <div className="p-5 bg-white dark:bg-[#132238] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-2">
@@ -220,25 +225,6 @@ export default function VarianceSheet({
           </div>
         </div>
 
-        {/* Variable Overhead Card */}
-        <div className="p-5 bg-white dark:bg-[#132238] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-2">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-mono font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">{t.variance.variableOverheadTitle}</span>
-            <Flame className="w-4 h-4 text-emerald-600" />
-          </div>
-          <div 
-            style={{
-              color: totalVOHV < -0.00001 ? FINANCIAL_COLORS.GREEN : Math.abs(totalVOHV) <= 0.00001 ? FINANCIAL_COLORS.AMBER : FINANCIAL_COLORS.RED
-            }}
-            className="text-xl font-display font-extrabold font-mono tabular-nums"
-          >
-            {fDiff(totalVOHV)}
-          </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono pt-2 border-t border-slate-100 dark:border-slate-800">
-            {t.variance.variableOverheadSub}
-          </div>
-        </div>
-
         {/* Fixed Overhead Card */}
         <div className="p-5 bg-white dark:bg-[#132238] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-2">
           <div className="flex items-center justify-between text-xs">
@@ -262,7 +248,7 @@ export default function VarianceSheet({
 
       {/* EXECUTIVE DIRECT COMPARISON TABLE (Standard vs Actual Production Costs) */}
       <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
-        <div className="p-5 sm:p-6 border-b border-slate-200/80 bg-slate-50/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="p-4 sm:px-5 sm:py-4 border-b border-slate-200/80 bg-slate-50/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-full bg-[#0b3c7a]"></span>
@@ -276,96 +262,96 @@ export default function VarianceSheet({
                 : `Perbandingan langsung antara kos piawai dengan kos sebenar yang dibelanjakan bagi volum ${Q_act} ${unitLabel}.`}
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <span className="text-[11px] font-mono text-slate-500 font-bold uppercase">{lang === "en" ? "Net Status:" : "Status Bersih:"}</span>
             <Badge condition={diffTotalProdCost <= 0.00001 ? "F" : "U"} />
           </div>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse min-w-[700px]">
+        <div className="overflow-x-auto sm:overflow-visible">
+          <table className="w-full sm:table-fixed text-left border-collapse">
             <thead>
-              <tr className="border-b border-slate-200 text-[11px] font-mono text-slate-500 uppercase bg-slate-100/70">
-                <th className="py-3.5 px-5 font-bold">{lang === "en" ? "Cost Component" : "Komponen Kos Pengeluaran"}</th>
-                <th className="py-3.5 px-4 font-bold text-right">{lang === "en" ? "Standard Cost" : "Kos Piawai"}</th>
-                <th className="py-3.5 px-4 font-bold text-right">{lang === "en" ? "Actual Cost" : "Kos Sebenar"}</th>
-                <th className="py-3.5 px-4 font-bold text-right">{lang === "en" ? "Cost Variance (Actual - Standard)" : "Perbezaan Kos (Sebenar - Piawai)"}</th>
-                <th className="py-3.5 px-5 font-bold text-center w-36">{lang === "en" ? "Variance Flag" : "Penunjuk (F/U)"}</th>
+              <tr className="border-b border-slate-200 text-[10px] font-mono text-slate-500 uppercase bg-slate-100/70">
+                <th className="py-2.5 pl-4 pr-2 font-bold w-[32%]">{lang === "en" ? "Cost Component" : "Komponen Kos Pengeluaran"}</th>
+                <th className="py-2.5 px-2 font-bold text-right w-[15%]">{lang === "en" ? "Standard Cost" : "Kos Piawai"}</th>
+                <th className="py-2.5 px-2 font-bold text-right w-[15%]">{lang === "en" ? "Actual Cost" : "Kos Sebenar"}</th>
+                <th className="py-2.5 px-2 font-bold text-right w-[20%]">{lang === "en" ? "Cost Variance" : "Perbezaan Kos"}</th>
+                <th className="py-2.5 pl-2 pr-4 font-bold text-center w-[18%]">{lang === "en" ? "Status" : "Status"}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 font-mono text-xs">
               {/* 1. Kos Bahan Mentah */}
               <tr className="hover:bg-slate-50/50 transition-colors">
-                <td className="py-3.5 px-5 font-sans font-bold text-slate-800">
+                <td className="py-2.5 pl-4 pr-2 font-sans font-bold text-slate-800">
                   {lang === "en" ? "Direct Raw Materials" : "Bahan Mentah"}
                 </td>
-                <td className="py-3.5 px-4 text-right tabular-nums text-slate-700">
+                <td className="py-2.5 px-2 text-right tabular-nums text-slate-700 whitespace-nowrap">
                   {f(stdMatCost)}
                 </td>
-                <td className="py-3.5 px-4 text-right tabular-nums text-slate-900 font-semibold">
+                <td className="py-2.5 px-2 text-right tabular-nums text-slate-900 font-semibold whitespace-nowrap">
                   {f(actMatCost)}
                 </td>
-                <td className={`py-3.5 px-4 text-right tabular-nums font-bold ${diffMatCost <= 0.00001 ? "text-emerald-700" : "text-rose-700"}`}>
+                <td className={`py-2.5 px-2 text-right tabular-nums font-bold whitespace-nowrap ${diffMatCost <= 0.00001 ? "text-emerald-700" : "text-rose-700"}`}>
                   {fDiff(diffMatCost)}
                 </td>
-                <td className="py-3.5 px-5 text-center">
+                <td className="py-2.5 pl-2 pr-4 text-center">
                   <Badge condition={diffMatCost <= 0.00001 ? "F" : "U"} />
                 </td>
               </tr>
 
               {/* 2. Kos Upah Pekerja / Buruh Langsung */}
               <tr className="hover:bg-slate-50/50 transition-colors">
-                <td className="py-3.5 px-5 font-sans font-bold text-slate-800">
+                <td className="py-2.5 pl-4 pr-2 font-sans font-bold text-slate-800">
                   {lang === "en" ? "Direct Labour" : "Upah Pekerja (Buruh Langsung)"}
                 </td>
-                <td className="py-3.5 px-4 text-right tabular-nums text-slate-700">
+                <td className="py-2.5 px-2 text-right tabular-nums text-slate-700 whitespace-nowrap">
                   {f(stdLabCost)}
                 </td>
-                <td className="py-3.5 px-4 text-right tabular-nums text-slate-900 font-semibold">
+                <td className="py-2.5 px-2 text-right tabular-nums text-slate-900 font-semibold whitespace-nowrap">
                   {f(actLabCost)}
                 </td>
-                <td className={`py-3.5 px-4 text-right tabular-nums font-bold ${diffLabCost <= 0.00001 ? "text-emerald-700" : "text-rose-700"}`}>
+                <td className={`py-2.5 px-2 text-right tabular-nums font-bold whitespace-nowrap ${diffLabCost <= 0.00001 ? "text-emerald-700" : "text-rose-700"}`}>
                   {fDiff(diffLabCost)}
                 </td>
-                <td className="py-3.5 px-5 text-center">
+                <td className="py-2.5 pl-2 pr-4 text-center">
                   <Badge condition={diffLabCost <= 0.00001 ? "F" : "U"} />
                 </td>
               </tr>
 
               {/* 3. Kos Overhed */}
               <tr className="hover:bg-slate-50/50 transition-colors">
-                <td className="py-3.5 px-5 font-sans font-bold text-slate-800">
-                  {lang === "en" ? "Total Overhead (Variable & Fixed)" : "Overhed Pengeluaran (Berubah & Tetap)"}
+                <td className="py-2.5 pl-4 pr-2 font-sans font-bold text-slate-800">
+                  {lang === "en" ? "Fixed Overhead" : "Kos Overhed Tetap"}
                 </td>
-                <td className="py-3.5 px-4 text-right tabular-nums text-slate-700">
+                <td className="py-2.5 px-2 text-right tabular-nums text-slate-700 whitespace-nowrap">
                   {f(stdOHCost)}
                 </td>
-                <td className="py-3.5 px-4 text-right tabular-nums text-slate-900 font-semibold">
+                <td className="py-2.5 px-2 text-right tabular-nums text-slate-900 font-semibold whitespace-nowrap">
                   {f(actOHCost)}
                 </td>
-                <td className={`py-3.5 px-4 text-right tabular-nums font-bold ${diffOHCost <= 0.00001 ? "text-emerald-700" : "text-rose-700"}`}>
+                <td className={`py-2.5 px-2 text-right tabular-nums font-bold whitespace-nowrap ${diffOHCost <= 0.00001 ? "text-emerald-700" : "text-rose-700"}`}>
                   {fDiff(diffOHCost)}
                 </td>
-                <td className="py-3.5 px-5 text-center">
+                <td className="py-2.5 pl-2 pr-4 text-center">
                   <Badge condition={diffOHCost <= 0.00001 ? "F" : "U"} />
                 </td>
               </tr>
 
               {/* 4. Jumlah Kos Pengeluaran */}
-              <tr className="bg-slate-100/70 font-bold text-sm border-t-2 border-slate-300">
-                <td className="py-4 px-5 font-sans text-slate-950 uppercase tracking-tight">
+              <tr className="bg-slate-100/70 font-bold text-xs border-t-2 border-slate-300">
+                <td className="py-3 pl-4 pr-2 font-sans text-slate-950 uppercase tracking-tight">
                   {lang === "en" ? "Total Production Cost" : "Jumlah Kos Pengeluaran"}
                 </td>
-                <td className="py-4 px-4 text-right tabular-nums text-slate-900">
+                <td className="py-3 px-2 text-right tabular-nums text-slate-900 whitespace-nowrap">
                   {f(totalStdProdCost)}
                 </td>
-                <td className="py-4 px-4 text-right tabular-nums text-slate-950">
+                <td className="py-3 px-2 text-right tabular-nums text-slate-950 whitespace-nowrap">
                   {f(totalActProdCost)}
                 </td>
-                <td className={`py-4 px-4 text-right tabular-nums text-base ${diffTotalProdCost <= 0.00001 ? "text-emerald-700" : "text-rose-700"}`}>
+                <td className={`py-3 px-2 text-right tabular-nums text-sm whitespace-nowrap ${diffTotalProdCost <= 0.00001 ? "text-emerald-700" : "text-rose-700"}`}>
                   {fDiff(diffTotalProdCost)}
                 </td>
-                <td className="py-4 px-5 text-center">
+                <td className="py-3 pl-2 pr-4 text-center">
                   <Badge condition={diffTotalProdCost <= 0.00001 ? "F" : "U"} />
                 </td>
               </tr>
@@ -375,65 +361,98 @@ export default function VarianceSheet({
       </div>
 
       {/* 3. SECTION 1: BAHAN MENTAH LANGSUNG VARIANS */}
-      <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
-        <div className="p-5 sm:p-6 border-b border-slate-200/80 bg-slate-50/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="bg-white dark:bg-[#0c182b] rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-xs overflow-hidden">
+        <div className="p-4 sm:px-5 sm:py-4 border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-[#101c30] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
-            <h3 className="font-display font-bold text-slate-900 text-base">
+            <h3 className="font-display font-bold text-slate-900 dark:text-slate-100 text-base">
               {lang === "en" ? "1. Direct Material Variances (DMV)" : "1. Perbezaan Kos Bahan Mentah"}
             </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               {lang === "en"
-                ? "Purchasing rate efficiency (Material Price Variance) & kitchen yield/portion efficiency (Material Quantity/Usage Variance)."
-                : "Mengukur perbezaan harga belian bahan dan perbezaan penggunaan sukatan resipi."}
+                ? "Purchasing rate efficiency (Material Price Variance) and overall direct material cost variance."
+                : "Mengukur perbezaan harga belian bahan dan jumlah perbezaan kos bahan mentah."}
             </p>
           </div>
-          <span className={`px-3 py-1.5 text-xs font-mono font-bold rounded-xl border shrink-0 ${totalDMV <= 0 ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-rose-50 border-rose-200 text-rose-800'}`}>
-            {lang === "en" ? "Total DMV:" : "Jumlah Perbezaan Bahan:"} {fDiff(totalDMV)}
-          </span>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <span className="px-2.5 py-1 text-xs font-mono font-bold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#132238] text-slate-700 dark:text-slate-200 tabular-nums whitespace-nowrap">
+              {lang === "en" ? "Standard Cost:" : "Kos Piawai:"} {f(stdMatCost)}
+            </span>
+            <span className="px-2.5 py-1 text-xs font-mono font-bold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#132238] text-slate-900 dark:text-white tabular-nums whitespace-nowrap">
+              {lang === "en" ? "Actual Cost:" : "Kos Sebenar:"} {f(actMatCost)}
+            </span>
+            <span className={`px-2.5 py-1 text-xs font-mono font-bold rounded-xl border tabular-nums whitespace-nowrap ${diffMatCost <= 0.00001 ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300' : 'bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-300'}`}>
+              {lang === "en" ? "Total Variance:" : "Jumlah Perbezaan Bahan:"} {fDiff(diffMatCost)}
+            </span>
+          </div>
         </div>
 
-        {/* Desktop Table View */}
-        <div className="hidden sm:block overflow-x-auto">
-          <table className="w-full text-left border-collapse min-w-[700px]">
+        {/* Desktop Table View — 100% width, zero horizontal scroll */}
+        <div className="hidden sm:block overflow-visible">
+          <table className="w-full table-fixed text-left border-collapse">
             <thead>
-              <tr className="border-b border-slate-200/80 dark:border-slate-800 text-[11px] font-mono text-slate-500 uppercase bg-slate-50/40 dark:bg-slate-800/40">
-                <th className="py-3.5 px-6 font-semibold">{lang === "en" ? "Raw Material" : "Bahan Mentah"}</th>
-                <th className="py-3.5 px-4 font-semibold text-center">{lang === "en" ? "Price Variance (MPV)" : "Perbezaan Harga"}</th>
-                <th className="py-3.5 px-4 font-semibold text-center">{lang === "en" ? "Usage Variance (MQV)" : "Perbezaan Penggunaan"}</th>
-                <th className="py-3.5 px-4 font-semibold text-right">{lang === "en" ? "Total Material Variance" : "Jumlah Perbezaan Bahan"}</th>
-                <th className="py-3.5 px-6 text-center w-36">{t.common.status}</th>
+              <tr className="border-b border-slate-200/80 dark:border-slate-800 text-[10px] leading-tight font-mono text-slate-500 uppercase bg-slate-50/40 dark:bg-slate-800/40">
+                <th className="py-2.5 pl-4 pr-2 font-semibold w-[30%]">{lang === "en" ? "Raw Material" : "Bahan Mentah"}</th>
+                <th className="py-2.5 px-2 font-semibold text-right w-[13%]">{lang === "en" ? "Standard (RM)" : "Kos Piawai (RM)"}</th>
+                <th className="py-2.5 px-2 font-semibold text-right w-[13%]">{lang === "en" ? "Actual (RM)" : "Kos Sebenar (RM)"}</th>
+                <th className="py-2.5 px-2 font-semibold text-center w-[14%]">{lang === "en" ? "Price Var." : "Perbezaan Harga"}</th>
+                <th className="py-2.5 px-2 font-semibold text-right w-[16%]">{lang === "en" ? "Total Var. (RM)" : "Jumlah Perbezaan Bahan (RM)"}</th>
+                <th className="py-2.5 pl-2 pr-4 font-semibold text-center w-[14%]">{t.common.status}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
               {variansBahanList.map((item) => (
                 <tr key={item.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/50 transition-colors">
-                  <td className="py-4 px-6 font-medium text-slate-800 dark:text-slate-200">
-                    <div className="font-semibold text-sm text-slate-900 dark:text-slate-100">{item.nama}</div>
-                    <div className="text-[11px] text-slate-400 mt-0.5 font-mono">
-                      {t.actualSheet.stdLabel} {item.stdKuantitiPerUnit}{item.unit} · {lang === "en" ? "Act:" : "Sebenar:"} {item.sebenarKuantitiJumlah}{item.unit} · {t.variance.stdRate} {f(item.stdHargaPerUnit)} · {t.variance.actRate} {f(item.sebenarHargaPerUnit)}
+                  <td className="py-1.5 pl-4 pr-2 font-medium text-slate-800 dark:text-slate-200">
+                    <div className="font-semibold text-xs text-slate-900 dark:text-slate-100 leading-tight truncate" title={item.nama}>
+                      {item.nama}
+                    </div>
+                    <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 font-mono leading-tight truncate">
+                      {lang === "en" ? "Std:" : "Piawai:"} {f(item.stdHargaPerUnit)} | {lang === "en" ? "Act:" : "Sebenar:"} {f(item.sebenarHargaPerUnit)}
                     </div>
                   </td>
-                  <td className="py-4 px-4 text-center font-mono">
-                    <div className={`font-bold tabular-nums whitespace-nowrap ${item.variansHarga > 0 ? "text-rose-600" : "text-emerald-600"}`}>
+                  <td className="py-1.5 px-2 text-right font-mono text-xs text-slate-700 dark:text-slate-300 tabular-nums whitespace-nowrap">
+                    {f(item.kosStandardDibenarkan)}
+                  </td>
+                  <td className="py-1.5 px-2 text-right font-mono text-xs font-semibold text-slate-900 dark:text-slate-100 tabular-nums whitespace-nowrap">
+                    {f(item.kosSebenar)}
+                  </td>
+                  <td className="py-1.5 px-2 text-center font-mono">
+                    <div className={`text-xs font-bold tabular-nums whitespace-nowrap leading-tight ${item.variansHarga > 0.00001 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}`}>
                       {fDiff(item.variansHarga)}
                     </div>
-                    <div className="text-[10px] text-slate-400 font-sans mt-0.5">(AP - SP) × AQ</div>
+                    <div className="text-[9px] text-slate-400 font-sans leading-none mt-0.5">(AP - SP) × AQ</div>
                   </td>
-                  <td className="py-4 px-4 text-center font-mono">
-                    <div className={`font-bold tabular-nums whitespace-nowrap ${item.variansPenggunaan > 0 ? "text-rose-600" : "text-emerald-600"}`}>
-                      {fDiff(item.variansPenggunaan)}
-                    </div>
-                    <div className="text-[10px] text-slate-400 font-sans mt-0.5">(AQ - SQ) × SP</div>
-                  </td>
-                  <td className="py-4 px-4 text-right font-mono font-extrabold text-slate-900 dark:text-slate-100 bg-slate-50/20 dark:bg-slate-800/20 tabular-nums whitespace-nowrap">
+                  <td className={`py-1.5 px-2 text-right font-mono text-xs font-extrabold bg-slate-50/30 dark:bg-slate-800/20 tabular-nums whitespace-nowrap ${item.variansJumlah > 0.00001 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}`}>
                     {fDiff(item.variansJumlah)}
                   </td>
-                  <td className="py-4 px-6 text-center">
+                  <td className="py-1.5 pl-2 pr-4 text-center">
                     <Badge condition={item.keadaanJumlah} />
                   </td>
                 </tr>
               ))}
             </tbody>
+            <tfoot>
+              <tr className="bg-slate-100/80 dark:bg-slate-800/70 border-t-2 border-slate-200 dark:border-slate-700 font-mono text-xs font-bold">
+                <td className="py-2.5 pl-4 pr-2 font-sans text-slate-900 dark:text-white uppercase tracking-tight">
+                  {lang === "en" ? "Total Raw Material Cost" : "Jumlah Kos Bahan Mentah"}
+                </td>
+                <td className="py-2.5 px-2 text-right tabular-nums whitespace-nowrap text-slate-800 dark:text-slate-200">
+                  {f(stdMatCost)}
+                </td>
+                <td className="py-2.5 px-2 text-right tabular-nums whitespace-nowrap text-slate-950 dark:text-white">
+                  {f(actMatCost)}
+                </td>
+                <td className={`py-2.5 px-2 text-center tabular-nums whitespace-nowrap ${totalMPV > 0.00001 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}`}>
+                  {fDiff(totalMPV)}
+                </td>
+                <td className={`py-2.5 px-2 text-right tabular-nums whitespace-nowrap text-sm font-extrabold ${diffMatCost > 0.00001 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}`}>
+                  {fDiff(diffMatCost)}
+                </td>
+                <td className="py-2.5 pl-2 pr-4 text-center">
+                  <Badge condition={diffMatCost > 0.00001 ? "U" : "F"} />
+                </td>
+              </tr>
+            </tfoot>
           </table>
         </div>
 
@@ -453,90 +472,166 @@ export default function VarianceSheet({
 
               <div className="grid grid-cols-2 gap-2 text-center pt-2 border-t border-slate-200/60 dark:border-slate-800">
                 <div className="p-2.5 bg-white dark:bg-[#132238] rounded-xl border border-slate-100 dark:border-slate-700/60">
-                  <span className="text-[10px] font-mono font-bold text-slate-400 uppercase block">{t.variance.mpvLabel}</span>
-                  <span className={`text-xs font-mono font-bold tabular-nums whitespace-nowrap ${item.variansHarga > 0 ? "text-rose-600" : "text-emerald-600"}`}>
-                    {fDiff(item.variansHarga)}
+                  <span className="text-[10px] font-mono font-bold text-slate-400 uppercase block">{lang === "en" ? "Standard Cost" : "Kos Piawai"}</span>
+                  <span className="text-xs font-mono font-bold text-slate-700 dark:text-slate-200 tabular-nums whitespace-nowrap">
+                    {f(item.kosStandardDibenarkan)}
                   </span>
                 </div>
                 <div className="p-2.5 bg-white dark:bg-[#132238] rounded-xl border border-slate-100 dark:border-slate-700/60">
-                  <span className="text-[10px] font-mono font-bold text-slate-400 uppercase block">{t.variance.mqvLabel}</span>
-                  <span className={`text-xs font-mono font-bold tabular-nums whitespace-nowrap ${item.variansPenggunaan > 0 ? "text-rose-600" : "text-emerald-600"}`}>
-                    {fDiff(item.variansPenggunaan)}
+                  <span className="text-[10px] font-mono font-bold text-slate-400 uppercase block">{lang === "en" ? "Actual Cost" : "Kos Sebenar"}</span>
+                  <span className="text-xs font-mono font-bold text-slate-900 dark:text-white tabular-nums whitespace-nowrap">
+                    {f(item.kosSebenar)}
                   </span>
                 </div>
               </div>
 
+              <div className="p-2.5 bg-white dark:bg-[#132238] rounded-xl border border-slate-100 dark:border-slate-700/60 flex items-center justify-between">
+                <span className="text-[10px] font-mono font-bold text-slate-400 uppercase">{t.variance.mpvLabel}</span>
+                <span className={`text-xs font-mono font-bold tabular-nums whitespace-nowrap ${item.variansHarga > 0.00001 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}`}>
+                  {fDiff(item.variansHarga)}
+                </span>
+              </div>
+
               <div className="flex items-center justify-between pt-2 border-t border-slate-200/60 dark:border-slate-800">
                 <span className="text-xs text-slate-500 font-medium">{lang === "en" ? "Net DMV" : "Jumlah Varians"}</span>
-                <span className={`font-mono font-extrabold text-sm tabular-nums whitespace-nowrap ${item.variansJumlah > 0 ? "text-rose-600" : "text-emerald-600"}`}>
+                <span className={`font-mono font-extrabold text-sm tabular-nums whitespace-nowrap ${item.variansJumlah > 0.00001 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}`}>
                   {fDiff(item.variansJumlah)}
                 </span>
               </div>
             </div>
           ))}
+
+          {/* Mobile Totals Card */}
+          <div className="p-4 bg-slate-100/90 dark:bg-slate-800/80 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold uppercase text-slate-900 dark:text-white">
+                {lang === "en" ? "Total Raw Material Cost" : "Jumlah Kos Bahan Mentah"}
+              </span>
+              <Badge condition={diffMatCost > 0.00001 ? "U" : "F"} />
+            </div>
+            <div className="grid grid-cols-3 gap-2 pt-1 font-mono text-xs">
+              <div>
+                <span className="text-[10px] text-slate-500 block uppercase">{lang === "en" ? "Standard" : "Kos Piawai"}</span>
+                <span className="font-bold text-slate-800 dark:text-slate-200 tabular-nums">{f(stdMatCost)}</span>
+              </div>
+              <div>
+                <span className="text-[10px] text-slate-500 block uppercase">{lang === "en" ? "Actual" : "Kos Sebenar"}</span>
+                <span className="font-bold text-slate-950 dark:text-white tabular-nums">{f(actMatCost)}</span>
+              </div>
+              <div className="text-right">
+                <span className="text-[10px] text-slate-500 block uppercase">{lang === "en" ? "Variance" : "Perbezaan"}</span>
+                <span className={`font-extrabold tabular-nums ${diffMatCost > 0.00001 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}`}>
+                  {fDiff(diffMatCost)}
+                </span>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 
       {/* 4. SECTION 2: BURUH LANGSUNG VARIANS */}
       <div className="bg-white dark:bg-[#0c182b] rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-xs overflow-hidden">
-        <div className="p-5 sm:p-6 border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-[#101c30] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="p-4 sm:px-5 sm:py-4 border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-[#101c30] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
             <h3 className="font-display font-bold text-slate-900 dark:text-slate-100 text-base">
               {lang === "en" ? "2. Direct Labor Variances (DLV)" : "2. Perbezaan Kos Upah Pekerja"}
             </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               {lang === "en"
                 ? "Hourly wage rate deviations (Labor Rate Variance) & crew assembly speed/efficiency (Labor Efficiency Variance)."
                 : "Mengukur perbezaan kadar upah sejam dan perbezaan masa bekerja."}
             </p>
           </div>
-          <span className={`px-3 py-1.5 text-xs font-mono font-bold rounded-xl border shrink-0 whitespace-nowrap tabular-nums ${totalDLV <= 0 ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300' : 'bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-300'}`}>
-            {lang === "en" ? "Total DLV:" : "Jumlah Perbezaan Upah:"} {fDiff(totalDLV)}
-          </span>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <span className="px-2.5 py-1 text-xs font-mono font-bold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#132238] text-slate-700 dark:text-slate-200 tabular-nums whitespace-nowrap">
+              {lang === "en" ? "Standard Cost:" : "Kos Piawai:"} {f(stdLabCost)}
+            </span>
+            <span className="px-2.5 py-1 text-xs font-mono font-bold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#132238] text-slate-900 dark:text-white tabular-nums whitespace-nowrap">
+              {lang === "en" ? "Actual Cost:" : "Kos Sebenar:"} {f(actLabCost)}
+            </span>
+            <span className={`px-2.5 py-1 text-xs font-mono font-bold rounded-xl border whitespace-nowrap tabular-nums ${diffLabCost <= 0.00001 ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300' : 'bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-300'}`}>
+              {lang === "en" ? "Total DLV:" : "Jumlah Perbezaan Upah:"} {fDiff(diffLabCost)}
+            </span>
+          </div>
         </div>
 
-        {/* Desktop Table View */}
-        <div className="hidden sm:block overflow-x-auto">
-          <table className="w-full text-left border-collapse min-w-[700px]">
+        {/* Desktop Table View — 100% width, zero horizontal scroll */}
+        <div className="hidden sm:block overflow-visible">
+          <table className="w-full table-fixed text-left border-collapse">
             <thead>
-              <tr className="border-b border-slate-200/80 dark:border-slate-800 text-[11px] font-mono text-slate-500 uppercase bg-slate-50/40 dark:bg-slate-800/40">
-                <th className="py-3.5 px-6 font-semibold">{lang === "en" ? "Labor Task" : "Tugasan Pekerja"}</th>
-                <th className="py-3.5 px-4 font-semibold text-center">{lang === "en" ? "Rate Variance (LRV)" : "Perbezaan Kadar"}</th>
-                <th className="py-3.5 px-4 font-semibold text-center">{lang === "en" ? "Efficiency Variance (LEV)" : "Perbezaan Masa"}</th>
-                <th className="py-3.5 px-4 font-semibold text-right">{lang === "en" ? "Total Labor Variance" : "Jumlah Perbezaan Upah"}</th>
-                <th className="py-3.5 px-6 text-center w-36">{t.common.status}</th>
+              <tr className="border-b border-slate-200/80 dark:border-slate-800 text-[10px] leading-tight font-mono text-slate-500 uppercase bg-slate-50/40 dark:bg-slate-800/40">
+                <th className="py-2.5 pl-4 pr-2 font-semibold w-[24%]">{lang === "en" ? "Labor Task" : "Tugasan Pekerja"}</th>
+                <th className="py-2.5 px-2 font-semibold text-right w-[11%]">{lang === "en" ? "Standard (RM)" : "Kos Piawai (RM)"}</th>
+                <th className="py-2.5 px-2 font-semibold text-right w-[11%]">{lang === "en" ? "Actual (RM)" : "Kos Sebenar (RM)"}</th>
+                <th className="py-2.5 px-2 font-semibold text-center w-[13%]">{lang === "en" ? "Rate Var." : "Perbezaan Kadar"}</th>
+                <th className="py-2.5 px-2 font-semibold text-center w-[13%]">{lang === "en" ? "Efficiency Var." : "Perbezaan Masa"}</th>
+                <th className="py-2.5 px-2 font-semibold text-right w-[14%]">{lang === "en" ? "Total DLV (RM)" : "Jumlah Upah (RM)"}</th>
+                <th className="py-2.5 pl-2 pr-4 font-semibold text-center w-[14%]">{t.common.status}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
               {variansBuruhList.map((item) => (
                 <tr key={item.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/50 transition-colors">
-                  <td className="py-4 px-6 font-medium text-slate-800 dark:text-slate-200">
-                    <div className="font-semibold text-sm text-slate-900 dark:text-slate-100">{item.nama}</div>
-                    <div className="text-[11px] text-slate-400 mt-0.5 font-mono">
-                      {t.variance.stdHrs} {item.stdJamPerUnit} · {t.variance.actHrs} {item.sebenarJamJumlah} · {t.variance.stdRate} {f(item.stdKadarPerJam)}{t.variance.perHr} · {t.variance.actRate} {f(item.sebenarKadarPerJam)}{t.variance.perHr}
+                  <td className="py-2 pl-4 pr-2 font-medium text-slate-800 dark:text-slate-200">
+                    <div className="font-semibold text-xs text-slate-900 dark:text-slate-100 leading-tight truncate" title={item.nama}>
+                      {item.nama}
+                    </div>
+                    <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 font-mono leading-tight truncate">
+                      {lang === "en" ? "Std:" : "Piawai:"} {f(item.stdKadarPerJam)}{t.variance.perHr} | {lang === "en" ? "Act:" : "Sebenar:"} {f(item.sebenarKadarPerJam)}{t.variance.perHr}
                     </div>
                   </td>
-                  <td className="py-4 px-4 text-center font-mono">
-                    <div className={`font-bold tabular-nums whitespace-nowrap ${item.variansKadar > 0 ? "text-rose-600" : "text-emerald-600"}`}>
+                  <td className="py-2 px-2 text-right font-mono text-xs text-slate-700 dark:text-slate-300 tabular-nums whitespace-nowrap">
+                    {f(item.kosStandardDibenarkan)}
+                  </td>
+                  <td className="py-2 px-2 text-right font-mono text-xs font-semibold text-slate-900 dark:text-slate-100 tabular-nums whitespace-nowrap">
+                    {f(item.kosSebenar)}
+                  </td>
+                  <td className="py-2 px-2 text-center font-mono">
+                    <div className={`text-xs font-bold tabular-nums whitespace-nowrap leading-tight ${item.variansKadar > 0.00001 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}`}>
                       {fDiff(item.variansKadar)}
                     </div>
-                    <div className="text-[10px] text-slate-400 font-sans mt-0.5">(AR - SR) × AH</div>
+                    <div className="text-[9px] text-slate-400 font-sans leading-none mt-0.5">(AR - SR) × AH</div>
                   </td>
-                  <td className="py-4 px-4 text-center font-mono">
-                    <div className={`font-bold tabular-nums whitespace-nowrap ${item.variansKecekapan > 0 ? "text-rose-600" : "text-emerald-600"}`}>
+                  <td className="py-2 px-2 text-center font-mono">
+                    <div className={`text-xs font-bold tabular-nums whitespace-nowrap leading-tight ${item.variansKecekapan > 0.00001 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}`}>
                       {fDiff(item.variansKecekapan)}
                     </div>
-                    <div className="text-[10px] text-slate-400 font-sans mt-0.5">(AH - SH) × SR</div>
+                    <div className="text-[9px] text-slate-400 font-sans leading-none mt-0.5">(AH - SH) × SR</div>
                   </td>
-                  <td className="py-4 px-4 text-right font-mono font-extrabold text-slate-900 dark:text-slate-100 bg-slate-50/20 dark:bg-slate-800/20 tabular-nums whitespace-nowrap">
+                  <td className={`py-2 px-2 text-right font-mono text-xs font-extrabold bg-slate-50/30 dark:bg-slate-800/20 tabular-nums whitespace-nowrap ${item.variansJumlah > 0.00001 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}`}>
                     {fDiff(item.variansJumlah)}
                   </td>
-                  <td className="py-4 px-6 text-center">
+                  <td className="py-2 pl-2 pr-4 text-center">
                     <Badge condition={item.keadaanJumlah} />
                   </td>
                 </tr>
               ))}
             </tbody>
+            <tfoot>
+              <tr className="bg-slate-100/80 dark:bg-slate-800/70 border-t-2 border-slate-200 dark:border-slate-700 font-mono text-xs font-bold">
+                <td className="py-2.5 pl-4 pr-2 font-sans text-slate-900 dark:text-white uppercase tracking-tight">
+                  {lang === "en" ? "Total Direct Labor Cost" : "Jumlah Kos Upah Pekerja"}
+                </td>
+                <td className="py-2.5 px-2 text-right tabular-nums whitespace-nowrap text-slate-800 dark:text-slate-200">
+                  {f(stdLabCost)}
+                </td>
+                <td className="py-2.5 px-2 text-right tabular-nums whitespace-nowrap text-slate-950 dark:text-white">
+                  {f(actLabCost)}
+                </td>
+                <td className={`py-2.5 px-2 text-center tabular-nums whitespace-nowrap ${totalLRV > 0.00001 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}`}>
+                  {fDiff(totalLRV)}
+                </td>
+                <td className={`py-2.5 px-2 text-center tabular-nums whitespace-nowrap ${totalLEV > 0.00001 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}`}>
+                  {fDiff(totalLEV)}
+                </td>
+                <td className={`py-2.5 px-2 text-right tabular-nums whitespace-nowrap text-sm font-extrabold ${diffLabCost > 0.00001 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}`}>
+                  {fDiff(diffLabCost)}
+                </td>
+                <td className="py-2.5 pl-2 pr-4 text-center">
+                  <Badge condition={diffLabCost > 0.00001 ? "U" : "F"} />
+                </td>
+              </tr>
+            </tfoot>
           </table>
         </div>
 
@@ -556,14 +651,29 @@ export default function VarianceSheet({
 
               <div className="grid grid-cols-2 gap-2 text-center pt-2 border-t border-slate-200/60 dark:border-slate-800">
                 <div className="p-2.5 bg-white dark:bg-[#132238] rounded-xl border border-slate-100 dark:border-slate-700/60">
+                  <span className="text-[10px] font-mono font-bold text-slate-400 uppercase block">{lang === "en" ? "Standard Cost" : "Kos Piawai"}</span>
+                  <span className="text-xs font-mono font-bold text-slate-700 dark:text-slate-200 tabular-nums whitespace-nowrap">
+                    {f(item.kosStandardDibenarkan)}
+                  </span>
+                </div>
+                <div className="p-2.5 bg-white dark:bg-[#132238] rounded-xl border border-slate-100 dark:border-slate-700/60">
+                  <span className="text-[10px] font-mono font-bold text-slate-400 uppercase block">{lang === "en" ? "Actual Cost" : "Kos Sebenar"}</span>
+                  <span className="text-xs font-mono font-bold text-slate-900 dark:text-white tabular-nums whitespace-nowrap">
+                    {f(item.kosSebenar)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 text-center">
+                <div className="p-2.5 bg-white dark:bg-[#132238] rounded-xl border border-slate-100 dark:border-slate-700/60">
                   <span className="text-[10px] font-mono font-bold text-slate-400 uppercase block">{t.variance.lrvLabel}</span>
-                  <span className={`text-xs font-mono font-bold tabular-nums whitespace-nowrap ${item.variansKadar > 0 ? "text-rose-600" : "text-emerald-600"}`}>
+                  <span className={`text-xs font-mono font-bold tabular-nums whitespace-nowrap ${item.variansKadar > 0.00001 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}`}>
                     {fDiff(item.variansKadar)}
                   </span>
                 </div>
                 <div className="p-2.5 bg-white dark:bg-[#132238] rounded-xl border border-slate-100 dark:border-slate-700/60">
                   <span className="text-[10px] font-mono font-bold text-slate-400 uppercase block">{t.variance.levLabel}</span>
-                  <span className={`text-xs font-mono font-bold tabular-nums whitespace-nowrap ${item.variansKecekapan > 0 ? "text-rose-600" : "text-emerald-600"}`}>
+                  <span className={`text-xs font-mono font-bold tabular-nums whitespace-nowrap ${item.variansKecekapan > 0.00001 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}`}>
                     {fDiff(item.variansKecekapan)}
                   </span>
                 </div>
@@ -571,92 +681,118 @@ export default function VarianceSheet({
 
               <div className="flex items-center justify-between pt-2 border-t border-slate-200/60 dark:border-slate-800">
                 <span className="text-xs text-slate-500 font-medium">{lang === "en" ? "Net DLV" : "Jumlah Varians"}</span>
-                <span className={`font-mono font-extrabold text-sm tabular-nums whitespace-nowrap ${item.variansJumlah > 0 ? "text-rose-600" : "text-emerald-600"}`}>
+                <span className={`font-mono font-extrabold text-sm tabular-nums whitespace-nowrap ${item.variansJumlah > 0.00001 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}`}>
                   {fDiff(item.variansJumlah)}
                 </span>
               </div>
             </div>
           ))}
+
+          {/* Mobile Totals Card */}
+          <div className="p-4 bg-slate-100/90 dark:bg-slate-800/80 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold uppercase text-slate-900 dark:text-white">
+                {lang === "en" ? "Total Direct Labor Cost" : "Jumlah Kos Upah Pekerja"}
+              </span>
+              <Badge condition={diffLabCost > 0.00001 ? "U" : "F"} />
+            </div>
+            <div className="grid grid-cols-3 gap-2 pt-1 font-mono text-xs">
+              <div>
+                <span className="text-[10px] text-slate-500 block uppercase">{lang === "en" ? "Standard" : "Kos Piawai"}</span>
+                <span className="font-bold text-slate-800 dark:text-slate-200 tabular-nums">{f(stdLabCost)}</span>
+              </div>
+              <div>
+                <span className="text-[10px] text-slate-500 block uppercase">{lang === "en" ? "Actual" : "Kos Sebenar"}</span>
+                <span className="font-bold text-slate-950 dark:text-white tabular-nums">{f(actLabCost)}</span>
+              </div>
+              <div className="text-right">
+                <span className="text-[10px] text-slate-500 block uppercase">{lang === "en" ? "Variance" : "Perbezaan"}</span>
+                <span className={`font-extrabold tabular-nums ${diffLabCost > 0.00001 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}`}>
+                  {fDiff(diffLabCost)}
+                </span>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 
-      {/* 5. SECTIONS 3 & 4: OVERHEAD VARIANS */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-
-        {/* OVERHEAD BERUBAH */}
-        <div className="bg-white dark:bg-[#0c182b] rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-xs overflow-hidden">
-          <div className="p-5 sm:p-6 border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-[#101c30] flex items-center justify-between">
+      {/* 5. SECTION 3: OVERHEAD TETAP VARIANS */}
+      <div className="bg-white dark:bg-[#0c182b] rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-xs overflow-hidden">
+          <div className="p-4 sm:px-5 sm:py-4 border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-[#101c30] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div>
               <h3 className="font-display font-bold text-slate-900 dark:text-slate-100 text-sm sm:text-base">
-                {lang === "en" ? "3. Variable Overhead Variance" : "3. Perbezaan Kos Berubah"}
+                {lang === "en" ? "3. Fixed Overhead Spending Variance" : "3. Perbezaan Kos Tetap"}
               </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                {lang === "en"
+                  ? "Weekly budgeted fixed overhead compared against actual fixed expenses."
+                  : "Perbandingan bajet mingguan kos tetap berbanding perbelanjaan sebenar."}
+              </p>
             </div>
-            <span className={`px-2.5 py-1 text-xs font-mono font-bold rounded-xl border whitespace-nowrap tabular-nums ${totalVOHV <= 0 ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300' : 'bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-300'}`}>
-              {fDiff(totalVOHV)}
-            </span>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <span className="px-2.5 py-1 text-xs font-mono font-bold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#132238] text-slate-700 dark:text-slate-200 tabular-nums whitespace-nowrap">
+                {lang === "en" ? "Standard Cost:" : "Kos Piawai:"} {f(stdOHTCost)}
+              </span>
+              <span className="px-2.5 py-1 text-xs font-mono font-bold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#132238] text-slate-900 dark:text-white tabular-nums whitespace-nowrap">
+                {lang === "en" ? "Actual Cost:" : "Kos Sebenar:"} {f(actOHTCost)}
+              </span>
+              <span className={`px-2.5 py-1 text-xs font-mono font-bold rounded-xl border whitespace-nowrap tabular-nums ${diffOHTCost <= 0.00001 ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300' : 'bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-300'}`}>
+                {lang === "en" ? "Total Variance:" : "Jumlah Perbezaan:"} {fDiff(diffOHTCost)}
+              </span>
+            </div>
           </div>
 
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="border-b border-slate-200/80 dark:border-slate-800 text-[10px] font-mono text-slate-500 uppercase bg-slate-50/40 dark:bg-slate-800/40">
-                <th className="py-3 px-5">{lang === "en" ? "Variable Overhead Item" : "Perkara Kos Berubah"}</th>
-                <th className="py-3 px-4 text-right">{lang === "en" ? "Variance" : "Perbezaan Kos"}</th>
-                <th className="py-3 px-5 text-center">{t.common.status}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {variansOHBList.map((item) => (
-                <tr key={item.id} className="hover:bg-slate-50/40 dark:hover:bg-slate-800/40 transition-colors">
-                  <td className="py-3.5 px-5 font-semibold text-slate-800 dark:text-slate-200">{item.nama}</td>
-                  <td className={`py-3.5 px-4 text-right font-mono font-bold tabular-nums whitespace-nowrap ${item.variansSimbahan > 0 ? "text-rose-600" : "text-emerald-600"}`}>
-                    {fDiff(item.variansSimbahan)}
+          <div className="overflow-x-auto sm:overflow-visible">
+            <table className="w-full sm:table-fixed text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-slate-200/80 dark:border-slate-800 text-[10px] leading-tight font-mono text-slate-500 uppercase bg-slate-50/40 dark:bg-slate-800/40">
+                  <th className="py-2.5 pl-4 pr-2 font-semibold w-[34%]">{lang === "en" ? "Fixed Overhead Item" : "Perkara Kos Tetap"}</th>
+                  <th className="py-2.5 px-2 font-semibold text-right w-[15%]">{lang === "en" ? "Standard (RM)" : "Kos Piawai (RM)"}</th>
+                  <th className="py-2.5 px-2 font-semibold text-right w-[15%]">{lang === "en" ? "Actual (RM)" : "Kos Sebenar (RM)"}</th>
+                  <th className="py-2.5 px-2 font-semibold text-right w-[18%]">{lang === "en" ? "Spending Var. (RM)" : "Perbezaan Belanja (RM)"}</th>
+                  <th className="py-2.5 pl-2 pr-4 font-semibold text-center w-[18%]">{t.common.status}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {variansOHTList.map((item) => (
+                  <tr key={item.id} className="hover:bg-slate-50/40 dark:hover:bg-slate-800/40 transition-colors">
+                    <td className="py-2.5 pl-4 pr-2 font-semibold text-slate-800 dark:text-slate-200 truncate" title={item.nama}>{item.nama}</td>
+                    <td className="py-2.5 px-2 text-right font-mono text-slate-700 dark:text-slate-300 tabular-nums whitespace-nowrap">
+                      {f(item.stdKosMingguan)}
+                    </td>
+                    <td className="py-2.5 px-2 text-right font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums whitespace-nowrap">
+                      {f(item.sebenarKosJumlah)}
+                    </td>
+                    <td className={`py-2.5 px-2 text-right font-mono font-bold tabular-nums whitespace-nowrap ${item.variansPerbelanjaan > 0.00001 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}`}>
+                      {fDiff(item.variansPerbelanjaan)}
+                    </td>
+                    <td className="py-2.5 pl-2 pr-4 text-center">
+                      <Badge condition={item.keadaan} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr className="bg-slate-100/80 dark:bg-slate-800/70 border-t-2 border-slate-200 dark:border-slate-700 font-mono text-xs font-bold">
+                  <td className="py-2.5 pl-4 pr-2 font-sans text-slate-900 dark:text-white uppercase tracking-tight">
+                    {lang === "en" ? "Total Fixed Overhead Cost" : "Jumlah Kos Tetap"}
                   </td>
-                  <td className="py-3.5 px-5 text-center">
-                    <Badge condition={item.keadaan} />
+                  <td className="py-2.5 px-2 text-right tabular-nums whitespace-nowrap text-slate-800 dark:text-slate-200">
+                    {f(stdOHTCost)}
+                  </td>
+                  <td className="py-2.5 px-2 text-right tabular-nums whitespace-nowrap text-slate-950 dark:text-white">
+                    {f(actOHTCost)}
+                  </td>
+                  <td className={`py-2.5 px-2 text-right tabular-nums whitespace-nowrap text-sm font-extrabold ${diffOHTCost > 0.00001 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}`}>
+                    {fDiff(diffOHTCost)}
+                  </td>
+                  <td className="py-2.5 pl-2 pr-4 text-center">
+                    <Badge condition={diffOHTCost > 0.00001 ? "U" : "F"} />
                   </td>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-        {/* OVERHEAD TETAP */}
-        <div className="bg-white dark:bg-[#0c182b] rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-xs overflow-hidden">
-          <div className="p-5 sm:p-6 border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-[#101c30] flex items-center justify-between">
-            <div>
-              <h3 className="font-display font-bold text-slate-900 dark:text-slate-100 text-sm sm:text-base">
-                {lang === "en" ? "4. Fixed Overhead Spending Variance" : "4. Perbezaan Kos Tetap"}
-              </h3>
-            </div>
-            <span className={`px-2.5 py-1 text-xs font-mono font-bold rounded-xl border whitespace-nowrap tabular-nums ${totalFOHV <= 0 ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300' : 'bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-300'}`}>
-              {fDiff(totalFOHV)}
-            </span>
+              </tfoot>
+            </table>
           </div>
-
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="border-b border-slate-200/80 dark:border-slate-800 text-[10px] font-mono text-slate-500 uppercase bg-slate-50/40 dark:bg-slate-800/40">
-                <th className="py-3 px-5">{lang === "en" ? "Fixed Overhead Item" : "Perkara Kos Tetap"}</th>
-                <th className="py-3 px-4 text-right">{lang === "en" ? "Spending Variance" : "Perbezaan Belanja"}</th>
-                <th className="py-3 px-5 text-center">{t.common.status}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {variansOHTList.map((item) => (
-                <tr key={item.id} className="hover:bg-slate-50/40 dark:hover:bg-slate-800/40 transition-colors">
-                  <td className="py-3.5 px-5 font-semibold text-slate-800 dark:text-slate-200">{item.nama}</td>
-                  <td className={`py-3.5 px-4 text-right font-mono font-bold tabular-nums whitespace-nowrap ${item.variansPerbelanjaan > 0 ? "text-rose-600" : "text-emerald-600"}`}>
-                    {fDiff(item.variansPerbelanjaan)}
-                  </td>
-                  <td className="py-3.5 px-5 text-center">
-                    <Badge condition={item.keadaan} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
       </div>
 
       {/* 6. INTELLIGENT COST ANALYSIS REPORT CARD */}

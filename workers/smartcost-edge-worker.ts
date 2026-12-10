@@ -154,6 +154,9 @@ function jsonResponse(
 ): Response {
   const headers = new Headers({
     "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store, no-cache, must-revalidate, private",
+    "Pragma": "no-cache",
+    "Expires": "0",
     ...(extraHeaders || {}),
   });
   applySecurityAndCorsHeaders(headers, request, env);
@@ -1574,6 +1577,7 @@ export default {
         });
         const indexResponse = await env.ASSETS.fetch(indexReq);
         const outHeaders = new Headers(indexResponse.headers);
+        outHeaders.set("Cache-Control", "no-cache, no-store, must-revalidate");
         applySecurityAndCorsHeaders(outHeaders, request, env);
         return new Response(indexResponse.body, {
           status: indexResponse.status,

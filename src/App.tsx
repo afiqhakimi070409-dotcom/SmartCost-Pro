@@ -5,6 +5,7 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import { defaultTemplates, createEmptyBusinessDatabase, TemplatPerniagaan } from "./data/defaultTemplates";
+import { createSabaideeMeeCelupDatabase, SABAIDEE_SEED_USER } from "./data/sabaideeSeed";
 import { KonfigurasiSistem, BahanMentah, BuruhLangsung, OverheadBerubah, OverheadTetap, StoreComparisonConfig } from "./types";
 import { kiraRingkasanKosStandard, kiraRingkasanKosSebenar } from "./utils/costCalculations";
 
@@ -91,6 +92,7 @@ import {
 import { useNetworkAndSession } from "./utils/useNetworkAndSession";
 import {
   getAuthFetchHeaders,
+  getSyncAuthFetchHeaders,
   saveServerSessionToken,
   clearServerSessionToken,
   getServerSessionToken,
@@ -393,7 +395,11 @@ export default function App() {
           await auth.authStateReady();
         }
         const headers = await getAuthFetchHeaders();
-        const probe = await fetch(apiUrl("/api/auth/session"), { credentials: getFetchCredentialsMode(), headers });
+        const probe = await fetch(apiUrl("/api/auth/session"), {
+          credentials: getFetchCredentialsMode(),
+          headers,
+          cache: "no-store",
+        });
         if (probe.status === 401 || probe.status === 403) {
           try {
             localStorage.removeItem("pengekosan_current_session");
@@ -598,6 +604,10 @@ export default function App() {
   const [activeLoadedDbKey, setActiveLoadedDbKey] = useState<string>(() => {
     return localStorage.getItem("pengekosan_active_db_key") || getCompanyDbKey("SCHOOL ENTERPRISE");
   });
+  const activeDbKeyRef = useRef<string>(activeLoadedDbKey);
+  const dbSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingServerSyncRef = useRef<{ dbKey: string; payload: Record<string, any> } | null>(null);
+  const dbLoadSeqRef = useRef<number>(0);
   const [isDevInspectingOtherDb, setIsDevInspectingOtherDb] = useState<boolean>(false);
   const [inspectedDbName, setInspectedDbName] = useState<string>("");
 
@@ -647,7 +657,159 @@ export default function App() {
     return list;
   };
 
-  // Load specific company database (fully isolated per user/account, but developer is completely unbound to any DB)
+  const pushCompanyDbToServer = async (dbKey: string, compDbPayload: Record<string, any>, keepalive = false): Promise<boolean> => {
+    if (!dbKey || dbKey === DEV_SANDBOX_DB_KEY) return true;
+    pendingServerSyncRef.current = null;
+    try {
+      const syncHeaders = getSyncAuthFetchHeaders({ "Content-Type": "application/json" });
+      const headers =
+        keepalive && (syncHeaders["Authorization"] || syncHeaders["X-SmartCost-Session"])
+          ? syncHeaders
+          : await getAuthFetchHeaders({ "Content-Type": "application/json" });
+      if (!headers["Authorization"] && !headers["X-SmartCost-Session"]) return false;
+      const safePayload: Record<string, any> = {
+        ...compDbPayload,
+        config: {
+          ...(compDbPayload.config || {}),
+          kataLaluanLogMasuk: "",
+        },
+        templates: Array.isArray(compDbPayload.templates)
+          ? compDbPayload.templates.map((tpl: any) => ({
+              ...tpl,
+              konfigurasi: tpl?.konfigurasi
+                ? { ...tpl.konfigurasi, kataLaluanLogMasuk: "" }
+                : tpl?.konfigurasi,
+            }))
+          : [],
+      };
+      delete safePayload.isFallbackSeed;
+      const res = await fetch(apiUrl("/api/databases/data"), {
+        method: "PUT",
+        credentials: getFetchCredentialsMode(),
+        headers,
+        body: JSON.stringify({ databaseId: dbKey, data: safePayload }),
+        keepalive,
+      });
+      return res.ok;
+    } catch (err) {
+      console.warn("[SmartCost DB] Server sync warning:", err);
+      return false;
+    }
+  };
+
+  useEffect(() => {
+    const flushPendingSync = () => {
+      if (pendingServerSyncRef.current) {
+        const { dbKey, payload } = pendingServerSyncRef.current;
+        if (dbSyncTimerRef.current) {
+          clearTimeout(dbSyncTimerRef.current);
+          dbSyncTimerRef.current = null;
+        }
+        pushCompanyDbToServer(dbKey, payload, true).catch(() => {});
+      }
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        flushPendingSync();
+      }
+    };
+    window.addEventListener("pagehide", flushPendingSync);
+    window.addEventListener("beforeunload", flushPendingSync);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      window.removeEventListener("pagehide", flushPendingSync);
+      window.removeEventListener("beforeunload", flushPendingSync);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, []);
+
+  const normalizeAndApplyCompanyDb = (
+    rawDb: {
+      version?: string;
+      companyName?: string;
+      updatedAt?: string;
+      templates: TemplatPerniagaan[];
+      activeProductId: string;
+      config: KonfigurasiSistem;
+      bahanMentah: BahanMentah[];
+      buruhLangsung: BuruhLangsung[];
+      overheadBerubah: OverheadBerubah[];
+      overheadTetap: OverheadTetap[];
+      isDevSandbox?: boolean;
+      isFallbackSeed?: boolean;
+    },
+    targetDbKey: string,
+    resolvedAuthUsername: string,
+    persistLocalCache: boolean
+  ) => {
+    const compDb = { ...rawDb };
+    if (persistLocalCache) {
+      delete compDb.isFallbackSeed;
+    }
+    if (!compDb.config) {
+      compDb.config = { ...config, kataLaluanLogMasuk: "" };
+    }
+    if (!compDb.config.currency || compDb.config.currency === "$") {
+      compDb.config.currency = "RM";
+    }
+    compDb.config = {
+      ...compDb.config,
+      ...(resolvedAuthUsername ? { usernameLogMasuk: resolvedAuthUsername } : {}),
+      kataLaluanLogMasuk: "",
+    };
+    const activeTplId = compDb.activeProductId || compDb.templates?.[0]?.id;
+    compDb.templates = (compDb.templates || []).map((tpl) => {
+      const baseKonfig = {
+        ...tpl.konfigurasi,
+        currency: !tpl.konfigurasi?.currency || tpl.konfigurasi.currency === "$" ? "RM" : tpl.konfigurasi.currency,
+        ...(resolvedAuthUsername ? { usernameLogMasuk: resolvedAuthUsername } : {}),
+        kataLaluanLogMasuk: "",
+      };
+      if (tpl.id === activeTplId) {
+        return {
+          ...tpl,
+          konfigurasi: {
+            ...baseKonfig,
+            hargaJualanStandard: compDb.config.hargaJualanStandard ?? baseKonfig.hargaJualanStandard,
+            hargaJualanSebenar: compDb.config.hargaJualanSebenar ?? baseKonfig.hargaJualanSebenar,
+            sasaranKuantitiStandard: compDb.config.sasaranKuantitiStandard ?? baseKonfig.sasaranKuantitiStandard,
+            kuantitiSebenarDijual: compDb.config.kuantitiSebenarDijual ?? baseKonfig.kuantitiSebenarDijual,
+            saizBatchSimulasi: compDb.config.saizBatchSimulasi ?? baseKonfig.saizBatchSimulasi,
+          },
+        };
+      }
+      return {
+        ...tpl,
+        konfigurasi: baseKonfig,
+      };
+    });
+
+    setTemplates(compDb.templates);
+    setActiveProductId(compDb.activeProductId);
+    setConfig(compDb.config);
+    setBahanMentah(compDb.bahanMentah || []);
+    setBuruhLangsung(compDb.buruhLangsung || []);
+    setOverheadBerubah(compDb.overheadBerubah || []);
+    setOverheadTetap(compDb.overheadTetap || []);
+
+    try {
+      if (persistLocalCache) {
+        localStorage.setItem(targetDbKey, JSON.stringify(compDb));
+      }
+      localStorage.setItem("pengekosan_templates", JSON.stringify(compDb.templates));
+      localStorage.setItem("pengekosan_active_product_id", compDb.activeProductId);
+      localStorage.setItem("pengekosan_config", JSON.stringify(compDb.config));
+      localStorage.setItem("pengekosan_bahan", JSON.stringify(compDb.bahanMentah || []));
+      localStorage.setItem("pengekosan_buruh", JSON.stringify(compDb.buruhLangsung || []));
+      localStorage.setItem("pengekosan_ohb", JSON.stringify(compDb.overheadBerubah || []));
+      localStorage.setItem("pengekosan_oht", JSON.stringify(compDb.overheadTetap || []));
+    } catch (e) {
+      console.warn("[SmartCost DB] Storage write warning:", e);
+    }
+    return compDb;
+  };
+
+  // Load specific company database (fully isolated per user/account, synced with server across devices)
   const loadCompanyDatabase = (
     companyNameInput: string,
     usernameInput?: string,
@@ -655,6 +817,7 @@ export default function App() {
     userDbKeyInput?: string,
     forceIsDev?: boolean
   ) => {
+    const loadSeq = ++dbLoadSeqRef.current;
     const isDev = Boolean(forceIsDev) || userRole === "developer" || isDevSuperuser;
     const companyName = companyNameInput || config.namaSyarikat || "SCHOOL ENTERPRISE";
     const userKey = usernameInput || currentUser?.username || "admin";
@@ -664,14 +827,15 @@ export default function App() {
       userKey === "admin" &&
       (companyName === "SCHOOL ENTERPRISE" || !companyName) &&
       (!userId || userId === "admin-default");
+    const isSabaideeSeedUser =
+      !isDev &&
+      (userId === SABAIDEE_SEED_USER.id ||
+        userKey.trim().replace(/\s+/g, " ").toLowerCase() === "sabaidee siah");
 
     // Determine the isolated database key
     let targetDbKey: string;
     if (isDev) {
-      // JAMINAN SIFAR GANGGUAN (ZERO COLLISION):
-      // Developer tidak sesekali terikat dengan mana-mana database syarikat!
       if (userDbKeyInput && userDbKeyInput !== DEV_SANDBOX_DB_KEY) {
-        // Developer memilih untuk memeriksa database lain dalam mod lihat sahaja
         targetDbKey = userDbKeyInput;
         setIsDevInspectingOtherDb(true);
         setInspectedDbName(companyName);
@@ -680,7 +844,6 @@ export default function App() {
         setIsDevInspectingOtherDb(true);
         setInspectedDbName(companyNameInput);
       } else {
-        // Default for Developer: Isolated sandbox workspace
         targetDbKey = DEV_SANDBOX_DB_KEY;
         setIsDevInspectingOtherDb(false);
         setInspectedDbName("");
@@ -689,6 +852,7 @@ export default function App() {
       setIsDevInspectingOtherDb(false);
       setInspectedDbName("");
       const ownAuthorizedKey =
+        userDbKeyInput ||
         currentUser?.dbKey ||
         (userId && userId !== "admin-default" && userId !== "dev-master"
           ? `pengekosan_userdb_${userId}`
@@ -697,107 +861,29 @@ export default function App() {
         userId === "admin-default" &&
         (userDbKeyInput === "pengekosan_company_db_school_enterprise" ||
           userDbKeyInput === "pengekosan_company_db_school_enterprise_admin_default");
-      if (userDbKeyInput && currentUser?.dbKey && userDbKeyInput !== currentUser.dbKey && !isSchoolDefaultAlias) {
+      if (
+        isSabaideeSeedUser &&
+        (!userDbKeyInput || userDbKeyInput === "pengekosan_company_db_school_enterprise")
+      ) {
+        targetDbKey = SABAIDEE_SEED_USER.dbKey;
+      } else if (userDbKeyInput && currentUser?.dbKey && userDbKeyInput !== currentUser.dbKey && !isSchoolDefaultAlias && !userIdInput) {
         targetDbKey = ownAuthorizedKey;
       } else {
         targetDbKey = userDbKeyInput || ownAuthorizedKey;
       }
     }
 
+    activeDbKeyRef.current = targetDbKey;
     setActiveLoadedDbKey(targetDbKey);
     try {
       localStorage.setItem("pengekosan_active_db_key", targetDbKey);
     } catch {}
-    (async () => {
-      try {
-        const headers = await getAuthFetchHeaders({ "Content-Type": "application/json" });
-        if (headers["Authorization"] || headers["X-SmartCost-Session"]) {
-          let activeResp: Response;
-          if (localStorage.getItem(targetDbKey)) {
-            const regResp = await fetch(apiUrl("/api/databases/register"), {
-              method: "POST",
-              credentials: getFetchCredentialsMode(),
-              headers,
-              body: JSON.stringify({ databaseId: targetDbKey, companyName }),
-            }).catch(() => null);
-            if (regResp && regResp.status === 410) {
-              try {
-                if (localStorage.getItem("pengekosan_active_db_key") === targetDbKey) {
-                  localStorage.removeItem("pengekosan_active_db_key");
-                }
-                localStorage.removeItem(targetDbKey);
-              } catch {}
-              if (isDev && targetDbKey !== DEV_SANDBOX_DB_KEY) {
-                setActiveLoadedDbKey(DEV_SANDBOX_DB_KEY);
-                setIsDevInspectingOtherDb(false);
-                setInspectedDbName("");
-                try {
-                  localStorage.setItem("pengekosan_active_db_key", DEV_SANDBOX_DB_KEY);
-                } catch {}
-                loadCompanyDatabase("SANDBOX PEMBANGUN", userKey, userId, DEV_SANDBOX_DB_KEY, true);
-              } else if (!isDev) {
-                showToast(
-                  systemLang === "en"
-                    ? "Your business database has been deleted."
-                    : "Pangkalan data perniagaan ini telah dipadam.",
-                  "warning"
-                );
-                handleLogout();
-              }
-              return;
-            }
-          }
-          activeResp = await fetch(apiUrl("/api/databases/active"), {
-            method: "POST",
-            credentials: getFetchCredentialsMode(),
-            headers,
-            body: JSON.stringify({ databaseId: targetDbKey }),
-          });
-          if (activeResp.status === 410) {
-            try {
-              if (localStorage.getItem("pengekosan_active_db_key") === targetDbKey) {
-                localStorage.removeItem("pengekosan_active_db_key");
-              }
-              localStorage.removeItem(targetDbKey);
-            } catch {}
-            if (isDev && targetDbKey !== DEV_SANDBOX_DB_KEY) {
-              const fallbackTarget = DEV_SANDBOX_DB_KEY;
-              const fallbackTitle = "SANDBOX PEMBANGUN";
-              setActiveLoadedDbKey(fallbackTarget);
-              setIsDevInspectingOtherDb(false);
-              setInspectedDbName("");
-              try {
-                localStorage.setItem("pengekosan_active_db_key", fallbackTarget);
-              } catch {}
-              loadCompanyDatabase(fallbackTitle, userKey, userId, fallbackTarget, true);
-            } else if (!isDev) {
-              showToast(
-                systemLang === "en"
-                  ? "Your active business database has been deleted."
-                  : "Pangkalan data perniagaan aktif telah dipadam.",
-                "warning"
-              );
-              handleLogout();
-            }
-            return;
-          }
-          if (activeResp.ok) {
-            const activeData = await activeResp.json().catch(() => ({}));
-            saveServerSessionToken(activeData.sessionToken, activeData.csrfToken);
-          }
-        }
-      } catch {}
-    })();
 
-    // Try finding data from targetDbKey first
+    // Try finding cached data locally first (only authoritative on this device if already present)
     let savedDbStr = localStorage.getItem(targetDbKey);
-
-    // If not found in targetDbKey, check if there's user ID key
     if (!savedDbStr && userId && !isDev) {
       savedDbStr = localStorage.getItem(`pengekosan_userdb_${userId}`);
     }
-
-    // Fallback to company key if not isolated yet
     if (!savedDbStr && !isDev) {
       savedDbStr = localStorage.getItem(getCompanyDbKey(companyName));
     }
@@ -805,6 +891,7 @@ export default function App() {
     let compDb: {
       version?: string;
       companyName?: string;
+      updatedAt?: string;
       templates: TemplatPerniagaan[];
       activeProductId: string;
       config: KonfigurasiSistem;
@@ -824,7 +911,23 @@ export default function App() {
     }
 
     const isRecreatedEmptyDefault = targetDbKey.toLowerCase().startsWith("pengekosan_company_db_school_enterprise_default");
-    if (!compDb || !Array.isArray(compDb.templates) || compDb.templates.length === 0) {
+    const isSeedOnlyLocal = Boolean((compDb as any)?.isFallbackSeed);
+    const isLegacyPopiaInSabaideeDb =
+      isSabaideeSeedUser &&
+      !isRecreatedEmptyDefault &&
+      compDb &&
+      (compDb.activeProductId === "popia-cabonara" ||
+        compDb.activeProductId === "school-enterprise-primary-product");
+
+    const hadValidLocalDb = Boolean(
+      compDb &&
+      !isSeedOnlyLocal &&
+      Array.isArray(compDb.templates) &&
+      compDb.templates.length > 0 &&
+      !isLegacyPopiaInSabaideeDb
+    );
+
+    if (!hadValidLocalDb) {
       if (isDev && targetDbKey === DEV_SANDBOX_DB_KEY) {
         const sandboxName = systemLang === "en" ? "DEVELOPER SANDBOX" : "SANDBOX PEMBANGUN";
         const initialDevTemplates = defaultTemplates.map((tpl) => ({
@@ -854,8 +957,10 @@ export default function App() {
         try {
           localStorage.setItem(DEV_SANDBOX_DB_KEY, JSON.stringify(compDb));
         } catch {}
+      } else if (isSabaideeSeedUser && !isRecreatedEmptyDefault) {
+        // In-memory baseline only while authoritative server DB loads
+        compDb = createSabaideeMeeCelupDatabase(userKey);
       } else if (isDefaultAdminDemo && !isRecreatedEmptyDefault) {
-        // Sample demo account for default system admin
         const initialCompanyTemplates = defaultTemplates.map((tpl) => ({
           ...tpl,
           namaPerniagaan: companyName || "SCHOOL ENTERPRISE",
@@ -868,7 +973,6 @@ export default function App() {
         }));
 
         const activeTpl = initialCompanyTemplates[0];
-
         compDb = {
           version: "2.0",
           companyName: companyName || "SCHOOL ENTERPRISE",
@@ -880,76 +984,160 @@ export default function App() {
           overheadBerubah: activeTpl.overheadBerubah,
           overheadTetap: activeTpl.overheadTetap,
         };
-        try {
-          localStorage.setItem(targetDbKey, JSON.stringify(compDb));
-        } catch {}
       } else {
-        // Any registered user, separated account, or cleanly recreated default DB starts empty
+        // Temporary empty workspace while server data loads on a new device
         compDb = createEmptyBusinessDatabase(companyName, userKey);
-        try {
-          localStorage.setItem(targetDbKey, JSON.stringify(compDb));
-        } catch (e) {
-          console.error("Gagal menyimpan database syarikat baharu:", e);
+      }
+    }
+
+    const resolvedAuthUsername = (userKey || currentUser?.username || compDb?.config?.usernameLogMasuk || "").trim();
+    const normalizedInitialDb = normalizeAndApplyCompanyDb(
+      compDb!,
+      targetDbKey,
+      resolvedAuthUsername,
+      hadValidLocalDb || isDev
+    );
+
+    // Sync active database & pull authoritative server workspace data across devices
+    (async () => {
+      try {
+        const headers = await getAuthFetchHeaders({ "Content-Type": "application/json" });
+        if (headers["Authorization"] || headers["X-SmartCost-Session"]) {
+          if (hadValidLocalDb) {
+            const regResp = await fetch(apiUrl("/api/databases/register"), {
+              method: "POST",
+              credentials: getFetchCredentialsMode(),
+              headers,
+              body: JSON.stringify({ databaseId: targetDbKey, companyName }),
+            }).catch(() => null);
+            if (dbLoadSeqRef.current !== loadSeq) return;
+            if (regResp && regResp.status === 410) {
+              try {
+                if (localStorage.getItem("pengekosan_active_db_key") === targetDbKey) {
+                  localStorage.removeItem("pengekosan_active_db_key");
+                }
+                localStorage.removeItem(targetDbKey);
+              } catch {}
+              if (isDev && targetDbKey !== DEV_SANDBOX_DB_KEY) {
+                setActiveLoadedDbKey(DEV_SANDBOX_DB_KEY);
+                activeDbKeyRef.current = DEV_SANDBOX_DB_KEY;
+                setIsDevInspectingOtherDb(false);
+                setInspectedDbName("");
+                try {
+                  localStorage.setItem("pengekosan_active_db_key", DEV_SANDBOX_DB_KEY);
+                } catch {}
+                loadCompanyDatabase("SANDBOX PEMBANGUN", userKey, userId, DEV_SANDBOX_DB_KEY, true);
+              } else if (!isDev) {
+                showToast(
+                  systemLang === "en"
+                    ? "Your business database has been deleted."
+                    : "Pangkalan data perniagaan ini telah dipadam.",
+                  "warning"
+                );
+                handleLogout();
+              }
+              return;
+            }
+          }
+
+          const activeResp = await fetch(apiUrl("/api/databases/active"), {
+            method: "POST",
+            credentials: getFetchCredentialsMode(),
+            headers,
+            body: JSON.stringify({ databaseId: targetDbKey }),
+          });
+          if (dbLoadSeqRef.current !== loadSeq) return;
+          if (activeResp.status === 410) {
+            try {
+              if (localStorage.getItem("pengekosan_active_db_key") === targetDbKey) {
+                localStorage.removeItem("pengekosan_active_db_key");
+              }
+              localStorage.removeItem(targetDbKey);
+            } catch {}
+            if (isDev && targetDbKey !== DEV_SANDBOX_DB_KEY) {
+              const fallbackTarget = DEV_SANDBOX_DB_KEY;
+              const fallbackTitle = "SANDBOX PEMBANGUN";
+              setActiveLoadedDbKey(fallbackTarget);
+              activeDbKeyRef.current = fallbackTarget;
+              setIsDevInspectingOtherDb(false);
+              setInspectedDbName("");
+              try {
+                localStorage.setItem("pengekosan_active_db_key", fallbackTarget);
+              } catch {}
+              loadCompanyDatabase(fallbackTitle, userKey, userId, fallbackTarget, true);
+            } else if (!isDev) {
+              showToast(
+                systemLang === "en"
+                  ? "Your active business database has been deleted."
+                  : "Pangkalan data perniagaan aktif telah dipadam.",
+                "warning"
+              );
+              handleLogout();
+            }
+            return;
+          }
+
+          let latestHeaders = headers;
+          if (activeResp.ok) {
+            const activeData = await activeResp.json().catch(() => ({}));
+            saveServerSessionToken(activeData.sessionToken, activeData.csrfToken);
+            latestHeaders = await getAuthFetchHeaders({ "Content-Type": "application/json" });
+          }
+
+          if (!isDev) {
+            const serverDataResp = await fetch(
+              apiUrl(`/api/databases/data?databaseId=${encodeURIComponent(targetDbKey)}`),
+              {
+                method: "GET",
+                credentials: getFetchCredentialsMode(),
+                headers: latestHeaders,
+                cache: "no-store",
+              }
+            ).catch(() => null);
+            if (dbLoadSeqRef.current !== loadSeq) return;
+
+            if (serverDataResp && serverDataResp.ok) {
+              const body = await serverDataResp.json().catch(() => null);
+              const serverDb = body?.data;
+              if (body?.found && serverDb && Array.isArray(serverDb.templates) && serverDb.templates.length > 0) {
+                const localUpdatedMs = normalizedInitialDb?.updatedAt ? Date.parse(normalizedInitialDb.updatedAt) : 0;
+                const serverUpdatedMs = serverDb.updatedAt ? Date.parse(serverDb.updatedAt) : 1;
+                const shouldHydrateFromServer =
+                  !hadValidLocalDb ||
+                  isSeedOnlyLocal ||
+                  isLegacyPopiaInSabaideeDb ||
+                  !Number.isFinite(localUpdatedMs) ||
+                  serverUpdatedMs >= localUpdatedMs;
+
+                if (shouldHydrateFromServer) {
+                  normalizeAndApplyCompanyDb(serverDb, targetDbKey, resolvedAuthUsername, true);
+                  return;
+                }
+                await pushCompanyDbToServer(targetDbKey, normalizedInitialDb);
+              } else if (!body?.found && (hadValidLocalDb || isSabaideeSeedUser || isDefaultAdminDemo)) {
+                const seededToPersist = {
+                  ...normalizedInitialDb,
+                  updatedAt: new Date().toISOString(),
+                };
+                delete (seededToPersist as any).isFallbackSeed;
+                normalizeAndApplyCompanyDb(seededToPersist, targetDbKey, resolvedAuthUsername, true);
+                await pushCompanyDbToServer(targetDbKey, seededToPersist);
+              }
+            }
+          }
         }
+      } catch (syncErr) {
+        console.warn("[SmartCost DB] Cross-device load notice:", syncErr);
       }
-    }
-
-    // Ensure default currency is RM and never hydrate stored/legacy passwords into client state
-    if (!compDb.config.currency || compDb.config.currency === "$") {
-      compDb.config.currency = "RM";
-    }
-    const resolvedAuthUsername = (userKey || currentUser?.username || compDb.config.usernameLogMasuk || "").trim();
-    compDb.config = {
-      ...compDb.config,
-      ...(resolvedAuthUsername ? { usernameLogMasuk: resolvedAuthUsername } : {}),
-      kataLaluanLogMasuk: "",
-    };
-    compDb.templates = compDb.templates.map(t => ({
-      ...t,
-      konfigurasi: {
-        ...t.konfigurasi,
-        currency: (!t.konfigurasi?.currency || t.konfigurasi.currency === "$") ? "RM" : t.konfigurasi.currency,
-        ...(resolvedAuthUsername ? { usernameLogMasuk: resolvedAuthUsername } : {}),
-        kataLaluanLogMasuk: "",
-      }
-    }));
-
-    setTemplates(compDb.templates);
-    setActiveProductId(compDb.activeProductId);
-    setConfig(compDb.config);
-    setBahanMentah(compDb.bahanMentah);
-    setBuruhLangsung(compDb.buruhLangsung);
-    setOverheadBerubah(compDb.overheadBerubah);
-    setOverheadTetap(compDb.overheadTetap);
-
-    try {
-      localStorage.setItem("pengekosan_templates", JSON.stringify(compDb.templates));
-      localStorage.setItem("pengekosan_active_product_id", compDb.activeProductId);
-      localStorage.setItem("pengekosan_config", JSON.stringify(compDb.config));
-      localStorage.setItem("pengekosan_bahan", JSON.stringify(compDb.bahanMentah));
-      localStorage.setItem("pengekosan_buruh", JSON.stringify(compDb.buruhLangsung));
-      localStorage.setItem("pengekosan_ohb", JSON.stringify(compDb.overheadBerubah));
-      localStorage.setItem("pengekosan_oht", JSON.stringify(compDb.overheadTetap));
-    } catch (e) {
-      console.warn("[SmartCost DB] Storage write warning:", e);
-    }
+    })();
 
     // Seamless Firestore synchronization when user is authenticated with Firebase (strictly keyed by targetDbKey)
     if (auth.currentUser && !isDev) {
       fetchCompanyFromFirestore(targetDbKey, companyName).then((remoteData) => {
+        if (dbLoadSeqRef.current !== loadSeq) return;
         if (remoteData && Array.isArray(remoteData.templates) && remoteData.templates.length > 0) {
-          if (!savedDbStr) {
-            setTemplates(remoteData.templates);
-            if (remoteData.activeProductId) setActiveProductId(remoteData.activeProductId);
-            if (remoteData.config) setConfig(remoteData.config);
-            if (remoteData.bahanMentah) setBahanMentah(remoteData.bahanMentah);
-            if (remoteData.buruhLangsung) setBuruhLangsung(remoteData.buruhLangsung);
-            if (remoteData.overheadBerubah) setOverheadBerubah(remoteData.overheadBerubah);
-            if (remoteData.overheadTetap) setOverheadTetap(remoteData.overheadTetap);
-
-            try {
-              localStorage.setItem(targetDbKey, JSON.stringify(remoteData));
-            } catch {}
+          if (!hadValidLocalDb) {
+            normalizeAndApplyCompanyDb(remoteData as any, targetDbKey, resolvedAuthUsername, true);
           }
         }
       }).catch((e) => {
@@ -965,15 +1153,24 @@ export default function App() {
     ob: OverheadBerubah[],
     ot: OverheadTetap[],
     updatedTemplates?: TemplatPerniagaan[],
-    actId?: string
-  ) => {
+    actId?: string,
+    immediateServerSync = false
+  ): Promise<boolean> => {
     const safeConfigForStorage: KonfigurasiSistem = { ...c, kataLaluanLogMasuk: "" };
+    const nextTemplates = updatedTemplates || templates;
+    const nextActiveId = actId || activeProductId;
     try {
       localStorage.setItem("pengekosan_config", JSON.stringify(safeConfigForStorage));
       localStorage.setItem("pengekosan_bahan", JSON.stringify(bm));
       localStorage.setItem("pengekosan_buruh", JSON.stringify(bl));
       localStorage.setItem("pengekosan_ohb", JSON.stringify(ob));
       localStorage.setItem("pengekosan_oht", JSON.stringify(ot));
+      if (updatedTemplates) {
+        localStorage.setItem("pengekosan_templates", JSON.stringify(updatedTemplates));
+      }
+      if (actId) {
+        localStorage.setItem("pengekosan_active_product_id", actId);
+      }
     } catch (e) {
       console.warn("[SmartCost DB] Storage write warning:", e);
     }
@@ -981,17 +1178,12 @@ export default function App() {
     const isDev = userRole === "developer" || isDevSuperuser;
 
     if (isDev) {
-      // JAMINAN SIFAR GANGGUAN (ZERO-COLLISION GUARANTEE):
-      // Akses developer TIDAK TERIKAT dengan mana-mana database yang ada!
-      // Sebarang ujian formula, penambahan modul, atau suntingan oleh developer HANYA disimpan
-      // di dalam Developer Sandbox (pengekosan_dev_sandbox_db).
-      // Ia TIDAK AKAN sesekali menulis, mengacau, atau mengubah database syarikat lain!
       const devDb = {
         version: "2.0",
         companyName: isDevInspectingOtherDb ? `SANDBOX PEMBANGUN (Ujian: ${c.namaSyarikat})` : "SANDBOX PEMBANGUN",
         updatedAt: new Date().toISOString(),
-        templates: updatedTemplates || templates,
-        activeProductId: actId || activeProductId,
+        templates: nextTemplates,
+        activeProductId: nextActiveId,
         config: safeConfigForStorage,
         bahanMentah: bm,
         buruhLangsung: bl,
@@ -1005,7 +1197,7 @@ export default function App() {
       } catch (e) {
         console.error("Gagal simpan ke sandbox pembangun:", e);
       }
-      return; // BERHENTI DI SINI! Database syarikat lain (SCHOOL ENTERPRISE, dll.) dilindungi 100%!
+      return Promise.resolve(true);
     }
 
     const compName = c.namaSyarikat || config.namaSyarikat || "SCHOOL ENTERPRISE";
@@ -1019,8 +1211,8 @@ export default function App() {
       version: "2.0",
       companyName: compName,
       updatedAt: new Date().toISOString(),
-      templates: updatedTemplates || templates,
-      activeProductId: actId || activeProductId,
+      templates: nextTemplates,
+      activeProductId: nextActiveId,
       config: safeConfigForStorage,
       bahanMentah: bm,
       buruhLangsung: bl,
@@ -1029,17 +1221,33 @@ export default function App() {
     };
 
     try {
-      const canonicalDbKey = activeLoadedDbKey || dbKey;
+      const canonicalDbKey = activeDbKeyRef.current || activeLoadedDbKey || dbKey;
       localStorage.setItem(canonicalDbKey, JSON.stringify(compDb));
-      if (!isDev) {
-        if (currentUser?.dbKey && currentUser.dbKey !== canonicalDbKey && !activeLoadedDbKey) {
-          localStorage.setItem(currentUser.dbKey, JSON.stringify(compDb));
-        }
-        // Seamlessly sync to Firebase Firestore cloud database strictly keyed by canonicalDbKey
-        syncCompanyToFirestore(canonicalDbKey, { ...compDb, dbKey: canonicalDbKey }, canonicalDbKey).catch(console.error);
+      if (currentUser?.dbKey && currentUser.dbKey !== canonicalDbKey && !activeDbKeyRef.current) {
+        localStorage.setItem(currentUser.dbKey, JSON.stringify(compDb));
       }
+      // Seamlessly sync to Firebase Firestore cloud database strictly keyed by canonicalDbKey
+      syncCompanyToFirestore(canonicalDbKey, { ...compDb, dbKey: canonicalDbKey }, canonicalDbKey).catch(console.error);
+
+      // Authoritative server DB sync so other browsers/devices stay up to date
+      if (isLoggedIn && userRole !== "auditor") {
+        if (dbSyncTimerRef.current) {
+          clearTimeout(dbSyncTimerRef.current);
+          dbSyncTimerRef.current = null;
+        }
+        if (immediateServerSync) {
+          pendingServerSyncRef.current = null;
+          return pushCompanyDbToServer(canonicalDbKey, compDb);
+        }
+        pendingServerSyncRef.current = { dbKey: canonicalDbKey, payload: compDb };
+        dbSyncTimerRef.current = setTimeout(() => {
+          pushCompanyDbToServer(canonicalDbKey, compDb).catch(() => {});
+        }, 150);
+      }
+      return Promise.resolve(true);
     } catch (e) {
       console.warn("[SmartCost DB] Gagal menyimpan ke pangkalan data syarikat:", e);
+      return Promise.resolve(false);
     }
   };
 
@@ -1196,8 +1404,9 @@ export default function App() {
     ob: OverheadBerubah[],
     ot: OverheadTetap[],
     allTemplates: TemplatPerniagaan[],
-    activeId: string
-  ) => {
+    activeId: string,
+    immediateServerSync = false
+  ): Promise<boolean> => {
     const finalBusinessName = c.namaSyarikat || "SCHOOL ENTERPRISE";
     const updated = allTemplates.map(tpl => {
       if (tpl.id === activeId) {
@@ -1228,7 +1437,7 @@ export default function App() {
       };
     });
     setTemplates(updated);
-    saveStateToLocalStorage(c, bm, bl, ob, ot, updated, activeId);
+    return saveStateToLocalStorage(c, bm, bl, ob, ot, updated, activeId, immediateServerSync);
   };
 
   // State update handlers
@@ -1267,6 +1476,83 @@ export default function App() {
   const handleUpdateOverheadTetap = (items: OverheadTetap[]) => {
     setOverheadTetap(items);
     syncActiveStateToTemplates(config, bahanMentah, buruhLangsung, overheadBerubah, items, templates, activeProductId);
+  };
+
+  const handleUpdateSalesConfig = (
+    partial: Partial<
+      Pick<
+        KonfigurasiSistem,
+        | "sasaranKuantitiStandard"
+        | "kuantitiSebenarDijual"
+        | "hargaJualanStandard"
+        | "hargaJualanSebenar"
+      >
+    >
+  ) => {
+    const activeDef = roleDefs[userRole] || ROLE_DEFINITIONS.admin;
+    if (!activeDef.canEditDailyData && userRole !== "admin" && userRole !== "developer") {
+      return;
+    }
+    const nextStdQty =
+      partial.sasaranKuantitiStandard !== undefined
+        ? Math.max(0, Number.isFinite(partial.sasaranKuantitiStandard) ? partial.sasaranKuantitiStandard : 0)
+        : config.sasaranKuantitiStandard;
+    const nextActQty =
+      partial.kuantitiSebenarDijual !== undefined
+        ? Math.max(0, Number.isFinite(partial.kuantitiSebenarDijual) ? partial.kuantitiSebenarDijual : 0)
+        : config.kuantitiSebenarDijual;
+    const nextStdPrice =
+      partial.hargaJualanStandard !== undefined
+        ? Math.max(0, Number.isFinite(partial.hargaJualanStandard) ? partial.hargaJualanStandard : 0)
+        : config.hargaJualanStandard;
+    const nextActPrice =
+      partial.hargaJualanSebenar !== undefined
+        ? Math.max(0, Number.isFinite(partial.hargaJualanSebenar) ? partial.hargaJualanSebenar : 0)
+        : config.hargaJualanSebenar;
+
+    const updatedConfig: KonfigurasiSistem = {
+      ...config,
+      sasaranKuantitiStandard: nextStdQty,
+      kuantitiSebenarDijual: nextActQty,
+      hargaJualanStandard: nextStdPrice,
+      hargaJualanSebenar: nextActPrice,
+    };
+    setConfig(updatedConfig);
+    syncActiveStateToTemplates(
+      updatedConfig,
+      bahanMentah,
+      buruhLangsung,
+      overheadBerubah,
+      overheadTetap,
+      templates,
+      activeProductId
+    );
+  };
+
+  const handleUpdateBatchSize = (nextBatchSize: number, immediate = true): Promise<boolean> => {
+    const activeDef = roleDefs[userRole] || ROLE_DEFINITIONS.admin;
+    if (!activeDef.canEditDailyData && userRole !== "admin" && userRole !== "developer") {
+      return Promise.resolve(false);
+    }
+    const cleanVal = Math.max(
+      0.01,
+      Number.isFinite(nextBatchSize) ? Math.round(nextBatchSize * 10000) / 10000 : 1
+    );
+    const updatedConfig: KonfigurasiSistem = {
+      ...config,
+      saizBatchSimulasi: cleanVal,
+    };
+    setConfig(updatedConfig);
+    return syncActiveStateToTemplates(
+      updatedConfig,
+      bahanMentah,
+      buruhLangsung,
+      overheadBerubah,
+      overheadTetap,
+      templates,
+      activeProductId,
+      immediate
+    );
   };
 
   const handleUpdateStoreComparison = (updatedStoreComparison: StoreComparisonConfig) => {
@@ -1541,7 +1827,7 @@ export default function App() {
   const handleApplySimulation = (updatedConfig: Partial<KonfigurasiSistem>) => {
     const newConfig = { ...config, ...updatedConfig };
     setConfig(newConfig);
-    saveStateToLocalStorage(
+    syncActiveStateToTemplates(
       newConfig,
       bahanMentah,
       buruhLangsung,
@@ -1572,16 +1858,27 @@ export default function App() {
     }
   }, [activeTab, isDevSuperuser, settingsInitialSubpage]);
 
-  // Centralized logout handler to clean all sessions
+  // Centralized logout handler to clean all sessions & revoke server token cleanly
   const handleLogout = () => {
+    dbLoadSeqRef.current += 1;
+    if (dbSyncTimerRef.current) {
+      clearTimeout(dbSyncTimerRef.current);
+      dbSyncTimerRef.current = null;
+    }
+    const headersPromise = getAuthFetchHeaders();
     try {
       localStorage.removeItem("pengekosan_current_session");
     } catch {}
+    headersPromise
+      .then((headers) =>
+        fetch(apiUrl("/api/auth/logout"), {
+          method: "POST",
+          credentials: getFetchCredentialsMode(),
+          headers,
+        })
+      )
+      .catch(() => {});
     clearServerSessionToken();
-    fetch(apiUrl("/api/auth/logout"), {
-      method: "POST",
-      credentials: getFetchCredentialsMode(),
-    }).catch(() => {});
     logOut().catch(console.warn);
     setIsLoggedIn(false);
     setCurrentUser(null);
@@ -1697,9 +1994,9 @@ export default function App() {
       )}
       
       {/* 1. SIDEBAR DESKTOP */}
-      <aside className="hidden lg:flex print:hidden flex-col w-64 xl:w-72 h-screen sticky top-0 bg-[#061830] text-white shrink-0 shadow-2xl border-r border-blue-950/60 overflow-hidden z-30">
+      <aside className="hidden lg:flex print:hidden flex-col w-64 xl:w-72 h-dvh max-h-dvh sticky top-0 bg-[#061830] text-white shrink-0 shadow-2xl border-r border-blue-950/60 overflow-hidden z-30">
         {/* Company Logo & Brand Header */}
-        <div className="p-5 xl:p-6 border-b border-white/10 relative z-10 flex items-center gap-3 bg-black/15">
+        <div className="shrink-0 p-5 xl:p-6 border-b border-white/10 relative z-10 flex items-center gap-3 bg-black/15">
           <div className="w-10 h-10 bg-sky-500/20 rounded-[10px] flex items-center justify-center border border-sky-300/30 shrink-0">
             <Soup className="w-5 h-5 text-sky-300" />
           </div>
@@ -1718,7 +2015,7 @@ export default function App() {
         </div>
 
         {/* Grouped Navigation Items */}
-        <nav className="flex-1 px-3.5 py-4 space-y-4 relative z-10 overflow-y-auto">
+        <nav className="flex-1 min-h-0 px-3.5 py-4 space-y-4 relative z-10 overflow-y-auto overscroll-contain touch-pan-y">
           {navigationGroups.map((group) => {
             const visibleItems = group.items.filter((item) => roleDef.allowedTabs.includes(item.id));
             if (visibleItems.length === 0) return null;
@@ -1752,7 +2049,7 @@ export default function App() {
         </nav>
 
         {/* User Profile & Logout Bottom Footer */}
-        <div className="p-4 border-t border-white/10 relative z-10 space-y-2.5 bg-black/15">
+        <div className="shrink-0 p-4 border-t border-white/10 relative z-10 space-y-2.5 bg-black/15">
           {currentUser && (
             <div className="p-3 bg-white/5 rounded-[10px] border border-white/10 space-y-2.5">
               <div className="flex items-center gap-2.5">
@@ -1829,119 +2126,128 @@ export default function App() {
 
       {/* Mobile Sidebar overlay menu */}
       {mobileSidebarOpen && (
-        <div className="lg:hidden fixed inset-0 bg-black/80 z-40 animate-backdrop" onClick={() => setMobileSidebarOpen(false)}>
-          <aside 
-            className="w-72 bg-[#061830] text-white h-full flex flex-col shadow-2xl relative z-50 p-4 border-r border-white/10 animate-slideUp opacity-100"
+        <div
+          className="lg:hidden fixed inset-0 bg-black/80 z-50 flex animate-backdrop"
+          onClick={() => setMobileSidebarOpen(false)}
+        >
+          <aside
+            className="w-72 max-w-[85vw] bg-[#061830] text-white h-dvh max-h-dvh flex flex-col shadow-2xl relative z-10 border-r border-white/10 overflow-hidden animate-slideUp opacity-100"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between pb-4 border-b border-white/10 mb-3">
-              <div className="flex items-center gap-2">
-                <Soup className="w-5 h-5 text-sky-300" />
+            {/* Fixed Top Header */}
+            <div className="shrink-0 flex items-center justify-between px-4 pt-4 pb-3 border-b border-white/10 bg-black/15">
+              <div className="flex items-center gap-2 min-w-0">
+                <Soup className="w-5 h-5 text-sky-300 shrink-0" />
                 <span className="font-bold text-sm text-white truncate">
                   {t.nav.menuSystem}
                 </span>
               </div>
-              <button 
-                onClick={() => setMobileSidebarOpen(false)} 
-                className="text-white p-2 hover:bg-white/10 rounded-[10px] min-h-[44px] min-w-[44px] flex items-center justify-center"
+              <button
+                type="button"
+                onClick={() => setMobileSidebarOpen(false)}
+                className="text-white p-2 hover:bg-white/10 rounded-[10px] min-h-[44px] min-w-[44px] flex items-center justify-center cursor-pointer shrink-0"
                 aria-label={t.common.close}
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <nav className="flex-1 space-y-4 overflow-y-auto">
-              {navigationGroups.map((group) => {
-                const visibleItems = group.items.filter((item) => roleDef.allowedTabs.includes(item.id));
-                if (visibleItems.length === 0) return null;
-                return (
-                  <div key={group.groupTitle} className="space-y-1">
-                    <p className="px-3 text-[11px] font-semibold text-sky-300/60 tracking-wide">
-                      {group.groupTitle}
-                    </p>
-                    {visibleItems.map((item) => {
-                      const Icon = item.icon;
-                      const isActive = activeTab === item.id;
-                      return (
-                        <button
-                          key={item.id}
-                          onClick={() => {
-                            setActiveTab(item.id);
-                            setMobileSidebarOpen(false);
-                          }}
-                          className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-[10px] text-xs font-medium transition-all cursor-pointer min-h-[44px] ${
-                            isActive 
-                              ? "bg-white/15 text-white font-bold border-l-4 border-sky-400" 
-                              : "text-blue-100 hover:bg-white/5"
-                          }`}
-                        >
-                          <Icon className="w-4 h-4 shrink-0 text-sky-300" />
-                          <span className="truncate">{item.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                );
-              })}
-            </nav>
+            {/* Scrollable Middle Area (Navigation + Tetapan Pantas) */}
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y px-4 py-3 space-y-4">
+              <nav className="space-y-4">
+                {navigationGroups.map((group) => {
+                  const visibleItems = group.items.filter((item) => roleDef.allowedTabs.includes(item.id));
+                  if (visibleItems.length === 0) return null;
+                  return (
+                    <div key={group.groupTitle} className="space-y-1">
+                      <p className="px-3 text-[11px] font-semibold text-sky-300/60 tracking-wide">
+                        {group.groupTitle}
+                      </p>
+                      {visibleItems.map((item) => {
+                        const Icon = item.icon;
+                        const isActive = activeTab === item.id;
+                        return (
+                          <button
+                            key={item.id}
+                            onClick={() => {
+                              setActiveTab(item.id);
+                              setMobileSidebarOpen(false);
+                            }}
+                            className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-[10px] text-xs font-medium transition-all cursor-pointer min-h-[44px] ${
+                              isActive
+                                ? "bg-white/15 text-white font-bold border-l-4 border-sky-400"
+                                : "text-blue-100 hover:bg-white/5"
+                            }`}
+                          >
+                            <Icon className="w-4 h-4 shrink-0 text-sky-300" />
+                            <span className="truncate">{item.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  );
+                })}
+              </nav>
 
-            {/* Quick Controls in Mobile Drawer */}
-            <div className="pt-3 border-t border-white/10 space-y-2">
-              <p className="text-[10px] font-bold text-sky-300/60 uppercase tracking-wider px-1">
-                {systemLang === "en" ? "Quick Controls" : "Tetapan Pantas"}
-              </p>
-              <div className="grid grid-cols-1 gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleToggleTheme()}
-                  className="px-2.5 py-2 bg-white/10 hover:bg-white/15 rounded-[10px] text-xs font-medium text-white flex items-center justify-center gap-1.5 min-h-[44px] cursor-pointer"
-                >
-                  {theme === "dark" ? <Sun className="w-4 h-4 text-amber-300" /> : <Moon className="w-4 h-4 text-sky-300" />}
-                  <span>{theme === "dark" ? t.common.bright : t.common.dark}</span>
-                </button>
-              </div>
-              {isDevSuperuser ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileSidebarOpen(false);
-                    setCompanyDbModalOpen(true);
-                  }}
-                  className="w-full px-3 py-2 bg-white/10 hover:bg-white/15 rounded-[10px] text-xs font-medium text-white flex items-center justify-between min-h-[44px] cursor-pointer"
-                  title={config.namaSyarikat || "School Enterprise"}
-                >
-                  <span className="flex items-center gap-1.5 truncate">
-                    <Database className="w-4 h-4 text-sky-400 shrink-0" />
-                    <span className="shrink-0 text-sky-200/80 font-normal">
-                      {systemLang === "en" ? "Company:" : "Syarikat:"}
-                    </span>
-                    <span className="truncate font-semibold">
-                      {toTitleCase(config.namaSyarikat || "School Enterprise")}
-                    </span>
-                  </span>
-                  <span className="text-[10px] text-sky-300 font-medium shrink-0 ml-2">
-                    {systemLang === "en" ? "Change" : "Tukar"}
-                  </span>
-                </button>
-              ) : (
-                <div
-                  className="w-full px-3 py-2 bg-white/10 rounded-[10px] text-xs font-medium text-white flex items-center min-h-[44px] select-none"
-                  title={config.namaSyarikat || "School Enterprise"}
-                >
-                  <span className="flex items-center gap-1.5 truncate">
-                    <Database className="w-4 h-4 text-sky-400 shrink-0" />
-                    <span className="shrink-0 text-sky-200/80 font-normal">
-                      {systemLang === "en" ? "Company:" : "Syarikat:"}
-                    </span>
-                    <span className="truncate font-semibold">
-                      {toTitleCase(config.namaSyarikat || "School Enterprise")}
-                    </span>
-                  </span>
+              {/* Quick Controls inside scrollable middle panel */}
+              <div className="pt-3 border-t border-white/10 space-y-2">
+                <p className="text-[10px] font-bold text-sky-300/60 uppercase tracking-wider px-1">
+                  {systemLang === "en" ? "Quick Controls" : "Tetapan Pantas"}
+                </p>
+                <div className="grid grid-cols-1 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleToggleTheme()}
+                    className="px-2.5 py-2 bg-white/10 hover:bg-white/15 rounded-[10px] text-xs font-medium text-white flex items-center justify-center gap-1.5 min-h-[44px] cursor-pointer"
+                  >
+                    {theme === "dark" ? <Sun className="w-4 h-4 text-amber-300" /> : <Moon className="w-4 h-4 text-sky-300" />}
+                    <span>{theme === "dark" ? t.common.bright : t.common.dark}</span>
+                  </button>
                 </div>
-              )}
+                {isDevSuperuser ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileSidebarOpen(false);
+                      setCompanyDbModalOpen(true);
+                    }}
+                    className="w-full px-3 py-2 bg-white/10 hover:bg-white/15 rounded-[10px] text-xs font-medium text-white flex items-center justify-between min-h-[44px] cursor-pointer"
+                    title={config.namaSyarikat || "School Enterprise"}
+                  >
+                    <span className="flex items-center gap-1.5 truncate">
+                      <Database className="w-4 h-4 text-sky-400 shrink-0" />
+                      <span className="shrink-0 text-sky-200/80 font-normal">
+                        {systemLang === "en" ? "Company:" : "Syarikat:"}
+                      </span>
+                      <span className="truncate font-semibold">
+                        {toTitleCase(config.namaSyarikat || "School Enterprise")}
+                      </span>
+                    </span>
+                    <span className="text-[10px] text-sky-300 font-medium shrink-0 ml-2">
+                      {systemLang === "en" ? "Change" : "Tukar"}
+                    </span>
+                  </button>
+                ) : (
+                  <div
+                    className="w-full px-3 py-2 bg-white/10 rounded-[10px] text-xs font-medium text-white flex items-center min-h-[44px] select-none"
+                    title={config.namaSyarikat || "School Enterprise"}
+                  >
+                    <span className="flex items-center gap-1.5 truncate">
+                      <Database className="w-4 h-4 text-sky-400 shrink-0" />
+                      <span className="shrink-0 text-sky-200/80 font-normal">
+                        {systemLang === "en" ? "Company:" : "Syarikat:"}
+                      </span>
+                      <span className="truncate font-semibold">
+                        {toTitleCase(config.namaSyarikat || "School Enterprise")}
+                      </span>
+                    </span>
+                  </div>
+                )}
+              </div>
             </div>
 
-            <div className="pt-3 border-t border-white/10 space-y-2">
+            {/* Pinned Fixed Bottom Footer: User Profile & Log Out */}
+            <div className="shrink-0 p-4 border-t border-white/10 space-y-2.5 bg-black/20 pb-[max(env(safe-area-inset-bottom,16px),16px)]">
               {currentUser && (
                 <div className="flex items-center gap-2.5 px-3 py-2 bg-white/10 rounded-[10px] border border-white/10">
                   <div className="w-7 h-7 rounded-[6px] bg-sky-400/20 text-sky-200 flex items-center justify-center font-bold text-xs shrink-0 border border-sky-300/30">
@@ -1954,6 +2260,7 @@ export default function App() {
                 </div>
               )}
               <button
+                type="button"
                 onClick={handleLogout}
                 className="w-full flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-rose-200 hover:text-white hover:bg-rose-900/30 rounded-[10px] border border-rose-900/30 transition-all cursor-pointer min-h-[44px]"
               >
@@ -2122,6 +2429,8 @@ export default function App() {
                 onUpdateBuruhLangsung={handleUpdateBuruhLangsung}
                 onUpdateOverheadBerubah={handleUpdateOverheadBerubah}
                 onUpdateOverheadTetap={handleUpdateOverheadTetap}
+                onUpdateSalesConfig={handleUpdateSalesConfig}
+                onUpdateBatchSize={handleUpdateBatchSize}
                 userRole={userRole}
                 systemLang={systemLang}
                 onApplySimulation={handleApplySimulation}
@@ -2139,6 +2448,7 @@ export default function App() {
                 onUpdateBuruhLangsung={handleUpdateBuruhLangsung}
                 onUpdateOverheadBerubah={handleUpdateOverheadBerubah}
                 onUpdateOverheadTetap={handleUpdateOverheadTetap}
+                onUpdateSalesConfig={handleUpdateSalesConfig}
                 userRole={userRole}
                 systemLang={systemLang}
               />

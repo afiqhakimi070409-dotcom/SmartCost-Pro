@@ -179,7 +179,7 @@ export function validateManualRegisterInput(body: Record<string, unknown>): {
   if (!body || typeof body !== "object" || hasPrototypePollutionKey(body)) {
     return { valid: false, error: "Permintaan pendaftaran tidak sah." };
   }
-  const rawUsername = typeof body.username === "string" ? body.username.trim() : "";
+  const rawUsername = typeof body.username === "string" ? body.username.trim().replace(/\s+/g, " ") : "";
   const rawFullName = typeof body.fullName === "string" ? body.fullName : "";
   const rawCompanyName = typeof body.companyName === "string" ? body.companyName : "";
   const rawPassword = typeof body.password === "string" ? body.password : "";

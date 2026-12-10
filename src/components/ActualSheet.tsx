@@ -5,7 +5,7 @@
 
 import React, { useState } from "react";
 import { BahanMentah, BuruhLangsung, OverheadBerubah, OverheadTetap, KonfigurasiSistem, UserRole, ROLE_DEFINITIONS } from "../types";
-import { Coins, Utensils, HardHat, Clock, Building, TrendingUp, Sparkles, Copy, Check, Lock, CheckCircle2, Plus, Trash2, Layers, DollarSign, Target, Info, ArrowUpRight, ArrowDownRight } from "lucide-react";
+import { Coins, Utensils, HardHat, Building, TrendingUp, Sparkles, Copy, Check, Lock, CheckCircle2, Plus, Trash2, Layers, DollarSign, Target, Info, ArrowUpRight, ArrowDownRight } from "lucide-react";
 import {
   Language,
   getTranslation,
@@ -17,6 +17,7 @@ import {
 import { handleInputEnterKey } from "../utils/inputNavigation";
 import { formatCurrencyRM, resolveActualQty, resolveActualHours, resolveActualOverhead, calculateMaterialCost, calculateLaborCost, roundToPrecision } from "../utils/costCalculations";
 import DecimalNumberInput from "./DecimalNumberInput";
+import SalesOverheadPanel from "./SalesOverheadPanel";
 
 const presetsBahanEn = [
   { nama: "Crispy Spring Roll Wrappers", unit: "sheets", stdKuantitiPerUnit: 1.00, stdHargaPerUnit: 0.15 },
@@ -44,16 +45,6 @@ const presetsBuruhMs = [
   { nama: "Penggoreng & Khidmat Pelanggan", stdJamPerUnit: 0.015, stdKadarPerJam: 8.00 }
 ];
 
-const presetsOHBEn = [
-  { nama: "Commercial Cooking Gas", stdKosPerUnit: 0.10 },
-  { nama: "Packaging & Boxes", stdKosPerUnit: 0.20 }
-];
-
-const presetsOHBMs = [
-  { nama: "Gas Memasak", stdKosPerUnit: 0.10 },
-  { nama: "Kotak Pembungkusan & Plastik Popia", stdKosPerUnit: 0.20 }
-];
-
 const presetsOHTEn = [
   { nama: "Weekly Kiosk Space Rent", stdKosMingguan: 150.00 },
   { nama: "Maintenance & Permits", stdKosMingguan: 15.00 },
@@ -76,6 +67,17 @@ interface ActualSheetProps {
   onUpdateBuruhLangsung: (items: BuruhLangsung[]) => void;
   onUpdateOverheadBerubah: (items: OverheadBerubah[]) => void;
   onUpdateOverheadTetap: (items: OverheadTetap[]) => void;
+  onUpdateSalesConfig?: (
+    partial: Partial<
+      Pick<
+        KonfigurasiSistem,
+        | "sasaranKuantitiStandard"
+        | "kuantitiSebenarDijual"
+        | "hargaJualanStandard"
+        | "hargaJualanSebenar"
+      >
+    >
+  ) => void;
   readOnly?: boolean;
   userRole?: UserRole;
   systemLang?: Language;
@@ -89,8 +91,8 @@ export default function ActualSheet({
   overheadTetap,
   onUpdateBahanMentah,
   onUpdateBuruhLangsung,
-  onUpdateOverheadBerubah,
   onUpdateOverheadTetap,
+  onUpdateSalesConfig,
   readOnly = false,
   userRole = "admin",
   systemLang,
@@ -102,14 +104,14 @@ export default function ActualSheet({
   const unitLabel = formatUnitLabel(config.unitProduk, lang);
   const presetsBahan = lang === "en" ? presetsBahanEn : presetsBahanMs;
   const presetsBuruh = lang === "en" ? presetsBuruhEn : presetsBuruhMs;
-  const presetsOHB = lang === "en" ? presetsOHBEn : presetsOHBMs;
   const presetsOHT = lang === "en" ? presetsOHTEn : presetsOHTMs;
 
   const roleDef = getLocalizedRoleDef(userRole, ROLE_DEFINITIONS[userRole] || ROLE_DEFINITIONS.admin, lang);
   const isReadOnly = readOnly || !roleDef.canEditDailyData;
   const [approvedStatus, setApprovedStatus] = useState<boolean>(false);
 
-  const Q_act = config.kuantitiSebenarDijual;
+  const Q_std = Math.max(0, config.sasaranKuantitiStandard || 0);
+  const Q_act = Math.max(0, config.kuantitiSebenarDijual || 0);
 
   const [copiedNotification, setCopiedNotification] = useState(false);
 
@@ -129,12 +131,6 @@ export default function ActualSheet({
     stdKadarPerJam: 0,
     sebenarJamJumlah: 0,
     sebenarKadarPerJam: 0,
-  });
-
-  const [newOHB, setNewOHB] = useState({
-    nama: "",
-    stdKosPerUnit: 0,
-    sebenarKosJumlah: 0,
   });
 
   const [newOHT, setNewOHT] = useState({
@@ -161,14 +157,7 @@ export default function ActualSheet({
     }));
     onUpdateBuruhLangsung(updatedBuruh);
 
-    // 3. Overhead Berubah (RM1.00 kekal RM1.00, RM10.00 kekal RM10.00)
-    const updatedOHB = overheadBerubah.map(item => ({
-      ...item,
-      sebenarKosJumlah: item.stdKosPerUnit
-    }));
-    onUpdateOverheadBerubah(updatedOHB);
-
-    // 4. Overhead Tetap
+    // 3. Overhead Tetap
     const updatedOHT = overheadTetap.map(item => ({
       ...item,
       sebenarKosJumlah: item.stdKosMingguan
@@ -246,34 +235,6 @@ export default function ActualSheet({
     setNewBuruh({ nama: "", stdJamPerUnit: 0, stdKadarPerJam: 0, sebenarJamJumlah: 0, sebenarKadarPerJam: 0 });
   };
 
-  // Variable Overhead updates & handlers
-  const updateOHB = (index: number, field: keyof OverheadBerubah, value: any) => {
-    const sanitized = typeof value === "number" ? Math.max(0, isNaN(value) ? 0 : value) : value;
-    const updated = [...overheadBerubah];
-    updated[index] = { ...updated[index], [field]: sanitized };
-    onUpdateOverheadBerubah(updated);
-  };
-
-  const deleteOHB = (id: string) => {
-    onUpdateOverheadBerubah(overheadBerubah.filter((item) => item.id !== id));
-  };
-
-  const addOHB = () => {
-    if (!newOHB.nama) return;
-    const stdPerUnit = Math.max(0, newOHB.stdKosPerUnit > 0
-      ? newOHB.stdKosPerUnit
-      : (newOHB.sebenarKosJumlah > 0 ? newOHB.sebenarKosJumlah : 1));
-
-    const newItem: OverheadBerubah = {
-      id: "ob-" + Date.now(),
-      nama: newOHB.nama,
-      stdKosPerUnit: stdPerUnit,
-      sebenarKosJumlah: Math.max(0, newOHB.sebenarKosJumlah > 0 ? newOHB.sebenarKosJumlah : stdPerUnit),
-    };
-    onUpdateOverheadBerubah([...overheadBerubah, newItem]);
-    setNewOHB({ nama: "", stdKosPerUnit: 0, sebenarKosJumlah: 0 });
-  };
-
   // Fixed Overhead updates & handlers
   const updateOHT = (index: number, field: keyof OverheadTetap, value: any) => {
     const sanitized = typeof value === "number" ? Math.max(0, isNaN(value) ? 0 : value) : value;
@@ -337,7 +298,8 @@ export default function ActualSheet({
 
   // 4. Kos Tetap Sebenar
   const totalOHTActual = roundToPrecision(overheadTetap.reduce((sum, item) => sum + (item.sebenarKosJumlah || 0), 0), 6);
-  const fixedOHPerBatchAct = roundToPrecision(Q_act > 0 ? (totalOHTActual / Q_act) * batchQtyAct : (totalOHTActual > 0 ? totalOHTActual : 0), 6);
+  const actualFixedPerUnit = Q_act > 0 ? roundToPrecision(totalOHTActual / Q_act, 6) : 0;
+  const fixedOHPerBatchAct = roundToPrecision(Q_act > 0 ? (totalOHTActual / Q_act) * batchQtyAct : 0, 6);
 
   // Jumlah Kos Pengeluaran Sebenar = Bahan + Buruh + Overhed
   const totalProductionCostActual = roundToPrecision(totalBahanActual + totalBuruhActual + totalOHBActual + fixedOHPerBatchAct, 6);
@@ -350,7 +312,8 @@ export default function ActualSheet({
   const totalBuruhStd = roundToPrecision(buruhLangsung.reduce((sum, item) => sum + calculateLaborCost(item.stdJamPerUnit, item.unitMasa || "jam", item.stdKadarPerJam), 0), 6);
   const totalOHBStd = roundToPrecision(overheadBerubah.reduce((sum, item) => sum + (item.stdKosPerUnit || 0), 0), 6);
   const totalOHTStd = roundToPrecision(overheadTetap.reduce((sum, item) => sum + (item.stdKosMingguan || 0), 0), 6);
-  const fixedOHPerBatchStd = roundToPrecision(Q_act > 0 ? (totalOHTStd / Q_act) * batchQtyStd : (totalOHTStd > 0 ? totalOHTStd : 0), 6);
+  const stdFixedPerUnit = Q_std > 0 ? roundToPrecision(totalOHTStd / Q_std, 6) : 0;
+  const fixedOHPerBatchStd = roundToPrecision(Q_std > 0 ? (totalOHTStd / Q_std) * batchQtyStd : 0, 6);
   const totalProductionCostStd = roundToPrecision(totalBahanStd + totalBuruhStd + totalOHBStd + fixedOHPerBatchStd, 6);
   const stdCostPerUnit = roundToPrecision(totalProductionCostStd / batchQtyStd, 6);
 
@@ -364,16 +327,32 @@ export default function ActualSheet({
   const stdVarCostPerUnit = roundToPrecision(stdBahanPerUnit + stdBuruhPerUnit + stdOHBPerUnit, 6);
   const costDiff = roundToPrecision(actualVariableCostPerBowl - stdVarCostPerUnit, 6);
 
+  // Fixed overhead unit & sales comparison
+  const salesQtyDiff = roundToPrecision(Q_act - Q_std, 6);
+  const fixedPerUnitDiff = (Q_act > 0 && Q_std > 0)
+    ? roundToPrecision(actualFixedPerUnit - stdFixedPerUnit, 6)
+    : 0;
+  const isFixedPerUnitFavorable = fixedPerUnitDiff <= 0.00001;
+
   // Scaled standard cost if actual batch quantity differs from standard
   const scaledStdCost = roundToPrecision(stdCostPerUnit * batchQtyAct, 6);
   const batchVariance = roundToPrecision(totalProductionCostActual - scaledStdCost, 6);
   const isCostFavorable = batchVariance <= 0.00001;
 
-  const actualRevenue = roundToPrecision(config.hargaJualanSebenar * (Q_act > 0 ? Q_act : batchQtyAct), 6);
-  const actualContributionMargin = roundToPrecision(actualRevenue - totalVariableActual, 6);
+  const hargaJualanSebenar = Math.max(0, config.hargaJualanSebenar || 0);
+  const actualRevenue = roundToPrecision(hargaJualanSebenar * Q_act, 6);
+  const weeklyVarCostActual = Q_act > 0
+    ? (Q_act !== batchQtyAct ? roundToPrecision(actualVariableCostPerBowl * Q_act, 6) : totalVariableActual)
+    : 0;
+  const actualContributionMargin = roundToPrecision(actualRevenue - weeklyVarCostActual, 6);
   const actualNetProfit = roundToPrecision(actualContributionMargin - totalOHTActual, 6);
-  const actualMarginPercent = config.hargaJualanSebenar > 0
-    ? roundToPrecision(((config.hargaJualanSebenar - actualVariableCostPerBowl) / config.hargaJualanSebenar) * 100, 4)
+  const actualMarginSeunit = roundToPrecision(hargaJualanSebenar - actualVariableCostPerBowl, 6);
+  const actualNetProfitPerUnit = roundToPrecision(hargaJualanSebenar - actualCostPerUnit, 6);
+  const actualMarginPercent = hargaJualanSebenar > 0
+    ? roundToPrecision((actualMarginSeunit / hargaJualanSebenar) * 100, 4)
+    : 0;
+  const actualNetMarginPercent = hargaJualanSebenar > 0
+    ? roundToPrecision((actualNetProfitPerUnit / hargaJualanSebenar) * 100, 4)
     : 0;
 
   return (
@@ -443,10 +422,27 @@ export default function ActualSheet({
                 {unitLabel}
               </span>
             </div>
-            <div className="flex items-center gap-3 text-xs text-slate-600 font-mono pt-1 border-t border-slate-200/60">
+            <div className="flex flex-wrap items-center gap-2.5 text-xs text-slate-600 font-mono pt-1 border-t border-slate-200/60">
               <span>{lang === "en" ? "Sold:" : "Dijual:"} <strong className="text-slate-900">{fNum(Q_act)}</strong> {unitLabel}</span>
               <span className="text-slate-300">|</span>
-              <span>{lang === "en" ? "Actual Price:" : "Harga Sebenar:"} <strong className="text-emerald-700">{f(config.hargaJualanSebenar)}</strong></span>
+              <label htmlFor="act-selling-price-input" className="inline-flex items-center gap-1.5">
+                <span>{lang === "en" ? "Actual Price:" : "Harga Sebenar:"}</span>
+                <span className="inline-flex items-center gap-1 bg-white border border-emerald-200 focus-within:border-emerald-500 rounded-md px-2 py-0.5">
+                  <span className="text-[11px] text-slate-400">{config.currency || "RM"}</span>
+                  <DecimalNumberInput
+                    id="act-selling-price-input"
+                    min={0}
+                    step="any"
+                    fixedDecimals={2}
+                    disabled={isReadOnly}
+                    placeholder="7.00"
+                    value={hargaJualanSebenar}
+                    onChangeValue={(val) => onUpdateSalesConfig?.({ hargaJualanSebenar: val })}
+                    onKeyDown={(e) => handleInputEnterKey(e)}
+                    className="w-16 bg-transparent font-mono font-bold text-emerald-700 text-xs text-right outline-hidden tabular-nums"
+                  />
+                </span>
+              </label>
             </div>
           </div>
         </div>
@@ -456,7 +452,7 @@ export default function ActualSheet({
           <span className="text-[11px] font-mono font-bold text-slate-400 uppercase tracking-wider block mb-3">
             {lang === "en" ? "ACTUAL UNIT COST BREAKDOWN & STANDARD VARIANCE" : "PECAHAN KOS SEUNIT SEBENAR & VARIANS STANDARD"}
           </span>
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
             
             {/* 1. Bahan Mentah Sebenar Seunit */}
             <div className="p-4 rounded-2xl bg-slate-50/80 border border-slate-200/70 space-y-1 flex flex-col justify-between">
@@ -498,27 +494,7 @@ export default function ActualSheet({
               </div>
             </div>
 
-            {/* 3. Overhead Berubah Sebenar Seunit */}
-            <div className="p-4 rounded-2xl bg-slate-50/80 border border-slate-200/70 space-y-1 flex flex-col justify-between">
-              <div className="flex items-center justify-between text-xs text-slate-500 font-mono">
-                <span className="font-semibold">{lang === "en" ? "3. Actual Variable OH" : "3. Overhead Sebenar"}</span>
-                <Clock className="w-3.5 h-3.5 text-sky-600" />
-              </div>
-              <div className="my-1">
-                <span className="text-xl sm:text-2xl font-display font-extrabold text-slate-900 font-mono tabular-nums">
-                  {f(actualOHBPerUnit)}
-                </span>
-                <span className="text-[11px] text-slate-500 font-sans block mt-0.5">/ {unitLabel}</span>
-              </div>
-              <div className="pt-2 border-t border-slate-200/60 text-[10px] text-slate-500 font-mono flex justify-between">
-                <span>{t.actualSheet.totalLabel} {f(totalOHBActual)}</span>
-                <span className={actualOHBPerUnit <= stdOHBPerUnit ? "text-emerald-700 font-bold" : "text-rose-700 font-bold"}>
-                  {t.actualSheet.stdLabel} {f(stdOHBPerUnit)}
-                </span>
-              </div>
-            </div>
-
-            {/* 4. Jumlah Kos Berubah Sebenar Seunit */}
+            {/* Jumlah Kos Berubah Sebenar Seunit */}
             <div className="p-4 rounded-2xl bg-emerald-50/60 border border-emerald-200/80 space-y-1 flex flex-col justify-between">
               <div className="flex items-center justify-between text-xs text-emerald-800 font-mono">
                 <span className="font-bold">{lang === "en" ? "Actual Unit Cost" : "Kos Seunit Sebenar"}</span>
@@ -576,7 +552,7 @@ export default function ActualSheet({
               {f(totalOHTActual)}
             </span>
             <span className="text-[10px] text-slate-300 block font-mono">
-              {lang === "en" ? "Weekly total" : "Jumlah mingguan"}
+              {lang === "en" ? "Unit burden:" : "Beban seunit:"} {f(actualFixedPerUnit)}
             </span>
           </div>
 
@@ -729,6 +705,7 @@ export default function ActualSheet({
                           <DecimalNumberInput
                             min={0}
                             step="any"
+                            fixedDecimals={2}
                             emptyWhenZero
                             disabled={isReadOnly}
                             value={item.sebenarHargaPerUnit}
@@ -841,6 +818,7 @@ export default function ActualSheet({
                       <DecimalNumberInput
                         min={0}
                         step="any"
+                        fixedDecimals={2}
                         emptyWhenZero
                         placeholder="0.00"
                         value={newBahan.sebenarHargaPerUnit}
@@ -944,6 +922,7 @@ export default function ActualSheet({
                     <DecimalNumberInput
                       min={0}
                       step="any"
+                      fixedDecimals={2}
                       emptyWhenZero
                       disabled={isReadOnly}
                       value={item.sebenarHargaPerUnit}
@@ -1033,6 +1012,7 @@ export default function ActualSheet({
                   <DecimalNumberInput
                     min={0}
                     step="any"
+                    fixedDecimals={2}
                     emptyWhenZero
                     placeholder="0.00"
                     value={newBahan.sebenarHargaPerUnit}
@@ -1055,11 +1035,8 @@ export default function ActualSheet({
         </div>
       </div>
 
-      {/* SECTION 2: BURUH & OVERHEAD BERUBAH SEBENAR */}
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-
-        {/* BURUH SEBENAR */}
-        <div className="bg-white rounded-2xl border border-slate-100 shadow-xs overflow-hidden">
+      {/* SECTION 2: BURUH SEBENAR */}
+      <div className="bg-white rounded-2xl border border-slate-100 shadow-xs overflow-hidden">
           <div className="p-5 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between">
             <h3 className="font-display font-bold text-slate-800 flex items-center gap-2">
               <HardHat className="w-5 h-5 text-emerald-600" />
@@ -1415,272 +1392,9 @@ export default function ActualSheet({
           </div>
         </div>
 
-        {/* OVERHEAD BERUBAH SEBENAR */}
-        <div className="bg-white dark:bg-[#0c182b] rounded-2xl border border-slate-100 dark:border-slate-800 shadow-xs overflow-hidden">
-          <div className="p-5 border-b border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-[#101c30] flex items-center justify-between">
-            <h3 className="font-display font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
-              <Clock className="w-5 h-5 text-emerald-600" />
-              {t.actualSheet.varOhTitle}
-            </h3>
-            <span className="px-2.5 py-0.5 bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 rounded-full font-mono font-bold text-xs whitespace-nowrap tabular-nums">
-              {t.common.total}: {f(totalOHBActual)}
-            </span>
-          </div>
-
-          {/* Desktop Table View */}
-          <div className="hidden sm:block overflow-x-auto">
-            <table className="w-full text-left border-collapse min-w-[500px]">
-              <thead>
-                <tr className="border-b border-slate-100 dark:border-slate-800 text-[11px] font-mono text-slate-400 uppercase bg-slate-50/20">
-                  <th className="py-3 px-4 font-semibold min-w-[220px] text-left">{t.actualSheet.varOhItem}</th>
-                  <th className="py-3 px-4 font-semibold w-40 text-right">{lang === "en" ? "Std Cost" : "Std Kos"}</th>
-                  <th className="py-3 px-4 font-semibold w-40 text-right">{t.actualSheet.actualCost}</th>
-                  <th className="py-3 px-3 text-center w-12">{t.common.delete}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {overheadBerubah.map((item, index) => {
-                  const { perUnit: actOHBUnit } = resolveActualOverhead(item.sebenarKosJumlah, item.stdKosPerUnit, Q_act);
-                  const stdAllowed = item.stdKosPerUnit * Q_act;
-                  const ohbDiff = actOHBUnit - item.stdKosPerUnit;
-                  const ohPercentDiff = item.stdKosPerUnit > 0 ? (ohbDiff / item.stdKosPerUnit) * 100 : 0;
-                  return (
-                    <tr key={item.id} className="text-xs hover:bg-slate-50/40 dark:hover:bg-slate-800/40 transition-colors">
-                      <td className="py-3.5 px-4 font-medium text-slate-800 dark:text-slate-200">
-                        <input
-                          type="text"
-                          value={item.nama}
-                          disabled={isReadOnly}
-                          onChange={(e) => updateOHB(index, "nama", e.target.value)}
-                          onKeyDown={(e) => handleInputEnterKey(e)}
-                          className="w-full min-w-[200px] bg-transparent border-b border-transparent focus:border-emerald-500 font-medium text-slate-800 dark:text-slate-200 outline-hidden focus:px-1 py-0.5"
-                        />
-                      </td>
-                      <td className="py-3.5 px-4 font-mono text-slate-700 dark:text-slate-300 text-xs text-right tabular-nums">
-                        <span className="font-semibold text-slate-800 dark:text-slate-200">{f(item.stdKosPerUnit)}</span>
-                        {Q_act > 1 && (
-                          <span className="block text-[10px] text-slate-400 font-normal">
-                            {lang === "en" ? `Total: ${f(stdAllowed)}` : `Jumlah: ${f(stdAllowed)}`}
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-3.5 px-4 font-mono">
-                        <div className="flex flex-col gap-1 max-w-[150px] ml-auto">
-                          <div className="flex items-center gap-1">
-                            <span className="text-slate-400 text-xs">{config.currency}</span>
-                            <DecimalNumberInput
-                              min={0}
-                              step="any"
-                              emptyWhenZero
-                              disabled={isReadOnly}
-                              value={item.sebenarKosJumlah}
-                              onChangeValue={(val) => updateOHB(index, "sebenarKosJumlah", val)}
-                              onKeyDown={(e) => handleInputEnterKey(e)}
-                              className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:bg-white focus:border-emerald-500 rounded-lg px-2.5 py-1.5 font-mono font-semibold text-slate-800 dark:text-slate-100 text-xs text-right tabular-nums transition-all outline-hidden focus:ring-2 focus:ring-emerald-500/10"
-                            />
-                          </div>
-                          <div className="flex items-center justify-between text-[9px] px-1 font-mono text-slate-400">
-                            <span>{t.actualSheet.stdLabel} {f(item.stdKosPerUnit)}</span>
-                            {ohbDiff > 0.00001 ? (
-                              <span className="text-rose-600 font-bold">+{ohPercentDiff.toFixed(0)}% ⚠️</span>
-                            ) : ohbDiff < -0.00001 ? (
-                              <span className="text-emerald-600 font-bold">-{Math.abs(ohPercentDiff).toFixed(0)}% ✨</span>
-                            ) : (
-                              <span>{lang === "en" ? "Equal" : "Sama"}</span>
-                            )}
-                          </div>
-                        </div>
-                      </td>
-                      <td className="py-3.5 px-3 text-center">
-                        {!isReadOnly && (
-                          <button
-                            type="button"
-                            onClick={() => deleteOHB(item.id)}
-                            className="text-slate-400 hover:text-rose-600 p-1.5 rounded-md transition-colors cursor-pointer inline-flex items-center"
-                            title={lang === "en" ? "Delete Variable Overhead" : "Hapus Overhead Berubah Sebenar"}
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-
-                {!isReadOnly && (
-                  <tr className="bg-slate-50/20 text-xs">
-                    <td className="py-2.5 px-4">
-                      <input
-                        type="text"
-                        placeholder={lang === "en" ? "e.g. Plastic spoons & bags / Ice" : "Contoh: Sudu & Garpu Plastik / Ais"}
-                        value={newOHB.nama}
-                        onChange={(e) => setNewOHB({ ...newOHB, nama: e.target.value })}
-                        onKeyDown={(e) => handleInputEnterKey(e)}
-                        className="w-full min-w-[210px] bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:border-emerald-500 rounded-md px-2.5 py-1.5 outline-hidden font-medium text-xs sm:text-sm"
-                      />
-                      <div className="mt-1.5 flex flex-wrap gap-1 items-center">
-                        <span className="text-[8px] text-slate-400 font-bold uppercase tracking-wider">{t.common.quickAdd}:</span>
-                        {presetsOHB.map((p) => (
-                          <button
-                            key={p.nama}
-                            type="button"
-                            onClick={() => {
-                              const calculatedKos = p.stdKosPerUnit;
-                              setNewOHB({
-                                nama: p.nama,
-                                stdKosPerUnit: p.stdKosPerUnit,
-                                sebenarKosJumlah: calculatedKos,
-                              });
-                            }}
-                            className="px-1 py-0.5 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 text-slate-600 dark:text-slate-200 text-[9px] rounded-md transition-all font-sans cursor-pointer whitespace-nowrap"
-                          >
-                            {p.nama.split(" ")[0]}
-                          </button>
-                        ))}
-                      </div>
-                    </td>
-                    <td className="py-2.5 px-4 font-mono text-[11px] text-slate-500 text-right tabular-nums">
-                      {newOHB.stdKosPerUnit > 0 ? f(newOHB.stdKosPerUnit) : "-"}
-                    </td>
-                    <td className="py-2.5 px-4">
-                      <div className="flex items-center gap-1">
-                        <span className="text-slate-400 text-xs font-mono">{config.currency}</span>
-                        <DecimalNumberInput
-                          min={0}
-                          step="any"
-                          emptyWhenZero
-                          placeholder="0.00"
-                          value={newOHB.sebenarKosJumlah}
-                          onChangeValue={(val) => setNewOHB({ ...newOHB, sebenarKosJumlah: val })}
-                          onKeyDown={(e) => handleInputEnterKey(e, addOHB)}
-                          className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:border-emerald-500 rounded-md px-2 py-1 outline-hidden font-mono text-xs text-right tabular-nums"
-                        />
-                      </div>
-                    </td>
-                    <td className="py-2.5 px-3 text-center">
-                      <button
-                        type="button"
-                        onClick={addOHB}
-                        className="bg-emerald-600 hover:bg-emerald-700 text-white p-1 rounded-md shadow-sm transition-all cursor-pointer inline-flex items-center active:scale-95"
-                        title={lang === "en" ? "Add Variable Overhead" : "Tambah Overhead Berubah Sebenar"}
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                      </button>
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-
-          {/* Mobile Stacked Card View for Overhead Berubah Sebenar (< 640px) */}
-          <div className="block sm:hidden p-3.5 space-y-3.5">
-            {overheadBerubah.map((item, index) => {
-              const { perUnit: actOHBUnit } = resolveActualOverhead(item.sebenarKosJumlah, item.stdKosPerUnit, Q_act);
-              const ohbDiff = actOHBUnit - item.stdKosPerUnit;
-              const ohPercentDiff = item.stdKosPerUnit > 0 ? (ohbDiff / item.stdKosPerUnit) * 100 : 0;
-
-              return (
-                <div key={item.id} className="p-3.5 bg-slate-50/70 dark:bg-[#101c30] rounded-2xl border border-slate-200/80 dark:border-slate-800 space-y-3 shadow-2xs">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex-1">
-                      <input
-                        type="text"
-                        value={item.nama}
-                        disabled={isReadOnly}
-                        onChange={(e) => updateOHB(index, "nama", e.target.value)}
-                        className="w-full font-semibold text-slate-900 dark:text-slate-100 bg-transparent border-b border-transparent focus:border-emerald-500 text-[16px] py-1 outline-hidden"
-                        placeholder={t.actualSheet.varOhItem}
-                      />
-                      <div className="text-[11px] text-slate-500 font-mono mt-0.5">
-                        {t.actualSheet.stdLabel} {f(item.stdKosPerUnit)} / {t.common.unitsDefault}
-                      </div>
-                    </div>
-                    {!isReadOnly && (
-                      <button
-                        type="button"
-                        onClick={() => deleteOHB(item.id)}
-                        className="min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-400 hover:text-rose-600 active:scale-95 transition-all cursor-pointer rounded-xl bg-white dark:bg-[#132238] border border-slate-200 dark:border-slate-700 shadow-2xs"
-                        title={t.common.delete}
-                      >
-                        <Trash2 className="w-4 h-4 text-rose-500" />
-                      </button>
-                    )}
-                  </div>
-
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="text-[10px] font-mono font-bold text-slate-500 uppercase text-left">
-                        {t.actualSheet.actualCost} ({config.currency})
-                      </label>
-                      {ohbDiff > 0.00001 ? (
-                        <span className="text-rose-600 font-bold text-[9px] font-mono">+{ohPercentDiff.toFixed(0)}% ⚠️</span>
-                      ) : ohbDiff < -0.00001 ? (
-                        <span className="text-emerald-600 font-bold text-[9px] font-mono">-{Math.abs(ohPercentDiff).toFixed(0)}% ✨</span>
-                      ) : null}
-                    </div>
-                    <DecimalNumberInput
-                      min={0}
-                      step="any"
-                      emptyWhenZero
-                      disabled={isReadOnly}
-                      value={item.sebenarKosJumlah}
-                      onChangeValue={(val) => updateOHB(index, "sebenarKosJumlah", val)}
-                      className="w-full bg-white dark:bg-[#132238] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 font-mono font-semibold text-[16px] text-slate-800 dark:text-slate-100 tabular-nums outline-hidden focus:border-emerald-500"
-                    />
-                  </div>
-                </div>
-              );
-            })}
-
-            {!isReadOnly && (
-              <div className="p-4 bg-white dark:bg-[#132238] rounded-2xl border-2 border-dashed border-slate-200 dark:border-slate-700 space-y-3">
-                <span className="text-[11px] font-mono font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-wider block text-left">
-                  + {lang === "en" ? "Record Actual Variable OH" : "Tambah Overhead Berubah Sebenar"}
-                </span>
-
-                <div>
-                  <label className="text-[10px] font-mono text-slate-500 font-bold uppercase block mb-1 text-left">{t.actualSheet.varOhItem}</label>
-                  <input
-                    type="text"
-                    placeholder={lang === "en" ? "e.g. Packaging / Utensils" : "Contoh: Kotak Makanan / Plastik"}
-                    value={newOHB.nama}
-                    onChange={(e) => setNewOHB({ ...newOHB, nama: e.target.value })}
-                    className="w-full bg-slate-50 dark:bg-[#101c30] border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2.5 text-[16px] text-slate-900 dark:text-slate-100 outline-hidden focus:border-emerald-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-[10px] font-mono text-slate-500 font-bold uppercase block mb-1 text-left">{t.actualSheet.actualCost} ({config.currency})</label>
-                  <DecimalNumberInput
-                    min={0}
-                    step="any"
-                    emptyWhenZero
-                    placeholder="0.00"
-                    value={newOHB.sebenarKosJumlah}
-                    onChangeValue={(val) => setNewOHB({ ...newOHB, sebenarKosJumlah: val })}
-                    className="w-full bg-slate-50 dark:bg-[#101c30] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 font-mono text-[16px] text-slate-900 dark:text-slate-100 tabular-nums outline-hidden"
-                  />
-                </div>
-
-                <button
-                  type="button"
-                  onClick={addOHB}
-                  className="w-full min-h-[44px] bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer active:scale-[0.98] text-sm"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>{lang === "en" ? "Add Variable Overhead" : "Tambah Overhead Berubah"}</span>
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-
-      </div>
-
-      {/* SECTION 4: KOS TETAP SEBENAR */}
+      {/* SECTION 3: KOS TETAP SEBENAR */}
       <div className="bg-white dark:bg-[#0c182b] rounded-2xl border border-slate-100 dark:border-slate-800 shadow-xs overflow-hidden">
-        <div className="p-5 border-b border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-[#101c30] flex items-center justify-between">
+        <div className="p-5 border-b border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-[#101c30] flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-display font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
             <Building className="w-5 h-5 text-emerald-600" />
             {t.actualSheet.fixedOhTitle}
@@ -1692,12 +1406,14 @@ export default function ActualSheet({
 
         {/* Desktop Table View */}
         <div className="hidden sm:block overflow-x-auto">
-          <table className="w-full text-left border-collapse min-w-[750px]">
+          <table className="w-full text-left border-collapse min-w-[920px]">
             <thead>
               <tr className="border-b border-slate-100 dark:border-slate-800 text-[11px] font-mono text-slate-400 uppercase bg-slate-50/20">
-                <th className="py-3 px-5 font-semibold min-w-[280px] text-left">{t.actualSheet.fixedOhItem}</th>
-                <th className="py-3 px-4 font-semibold w-52 text-right">{lang === "en" ? "Estimated Std Cost" : "Kos Standard Dianggar"}</th>
-                <th className="py-3 px-4 font-semibold w-56 text-right">{lang === "en" ? "Actual Cost This Week" : "Kos Sebenar Minggu Ini"}</th>
+                <th className="py-3 px-5 font-semibold min-w-[230px] text-left">{t.actualSheet.fixedOhItem}</th>
+                <th className="py-3 px-4 font-semibold w-40 text-right">{lang === "en" ? "Estimated Std Cost" : "Kos Standard Dianggar"}</th>
+                <th className="py-3 px-4 font-semibold w-48 text-right">{lang === "en" ? "Actual Cost This Week" : "Kos Sebenar Minggu Ini"}</th>
+                <th className="py-3 px-4 font-semibold w-36 text-right">{lang === "en" ? "Actual Sales" : "Jualan Sebenar"}</th>
+                <th className="py-3 px-4 font-semibold w-48 text-right">{lang === "en" ? "Unit Burden (vs Std)" : "Beban Seunit (vs Piawai)"}</th>
                 <th className="py-3 px-4 text-center w-16">{t.common.delete}</th>
               </tr>
             </thead>
@@ -1705,6 +1421,8 @@ export default function ActualSheet({
               {overheadTetap.map((item, index) => {
                 const ohtDiff = item.sebenarKosJumlah - item.stdKosMingguan;
                 const ohtPercentDiff = item.stdKosMingguan > 0 ? (ohtDiff / item.stdKosMingguan) * 100 : 0;
+                const itemActPerUnit = Q_act > 0 ? roundToPrecision(item.sebenarKosJumlah / Q_act, 6) : 0;
+                const itemStdPerUnit = Q_std > 0 ? roundToPrecision(item.stdKosMingguan / Q_std, 6) : 0;
                 return (
                   <tr key={item.id} className="text-sm hover:bg-slate-50/40 dark:hover:bg-slate-800/40 transition-colors">
                     <td className="py-3.5 px-5 font-medium text-slate-800 dark:text-slate-200">
@@ -1714,7 +1432,7 @@ export default function ActualSheet({
                         disabled={isReadOnly}
                         onChange={(e) => updateOHT(index, "nama", e.target.value)}
                         onKeyDown={(e) => handleInputEnterKey(e)}
-                        className="w-full min-w-[260px] bg-transparent border-b border-transparent focus:border-emerald-500 font-medium text-slate-800 dark:text-slate-200 outline-hidden focus:px-1 py-0.5"
+                        className="w-full min-w-[210px] bg-transparent border-b border-transparent focus:border-emerald-500 font-medium text-slate-800 dark:text-slate-200 outline-hidden focus:px-1 py-0.5"
                       />
                     </td>
                     <td className="py-3.5 px-4 font-mono text-slate-500 dark:text-slate-400 text-right tabular-nums">
@@ -1747,6 +1465,36 @@ export default function ActualSheet({
                         </div>
                       </div>
                     </td>
+                    <td className="py-3.5 px-4 font-mono text-right text-xs tabular-nums">
+                      {Q_act > 0 ? (
+                        <div>
+                          <span className="font-semibold text-slate-800 dark:text-slate-100">{fNum(Q_act)} {unitLabel}</span>
+                          {Q_std > 0 && (
+                            <span className="block text-[10px] text-slate-400">
+                              {lang === "en" ? "Est:" : "Angg:"} {fNum(Q_std)}
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-slate-400">—</span>
+                      )}
+                    </td>
+                    <td className="py-3.5 px-4 font-mono text-right text-xs tabular-nums">
+                      {Q_act > 0 ? (
+                        <div>
+                          <span className="font-bold text-emerald-700 dark:text-emerald-400">
+                            {f(itemActPerUnit)} / {unitLabel}
+                          </span>
+                          {Q_std > 0 && (
+                            <span className="block text-[10px] text-slate-400">
+                              {t.actualSheet.stdLabel} {f(itemStdPerUnit)}
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-slate-400">—</span>
+                      )}
+                    </td>
                     <td className="py-3.5 px-4 text-center">
                       {!isReadOnly && (
                         <button
@@ -1772,7 +1520,7 @@ export default function ActualSheet({
                       value={newOHT.nama}
                       onChange={(e) => setNewOHT({ ...newOHT, nama: e.target.value })}
                       onKeyDown={(e) => handleInputEnterKey(e)}
-                      className="w-full min-w-[260px] bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:border-emerald-500 rounded-lg px-3 py-2 font-medium outline-hidden text-sm"
+                      className="w-full min-w-[210px] bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:border-emerald-500 rounded-lg px-3 py-2 font-medium outline-hidden text-sm"
                     />
                     <div className="mt-1.5 flex flex-wrap gap-1 items-center">
                       <span className="text-[9px] text-slate-400 font-bold uppercase tracking-wider">{t.common.quickAdd}:</span>
@@ -1812,6 +1560,14 @@ export default function ActualSheet({
                       />
                     </div>
                   </td>
+                  <td className="py-3 px-4 font-mono text-right text-xs text-slate-400">
+                    {Q_act > 0 ? `${fNum(Q_act)} ${unitLabel}` : "—"}
+                  </td>
+                  <td className="py-3 px-4 font-mono text-right text-xs text-slate-500">
+                    {Q_act > 0 && newOHT.sebenarKosJumlah > 0
+                      ? f(roundToPrecision(newOHT.sebenarKosJumlah / Q_act, 6))
+                      : "—"}
+                  </td>
                   <td className="py-3 px-4 text-center">
                     <button
                       type="button"
@@ -1825,6 +1581,26 @@ export default function ActualSheet({
                 </tr>
               )}
             </tbody>
+            <tfoot>
+              <tr className="border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#101c30] text-xs font-mono">
+                <td className="py-3 px-5 font-bold text-slate-700 dark:text-slate-200 uppercase">
+                  {lang === "en" ? "Total Fixed Overhead & Unit Burden" : "Jumlah Kos Tetap & Beban Seunit"}
+                </td>
+                <td className="py-3 px-4 text-right font-semibold text-slate-600 dark:text-slate-300 tabular-nums">
+                  {f(totalOHTStd)}
+                </td>
+                <td className="py-3 px-4 text-right font-bold text-slate-900 dark:text-white tabular-nums">
+                  {f(totalOHTActual)}
+                </td>
+                <td className="py-3 px-4 text-right font-bold text-slate-700 dark:text-slate-200 tabular-nums">
+                  {Q_act > 0 ? `${fNum(Q_act)} ${unitLabel}` : "0"}
+                </td>
+                <td className="py-3 px-4 text-right font-extrabold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                  {Q_act > 0 ? `${f(actualFixedPerUnit)} / ${unitLabel}` : f(0)}
+                </td>
+                <td className="py-3 px-4" />
+              </tr>
+            </tfoot>
           </table>
         </div>
 
@@ -1833,6 +1609,8 @@ export default function ActualSheet({
           {overheadTetap.map((item, index) => {
             const ohtDiff = item.sebenarKosJumlah - item.stdKosMingguan;
             const ohtPercentDiff = item.stdKosMingguan > 0 ? (ohtDiff / item.stdKosMingguan) * 100 : 0;
+            const itemActPerUnit = Q_act > 0 ? roundToPrecision(item.sebenarKosJumlah / Q_act, 6) : 0;
+            const itemStdPerUnit = Q_std > 0 ? roundToPrecision(item.stdKosMingguan / Q_std, 6) : 0;
 
             return (
               <div key={item.id} className="p-3.5 bg-slate-50/70 dark:bg-[#101c30] rounded-2xl border border-slate-200/80 dark:border-slate-800 space-y-3 shadow-2xs">
@@ -1883,6 +1661,16 @@ export default function ActualSheet({
                     className="w-full bg-white dark:bg-[#132238] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 font-mono font-semibold text-[16px] text-slate-800 dark:text-slate-100 tabular-nums outline-hidden focus:border-emerald-500"
                   />
                 </div>
+
+                <div className="pt-2 border-t border-slate-200/70 flex items-center justify-between text-xs font-mono">
+                  <span className="text-slate-500">
+                    {lang === "en" ? "Actual:" : "Jualan:"} <strong>{fNum(Q_act)} {unitLabel}</strong>
+                  </span>
+                  <span className="text-emerald-700 dark:text-emerald-400 font-bold">
+                    {Q_act > 0 ? `${f(itemActPerUnit)}/${unitLabel}` : "—"}
+                    {Q_std > 0 && <span className="text-slate-400 font-normal ml-1">(Std {f(itemStdPerUnit)})</span>}
+                  </span>
+                </div>
               </div>
             );
           })}
@@ -1928,6 +1716,20 @@ export default function ActualSheet({
             </div>
           )}
         </div>
+
+        {/* Anggaran Jualan, Harga Jualan & Agihan Kos Tetap: Kos Piawai & Kos Sebenar */}
+        <SalesOverheadPanel
+          mode="actual"
+          config={config}
+          unitLabel={unitLabel}
+          lang={lang}
+          isReadOnly={isReadOnly}
+          stdVarCostPerUnit={stdVarCostPerUnit}
+          actVarCostPerUnit={actualVariableCostPerBowl}
+          totalOHTStd={totalOHTStd}
+          totalOHTActual={totalOHTActual}
+          onUpdateSalesConfig={onUpdateSalesConfig}
+        />
       </div>
 
       {/* SECTION 5: RUMUSAN PRESTASI KOS SEBENAR (ACTUAL COST REVIEW CARD) */}
@@ -1942,9 +1744,13 @@ export default function ActualSheet({
                 {lang === "en" ? "Actual Expenditure & Profit Realization Summary" : "Rumusan Realisasi Kos & Keuntungan Sebenar"}
               </h4>
               <p className="text-xs text-slate-500">
-                {lang === "en"
-                  ? `Weekly performance review for ${config.namaProduk} (${fNum(Q_act)} ${unitLabel} sold)`
-                  : `Semakan prestasi mingguan bagi ${config.namaProduk} (${fNum(Q_act)} ${unitLabel} dijual)`}
+                {Q_act > 0
+                  ? (lang === "en"
+                      ? `Weekly performance review for ${config.namaProduk} (${fNum(Q_act)} ${unitLabel} sold)`
+                      : `Semakan prestasi mingguan bagi ${config.namaProduk} (${fNum(Q_act)} ${unitLabel} dijual)`)
+                  : (lang === "en"
+                      ? `Weekly performance review for ${config.namaProduk} (Enter Actual Sales under Fixed Overhead)`
+                      : `Semakan prestasi mingguan bagi ${config.namaProduk} (Masukkan Jualan Sebenar di bawah Kos Overhed Tetap)`)}
               </p>
             </div>
           </div>
@@ -1961,7 +1767,7 @@ export default function ActualSheet({
           <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200/60 space-y-1">
             <span className="text-slate-500 text-[10px] font-bold uppercase block">{lang === "en" ? "Actual Variable Cost per Unit" : "Kos Berubah Sebenar Seunit"}</span>
             <div className="text-slate-800 text-xs font-semibold">
-              {f(totalVariableActual)} ÷ {fNum(Q_act)} = <strong className="text-emerald-700">{f(actualVariableCostPerBowl)}</strong>
+              {f(totalVariableActual)} ÷ {fNum(batchQtyAct)} = <strong className="text-emerald-700">{f(actualVariableCostPerBowl)}</strong>
             </div>
             <span className="text-slate-400 text-[10px] block font-sans">
               {lang === "en" ? `Standard baseline: ${f(stdVarCostPerUnit)}/unit` : `Standard bajet: ${f(stdVarCostPerUnit)}/unit`}
@@ -1969,22 +1775,99 @@ export default function ActualSheet({
           </div>
 
           <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200/60 space-y-1">
-            <span className="text-slate-500 text-[10px] font-bold uppercase block">{lang === "en" ? "Actual Fixed Overhead Incurred" : "Kos Tetap Sebenar Ditanggung"}</span>
+            <span className="text-slate-500 text-[10px] font-bold uppercase block">{lang === "en" ? "Actual Fixed Cost Burden per Unit" : "Beban Kos Tetap Sebenar Seunit"}</span>
             <div className="text-slate-800 text-xs font-semibold">
-              <strong className="text-slate-900">{f(totalOHTActual)}</strong> ({lang === "en" ? "weekly total" : "jumlah mingguan"})
+              {Q_act > 0 ? (
+                <>
+                  {f(totalOHTActual)} ÷ {fNum(Q_act)} = <strong className="text-slate-900">{f(actualFixedPerUnit)}</strong>
+                </>
+              ) : (
+                <>
+                  {f(totalOHTActual)} ÷ — = <strong className="text-slate-900">{f(0)}</strong>
+                </>
+              )}
             </div>
             <span className="text-slate-400 text-[10px] block font-sans">
-              {lang === "en" ? `Burdens ${f(Q_act > 0 ? totalOHTActual / Q_act : 0)}/unit sold` : `Beban ${f(Q_act > 0 ? totalOHTActual / Q_act : 0)}/unit jualan`}
+              {Q_act > 0 && Q_std > 0
+                ? (lang === "en"
+                    ? `vs Std ${f(stdFixedPerUnit)} (${fixedPerUnitDiff <= 0 ? "-" : "+"}${f(Math.abs(fixedPerUnitDiff))})`
+                    : `vs Piawai ${f(stdFixedPerUnit)} (${fixedPerUnitDiff <= 0 ? "-" : "+"}${f(Math.abs(fixedPerUnitDiff))})`)
+                : (lang === "en" ? "Enter Actual Sales under Fixed Overhead to compute unit burden" : "Masukkan Jualan Sebenar di bahagian Kos Overhed Tetap")}
             </span>
           </div>
 
           <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200/60 space-y-1">
-            <span className="text-slate-500 text-[10px] font-bold uppercase block">{lang === "en" ? "Actual Realized Net Profit" : "Untung Bersih Sebenar Mingguan"}</span>
-            <div className={`text-xs font-semibold ${actualNetProfit >= 0 ? 'text-amber-700' : 'text-rose-700'}`}>
-              <strong>{f(actualNetProfit)}</strong> ({actualMarginPercent.toFixed(1)}% margin)
+            <span className="text-slate-500 text-[10px] font-bold uppercase block">{lang === "en" ? "Actual Full Cost per Unit" : "Kos Penuh Sebenar Seunit"}</span>
+            <div className="text-slate-800 text-xs font-semibold">
+              {f(actualVariableCostPerBowl)} + {f(actualFixedPerUnit)} = <strong className="text-[#0b3c7a]">{f(actualCostPerUnit)}</strong>
             </div>
-            <span className="text-slate-400 text-[10px] block font-sans">
-              {lang === "en" ? "Revenue - Variable - Fixed Costs" : "Hasil - Kos Berubah - Kos Tetap"}
+            <span className="text-slate-500 text-[10px] block font-sans">
+              {lang === "en" ? "Actual Variable + Actual Fixed Burden per Unit" : "Kos Berubah Sebenar + Beban Kos Tetap Sebenar Seunit"}
+            </span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 pt-1">
+          <div className="p-3.5 bg-emerald-50/50 rounded-xl border border-emerald-200/70 space-y-1.5">
+            <label
+              htmlFor="act-rumusan-selling-price-input"
+              className="text-[10px] font-mono font-bold uppercase text-emerald-800 block"
+            >
+              {lang === "en" ? "Actual Selling Price / Unit" : "Harga Jualan Sebenar Seunit"}
+            </label>
+            <div className="flex items-center gap-1.5 bg-white border border-emerald-200 focus-within:border-emerald-500 rounded-lg px-2.5 py-1.5">
+              <span className="text-xs font-mono font-bold text-slate-400">{config.currency || "RM"}</span>
+              <DecimalNumberInput
+                id="act-rumusan-selling-price-input"
+                min={0}
+                step="any"
+                fixedDecimals={2}
+                disabled={isReadOnly}
+                placeholder="7.00"
+                value={hargaJualanSebenar}
+                onChangeValue={(val) => onUpdateSalesConfig?.({ hargaJualanSebenar: val })}
+                onKeyDown={(e) => handleInputEnterKey(e)}
+                className="w-full bg-transparent font-mono font-bold text-slate-900 text-sm text-right outline-hidden tabular-nums"
+              />
+            </div>
+            <span className="text-[10px] text-slate-500 block font-mono">
+              {lang === "en" ? "Units sold:" : "Unit jualan:"} {fNum(Q_act)} {unitLabel}
+            </span>
+          </div>
+
+          <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200/70 space-y-1">
+            <span className="text-[10px] font-mono font-bold uppercase text-slate-500 block">
+              {lang === "en" ? "Unit Margin & Net Profit" : "Margin & Untung Bersih Seunit"}
+            </span>
+            <div className={`text-sm font-mono font-extrabold tabular-nums ${actualNetProfitPerUnit >= 0 ? "text-emerald-700" : "text-rose-700"}`}>
+              {f(actualNetProfitPerUnit)} <span className="text-[10px] font-normal text-slate-500">/ {unitLabel}</span>
+            </div>
+            <span className="text-[10px] text-slate-500 block font-mono">
+              {lang === "en" ? "Margin/unit:" : "Margin seunit:"} <strong className="text-slate-800">{f(actualMarginSeunit)}</strong> ({actualMarginPercent.toFixed(1)}%)
+            </span>
+          </div>
+
+          <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200/70 space-y-1">
+            <span className="text-[10px] font-mono font-bold uppercase text-slate-500 block">
+              {lang === "en" ? "Actual Weekly Revenue" : "Jumlah Hasil Jualan Sebenar"}
+            </span>
+            <div className="text-sm font-mono font-extrabold text-slate-900 tabular-nums">
+              {f(actualRevenue)}
+            </div>
+            <span className="text-[10px] text-slate-500 block font-mono">
+              {fNum(Q_act)} × {f(hargaJualanSebenar)}
+            </span>
+          </div>
+
+          <div className={`p-3.5 rounded-xl border space-y-1 ${actualNetProfit >= 0 ? "bg-emerald-50/70 border-emerald-200/80" : "bg-rose-50/70 border-rose-200/80"}`}>
+            <span className={`text-[10px] font-mono font-bold uppercase block ${actualNetProfit >= 0 ? "text-emerald-800" : "text-rose-800"}`}>
+              {lang === "en" ? "Weekly Net Profit / Loss" : "Untung / Rugi Bersih Mingguan"}
+            </span>
+            <div className={`text-sm font-mono font-extrabold tabular-nums ${actualNetProfit >= 0 ? "text-emerald-700" : "text-rose-700"}`}>
+              {f(actualNetProfit)}
+            </div>
+            <span className="text-[10px] text-slate-600 block font-mono">
+              {actualNetMarginPercent.toFixed(1)}% {lang === "en" ? "net margin" : "margin bersih"}
             </span>
           </div>
         </div>

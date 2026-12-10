@@ -216,7 +216,7 @@ export function kiraRingkasanKosStandard(
 
   // Kos Tetap dialokasikan kepada satu kelompok pengeluaran
   const kosOverheadTetapKelompok = roundToPrecision(
-    Q > 0 ? (jumlahKosTetapMingguan / Q) * batchQty : (jumlahKosTetapMingguan > 0 ? jumlahKosTetapMingguan : 0),
+    Q > 0 ? (jumlahKosTetapMingguan / Q) * batchQty : 0,
     6
   );
 
@@ -236,7 +236,7 @@ export function kiraRingkasanKosStandard(
     6
   );
 
-  const effectiveWeeklyQty = Q > 0 ? Q : batchQty;
+  const effectiveWeeklyQty = Q > 0 ? Q : 0;
   const jumlahKosBerubahMingguan = roundToPrecision(jumlahKosBerubahSemangkuk * effectiveWeeklyQty, 6);
   const jumlahKosKeseluruhanMingguan = roundToPrecision(jumlahKosBerubahMingguan + jumlahKosTetapMingguan, 6);
   const jumlahHasilMingguan = roundToPrecision(safeNum(config.hargaJualanStandard) * effectiveWeeklyQty, 6);
@@ -373,7 +373,7 @@ export function kiraRingkasanKosSebenar(
     6
   );
   const kosOverheadTetapKelompok = roundToPrecision(
-    Q > 0 ? (jumlahKosTetapMingguan / Q) * batchQty : (jumlahKosTetapMingguan > 0 ? jumlahKosTetapMingguan : 0),
+    Q > 0 ? (jumlahKosTetapMingguan / Q) * batchQty : 0,
     6
   );
 
@@ -393,11 +393,13 @@ export function kiraRingkasanKosSebenar(
     6
   );
 
-  const effectiveWeeklyQty = Q > 0 ? Q : batchQty;
+  const effectiveWeeklyQty = Q > 0 ? Q : 0;
   const jumlahKosBerubahMingguan = roundToPrecision(
-    (Q > 0 && Q !== batchQty)
-      ? jumlahKosBerubahSemangkuk * Q
-      : (kosBahanKelompok + kosBuruhKelompok + kosOverheadBerubahKelompok),
+    Q > 0
+      ? (Q !== batchQty
+          ? jumlahKosBerubahSemangkuk * Q
+          : (kosBahanKelompok + kosBuruhKelompok + kosOverheadBerubahKelompok))
+      : 0,
     6
   );
 

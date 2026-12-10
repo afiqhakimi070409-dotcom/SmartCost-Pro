@@ -5,7 +5,16 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { KonfigurasiSistem, BahanMentah, BuruhLangsung, OverheadBerubah, OverheadTetap } from "../types";
-import { RingkasanKos, kiraRingkasanKosStandard, kiraRingkasanKosSebenar } from "../utils/costCalculations";
+import {
+  RingkasanKos,
+  kiraRingkasanKosStandard,
+  kiraRingkasanKosSebenar,
+  resolveActualQty,
+  resolveActualHours,
+  resolveActualOverhead,
+  calculateMaterialCost,
+  calculateLaborCost,
+} from "../utils/costCalculations";
 import { TemplatPerniagaan } from "../data/defaultTemplates";
 import {
   FileDown,
@@ -223,26 +232,38 @@ export default function StatementSheet({
         tpl.overheadTetap
       );
 
+      const tplQAct = Math.max(0, tpl.konfigurasi.kuantitiSebenarDijual || 0);
       Q_std += tpl.konfigurasi.sasaranKuantitiStandard;
-      Q_act += tpl.konfigurasi.kuantitiSebenarDijual;
+      Q_act += tplQAct;
 
       revenueStd += tpl.konfigurasi.hargaJualanStandard * tpl.konfigurasi.sasaranKuantitiStandard;
-      revenueAct += tpl.konfigurasi.hargaJualanSebenar * tpl.konfigurasi.kuantitiSebenarDijual;
+      revenueAct += tpl.konfigurasi.hargaJualanSebenar * tplQAct;
 
       bahanCostStd += tplStd.bahanMentahSemangkuk * tpl.konfigurasi.sasaranKuantitiStandard;
-      bahanCostAct += tpl.bahanMentah.reduce(
-        (sum, item) => sum + item.sebenarKuantitiJumlah * item.sebenarHargaPerUnit,
-        0
-      );
+      bahanCostAct += tplQAct > 0
+        ? tpl.bahanMentah.reduce((sum, item) => {
+            const { total } = resolveActualQty(item.sebenarKuantitiJumlah, item.stdKuantitiPerUnit, tplQAct);
+            const actUnit = item.sebenarUnit || item.unit || "unit";
+            const actPriceUnit = item.sebenarHargaUnit || item.hargaUnit || actUnit;
+            return sum + calculateMaterialCost(total, actUnit, item.sebenarHargaPerUnit, actPriceUnit);
+          }, 0)
+        : 0;
 
       buruhCostStd += tplStd.buruhLangsungSemangkuk * tpl.konfigurasi.sasaranKuantitiStandard;
-      buruhCostAct += tpl.buruhLangsung.reduce(
-        (sum, item) => sum + item.sebenarJamJumlah * item.sebenarKadarPerJam,
-        0
-      );
+      buruhCostAct += tplQAct > 0
+        ? tpl.buruhLangsung.reduce((sum, item) => {
+            const { total } = resolveActualHours(item.sebenarJamJumlah, item.stdJamPerUnit, tplQAct);
+            return sum + calculateLaborCost(total, item.sebenarUnitMasa || item.unitMasa || "jam", item.sebenarKadarPerJam);
+          }, 0)
+        : 0;
 
       ohbCostStd += tplStd.overheadBerubahSemangkuk * tpl.konfigurasi.sasaranKuantitiStandard;
-      ohbCostAct += tpl.overheadBerubah.reduce((sum, item) => sum + item.sebenarKosJumlah, 0);
+      ohbCostAct += tplQAct > 0
+        ? tpl.overheadBerubah.reduce((sum, item) => {
+            const { total } = resolveActualOverhead(item.sebenarKosJumlah, item.stdKosPerUnit, tplQAct);
+            return sum + total;
+          }, 0)
+        : 0;
     });
 
     listOverheadTetap = mapGroupedFixedCosts();
@@ -285,25 +306,36 @@ export default function StatementSheet({
           );
 
     Q_std = tpl.konfigurasi.sasaranKuantitiStandard;
-    Q_act = tpl.konfigurasi.kuantitiSebenarDijual;
+    Q_act = Math.max(0, tpl.konfigurasi.kuantitiSebenarDijual || 0);
 
     revenueStd = tpl.konfigurasi.hargaJualanStandard * Q_std;
     revenueAct = tpl.konfigurasi.hargaJualanSebenar * Q_act;
 
     bahanCostStd = tplStd.bahanMentahSemangkuk * Q_std;
-    bahanCostAct = tpl.bahanMentah.reduce(
-      (sum, item) => sum + item.sebenarKuantitiJumlah * item.sebenarHargaPerUnit,
-      0
-    );
+    bahanCostAct = Q_act > 0
+      ? tpl.bahanMentah.reduce((sum, item) => {
+          const { total } = resolveActualQty(item.sebenarKuantitiJumlah, item.stdKuantitiPerUnit, Q_act);
+          const actUnit = item.sebenarUnit || item.unit || "unit";
+          const actPriceUnit = item.sebenarHargaUnit || item.hargaUnit || actUnit;
+          return sum + calculateMaterialCost(total, actUnit, item.sebenarHargaPerUnit, actPriceUnit);
+        }, 0)
+      : 0;
 
     buruhCostStd = tplStd.buruhLangsungSemangkuk * Q_std;
-    buruhCostAct = tpl.buruhLangsung.reduce(
-      (sum, item) => sum + item.sebenarJamJumlah * item.sebenarKadarPerJam,
-      0
-    );
+    buruhCostAct = Q_act > 0
+      ? tpl.buruhLangsung.reduce((sum, item) => {
+          const { total } = resolveActualHours(item.sebenarJamJumlah, item.stdJamPerUnit, Q_act);
+          return sum + calculateLaborCost(total, item.sebenarUnitMasa || item.unitMasa || "jam", item.sebenarKadarPerJam);
+        }, 0)
+      : 0;
 
     ohbCostStd = tplStd.overheadBerubahSemangkuk * Q_std;
-    ohbCostAct = tpl.overheadBerubah.reduce((sum, item) => sum + item.sebenarKosJumlah, 0);
+    ohbCostAct = Q_act > 0
+      ? tpl.overheadBerubah.reduce((sum, item) => {
+          const { total } = resolveActualOverhead(item.sebenarKosJumlah, item.stdKosPerUnit, Q_act);
+          return sum + total;
+        }, 0)
+      : 0;
 
     listOverheadTetap = tpl.overheadTetap.map((item) => ({
       id: item.id,
@@ -458,26 +490,30 @@ export default function StatementSheet({
       diffVal: buruhCostAct - buruhCostStd,
       isPositiveFavorable: false,
     },
-    {
-      id: "vc-other",
-      kind: "item",
-      label: isEn ? "Other variable costs" : "Kos berubah lain",
-      calcNote: isEn
-        ? "Calculation: Units sold × other variable cost per unit"
-        : "Kiraan: Unit dijual × kos berubah lain seunit",
-      indented: true,
-      stdVal: ohbCostStd,
-      actVal: ohbCostAct,
-      diffVal: ohbCostAct - ohbCostStd,
-      isPositiveFavorable: false,
-    },
+    ...(Math.abs(ohbCostStd) > 0.00001 || Math.abs(ohbCostAct) > 0.00001
+      ? [
+          {
+            id: "vc-other",
+            kind: "item" as const,
+            label: isEn ? "Other variable costs" : "Kos berubah lain",
+            calcNote: isEn
+              ? "Calculation: Units sold × other variable cost per unit"
+              : "Kiraan: Unit dijual × kos berubah lain seunit",
+            indented: true,
+            stdVal: ohbCostStd,
+            actVal: ohbCostAct,
+            diffVal: ohbCostAct - ohbCostStd,
+            isPositiveFavorable: false,
+          },
+        ]
+      : []),
     {
       id: "vc-total",
       kind: "subtotal",
       label: isEn ? "Total variable costs" : "Jumlah kos berubah",
       calcNote: isEn
-        ? "Calculation: Direct materials + labor + other variable costs"
-        : "Kiraan: Bahan mentah + upah + kos berubah lain",
+        ? "Calculation: Direct materials + direct labor"
+        : "Kiraan: Bahan mentah + upah pekerja",
       stdVal: varCostStd,
       actVal: varCostAct,
       diffVal: varCostDiff,

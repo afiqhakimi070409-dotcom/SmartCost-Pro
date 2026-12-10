@@ -52,5 +52,6 @@ export function resolveProjectRoot(): string {
 
 export const PROJECT_ROOT = resolveProjectRoot();
 export const DATA_DIR = path.join(PROJECT_ROOT, "data");
+export const COMPANY_DB_DIR = path.join(DATA_DIR, "company_databases");
 export const DIST_DIR = path.join(PROJECT_ROOT, "dist");
 export const BACKUP_DIR = path.join(DATA_DIR, "backups");

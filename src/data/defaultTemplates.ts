@@ -106,20 +106,7 @@ export const defaultTemplates: TemplatPerniagaan[] = [
         sebenarKadarPerJam: 11,
       },
     ],
-    overheadBerubah: [
-      {
-        id: "ob-p1",
-        nama: "Commercial Cooking Gas",
-        stdKosPerUnit: 0.1,
-        sebenarKosJumlah: 100,
-      },
-      {
-        id: "ob-p2",
-        nama: "Food Service Packaging & Boxes",
-        stdKosPerUnit: 0.2,
-        sebenarKosJumlah: 200,
-      },
-    ],
+    overheadBerubah: [],
     overheadTetap: [
       {
         id: "ot-p1",
@@ -214,20 +201,7 @@ export const defaultTemplates: TemplatPerniagaan[] = [
         sebenarKadarPerJam: 12.5,
       },
     ],
-    overheadBerubah: [
-      {
-        id: "wkj-ob1",
-        nama: "Insulated Paper Cups & Lids",
-        stdKosPerUnit: 0.3,
-        sebenarKosJumlah: 260,
-      },
-      {
-        id: "wkj-ob2",
-        nama: "Eco Food Wraps & Napkins",
-        stdKosPerUnit: 0.15,
-        sebenarKosJumlah: 130,
-      },
-    ],
+    overheadBerubah: [],
     overheadTetap: [
       {
         id: "wkj-ot1",
@@ -316,20 +290,7 @@ export const defaultTemplates: TemplatPerniagaan[] = [
         sebenarKadarPerJam: 14.5,
       },
     ],
-    overheadBerubah: [
-      {
-        id: "ksk-ob1",
-        nama: "Eco Catering Containers & Drink Pack",
-        stdKosPerUnit: 0.8,
-        sebenarKosJumlah: 980,
-      },
-      {
-        id: "ksk-ob2",
-        nama: "Commercial Heavy Kitchen Gas",
-        stdKosPerUnit: 0.25,
-        sebenarKosJumlah: 310,
-      },
-    ],
+    overheadBerubah: [],
     overheadTetap: [
       {
         id: "ksk-ot1",
@@ -418,20 +379,7 @@ export const defaultTemplates: TemplatPerniagaan[] = [
         sebenarKadarPerJam: 14,
       },
     ],
-    overheadBerubah: [
-      {
-        id: "bmk-ob1",
-        nama: "Premium Window Cake Box & Gold Base",
-        stdKosPerUnit: 3.5,
-        sebenarKosJumlah: 500,
-      },
-      {
-        id: "bmk-ob2",
-        nama: "Industrial Convection Oven Power",
-        stdKosPerUnit: 1.2,
-        sebenarKosJumlah: 175,
-      },
-    ],
+    overheadBerubah: [],
     overheadTetap: [
       {
         id: "bmk-ot1",
@@ -519,20 +467,7 @@ export const defaultTemplates: TemplatPerniagaan[] = [
         sebenarKadarPerJam: 16,
       },
     ],
-    overheadBerubah: [
-      {
-        id: "bas-ob1",
-        nama: "Signature Garment Bags & Hangers",
-        stdKosPerUnit: 4,
-        sebenarKosJumlah: 345,
-      },
-      {
-        id: "bas-ob2",
-        nama: "Sewing Machine Tooling & Needles",
-        stdKosPerUnit: 0.8,
-        sebenarKosJumlah: 70,
-      },
-    ],
+    overheadBerubah: [],
     overheadTetap: [
       {
         id: "bas-ot1",
@@ -583,8 +518,9 @@ export const createEmptyBusinessDatabase = (
 
   return {
     version: "2.0",
+    isFallbackSeed: true,
     companyName: cleanCompanyName,
-    updatedAt: new Date().toISOString(),
+    updatedAt: "2025-01-01T00:00:00.000Z",
     templates: [emptyProduct],
     activeProductId: emptyProduct.id,
     config: emptyConfig,

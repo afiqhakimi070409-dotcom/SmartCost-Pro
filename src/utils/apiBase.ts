@@ -86,21 +86,42 @@ export function sameOriginApiUrl(path: string): string {
   return path.startsWith("/") ? path : `/${path}`;
 }
 
+export function isExpressBackedRuntime(): boolean {
+  if (hasExternalApiBaseUrl()) return true;
+  if (typeof window === "undefined" || !window.location) return false;
+  const host = window.location.hostname.trim().toLowerCase();
+  return (
+    isLocalHostName(host) ||
+    /^192\.168\.\d{1,3}\.\d{1,3}$/.test(host) ||
+    /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host) ||
+    /^172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}$/.test(host) ||
+    host.endsWith(".run.app") ||
+    host.endsWith(".onrender.com")
+  );
+}
+
+export function canUseEdgeFallbackOnNetworkError(): boolean {
+  return !isExpressBackedRuntime();
+}
+
 export function isEdgeStandaloneResponse(status: number, data: any): boolean {
+  if (data && data.code === "ORIGIN_UNREACHABLE") {
+    return false;
+  }
   if (
     data &&
-    (data.edgeFallback === true ||
-      data.code === "EDGE_STANDALONE_MODE" ||
+    (data.code === "EDGE_STANDALONE_MODE" ||
       data.code === "ORIGIN_API_URL_NOT_CONFIGURED" ||
-      data.code === "ORIGIN_UNREACHABLE")
+      (data.edgeFallback === true && status < 500))
   ) {
     return true;
   }
-  if (status === 502 || status === 503 || status === 504) {
-    return true;
-  }
   // Static hosts (e.g. Cloudflare Pages without Functions) return 404 or 405 HTML for /api/* POST routes
-  if ((status === 404 || status === 405) && (!data || typeof data !== "object" || Object.keys(data).length === 0)) {
+  if (
+    !isExpressBackedRuntime() &&
+    (status === 404 || status === 405) &&
+    (!data || typeof data !== "object" || Object.keys(data).length === 0)
+  ) {
     return true;
   }
   return false;
@@ -123,4 +144,5 @@ export function isOriginUnavailableError(err: unknown): boolean {
     msg.includes("aborted")
   );
 }
+
 

@@ -1508,4 +1508,43 @@ html.dark .statement-paper:not(.statement-force-light) .statement-var-zero {
     color: #64748b !important;
     border-top-color: #cbd5e1 !important;
   }
+
+  /* Procurement Store Comparison Print Layout */
+  .procurement-print-card {
+    background-color: #ffffff !important;
+    color: #0f172a !important;
+    border-color: #cbd5e1 !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+  }
+
+  .procurement-desktop-matrix {
+    display: block !important;
+    overflow: visible !important;
+  }
+
+  .procurement-desktop-matrix table {
+    width: 100% !important;
+    font-size: 9pt !important;
+  }
+
+  .procurement-desktop-matrix input {
+    background: transparent !important;
+    border-color: transparent !important;
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+  }
+
+  .procurement-desktop-matrix thead input {
+    color: #ffffff !important;
+  }
+
+  .procurement-desktop-matrix tbody input,
+  .procurement-desktop-matrix tfoot input {
+    color: #0f172a !important;
+  }
+
+  .procurement-mobile-cards {
+    display: none !important;
+  }
 }

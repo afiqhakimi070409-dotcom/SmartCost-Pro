@@ -492,16 +492,21 @@ export default function SettingsSheet({
       return;
     }
 
-    const newUsername = (localConfig.usernameLogMasuk || "").trim();
+    const newUsername = (localConfig.usernameLogMasuk || "").trim().replace(/\s+/g, " ");
     const newPassword = localConfig.kataLaluanLogMasuk || "";
     const existingUsername = (currentUser?.username || config.usernameLogMasuk || "").trim();
     const isUsernameChanged = Boolean(newUsername !== existingUsername);
 
-    if (!newUsername || !/^[a-zA-Z0-9._-]{3,64}$/.test(newUsername)) {
+    if (
+      !newUsername ||
+      newUsername.length < 3 ||
+      newUsername.length > 64 ||
+      !/^[a-zA-Z0-9._-]+(?: [a-zA-Z0-9._-]+)*$/.test(newUsername)
+    ) {
       setSaveError(
         currentLang === "en"
-          ? "Username must be 3–64 characters and contain only letters, numbers, dots (.), underscores (_), or hyphens (-)."
-          : "Nama pengguna mestilah 3–64 aksara dan hanya huruf, nombor, titik (.), garis bawah (_), atau sempang (-)."
+          ? "Username must be 3–64 characters and contain only letters, numbers, single spaces, dots (.), underscores (_), or hyphens (-)."
+          : "Nama pengguna mestilah 3–64 aksara dan hanya huruf, nombor, ruang tunggal, titik (.), garis bawah (_), atau sempang (-)."
       );
       return;
     }
@@ -555,7 +560,11 @@ export default function SettingsSheet({
       }
 
       if (
-        (netErr && isOriginUnavailableError(netErr)) ||
+        (netErr && !apiUrl("/api/auth/change-password").startsWith("http") && isOriginUnavailableError(netErr) &&
+          typeof window !== "undefined" &&
+          !["localhost", "127.0.0.1", "0.0.0.0"].includes(window.location.hostname.toLowerCase()) &&
+          !window.location.hostname.toLowerCase().endsWith(".run.app") &&
+          !window.location.hostname.toLowerCase().endsWith(".onrender.com")) ||
         (resp !== null && isEdgeStandaloneResponse(resp.status, data))
       ) {
         let edgeRes = await edgeChangePassword({
@@ -1729,7 +1738,7 @@ export default function SettingsSheet({
               t.settings.items?.standardCostSettingsDesc || "Asas kiraan bahan mentah langsung, upah langsung dan overhed"
             )}
             <form onSubmit={handleSaveConfig} className="bg-white dark:bg-[#061830] rounded-2xl border border-slate-200 dark:border-slate-800 p-6 space-y-5 shadow-xs">
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                 <div className="space-y-1.5">
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                     {t.settings.stdSellingPrice} ({localConfig.currency || "RM"})
@@ -1739,6 +1748,20 @@ export default function SettingsSheet({
                     min={0}
                     value={localConfig.hargaJualanStandard}
                     onChangeValue={(val) => setLocalConfig({ ...localConfig, hargaJualanStandard: val })}
+                    onKeyDown={handleInputEnterKey}
+                    disabled={!roleDef.canEditSettings}
+                    className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-mono font-bold text-slate-900 dark:text-white"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    {currentLang === "en" ? "Estimated Weekly Sales (Units)" : "Anggaran Jualan Mingguan (Unit)"}
+                  </label>
+                  <DecimalNumberInput
+                    step="any"
+                    min={0}
+                    value={localConfig.sasaranKuantitiStandard}
+                    onChangeValue={(val) => setLocalConfig({ ...localConfig, sasaranKuantitiStandard: val })}
                     onKeyDown={handleInputEnterKey}
                     disabled={!roleDef.canEditSettings}
                     className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-mono font-bold text-slate-900 dark:text-white"

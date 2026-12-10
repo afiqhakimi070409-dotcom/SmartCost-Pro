@@ -18,6 +18,7 @@ import fs from "fs";
 import path from "path";
 import bcrypt from "bcryptjs";
 import { DATA_DIR } from "./serverPaths.ts";
+import { initializeServerCompanyDatabaseIfMissing } from "./serverCompanyDb.ts";
 const USERS_FILE = path.join(DATA_DIR, "server_users.json");
 const DATABASES_FILE = path.join(DATA_DIR, "server_databases.json");
 const SESSIONS_FILE = path.join(DATA_DIR, "server_sessions.json");
@@ -558,27 +559,104 @@ function maybeHydrateAdminFromEnv(users: ServerUserRecord[]): ServerUserRecord[]
   return next;
 }
 
+const DEFAULT_SABAIDEE_BCRYPT_HASH =
+  "$2b$12$R0nGx9WRDYTCtEyweEta0en1zPN5iechdvS/n4B4NWyECXsn4B26i";
+
+function maybeHydrateSeededSabaideeUser(users: ServerUserRecord[]): ServerUserRecord[] {
+  const existingIdx = users.findIndex(
+    (u) =>
+      u.id === "usr_sabaidee_siah" ||
+      (u.username || "").trim().toLowerCase() === "sabaidee siah"
+  );
+  if (existingIdx >= 0) {
+    const existing = users[existingIdx];
+    if (
+      existing.dbKey === "pengekosan_company_db_school_enterprise" ||
+      existing.companyName === "SCHOOL ENTERPRISE"
+    ) {
+      const updatedUser: ServerUserRecord = {
+        ...existing,
+        companyName: "Sabaidee Siah",
+        dbKey: "pengekosan_company_db_sabaidee_siah",
+        updatedAt: new Date().toISOString(),
+      };
+      const next = users.map((u, idx) => (idx === existingIdx ? updatedUser : u));
+      saveServerUsers(next);
+      return next;
+    }
+    return users;
+  }
+  if (isDatabaseDeletedTombstone("pengekosan_company_db_sabaidee_siah")) return users;
+
+  const envHash = (process.env.SEED_SABAIDEE_PASSWORD_HASH || "").trim();
+  const envPlain =
+    typeof process.env.SEED_SABAIDEE_PASSWORD === "string"
+      ? process.env.SEED_SABAIDEE_PASSWORD
+      : "";
+
+  let salt = "bcrypt";
+  let passwordHash = DEFAULT_SABAIDEE_BCRYPT_HASH;
+
+  if (envHash && (isBcryptHash(envHash) || envHash.startsWith("scrypt:"))) {
+    salt = isBcryptHash(envHash) ? "bcrypt" : "";
+    passwordHash = envHash;
+  } else if (envPlain) {
+    const strength = validatePasswordStrength(envPlain);
+    if (strength.valid) {
+      const hashed = hashPassword(envPlain);
+      salt = hashed.salt;
+      passwordHash = hashed.hash;
+    }
+  }
+
+  const nowIso = new Date().toISOString();
+  const seededUser: ServerUserRecord = {
+    id: "usr_sabaidee_siah",
+    username: "Sabaidee Siah",
+    fullName: "Shamshiah bt Samsul Hak",
+    companyName: "Sabaidee Siah",
+    role: "admin",
+    salt,
+    passwordHash,
+    dbKey: "pengekosan_company_db_sabaidee_siah",
+    authMethod: "manual",
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+  const next = [...users, seededUser];
+  saveServerUsers(next);
+  initializeServerCompanyDatabaseIfMissing({
+    databaseId: seededUser.dbKey,
+    companyName: seededUser.companyName,
+    ownerUsername: seededUser.username,
+  });
+  return next;
+}
+
 export function validateUsernameFormat(username: string): {
   valid: boolean;
   cleaned: string;
   code?: string;
   error?: string;
 } {
-  const cleaned = typeof username === "string" ? username.trim() : "";
+  const cleaned =
+    typeof username === "string" ? username.trim().replace(/\s+/g, " ") : "";
   if (!cleaned || cleaned.length < 3 || cleaned.length > 64) {
     return {
       valid: false,
       cleaned,
       code: "INVALID_USERNAME",
-      error: "Nama pengguna mestilah 3–64 aksara dan hanya huruf, nombor, titik (.), garis bawah (_), atau sempang (-).",
+      error:
+        "Nama pengguna mestilah 3–64 aksara dan hanya huruf, nombor, ruang tunggal, titik (.), garis bawah (_), atau sempang (-).",
     };
   }
-  if (!/^[a-zA-Z0-9._-]+$/.test(cleaned)) {
+  if (!/^[a-zA-Z0-9._-]+(?: [a-zA-Z0-9._-]+)*$/.test(cleaned)) {
     return {
       valid: false,
       cleaned,
       code: "INVALID_USERNAME",
-      error: "Nama pengguna mestilah 3–64 aksara dan hanya huruf, nombor, titik (.), garis bawah (_), atau sempang (-).",
+      error:
+        "Nama pengguna mestilah 3–64 aksara dan hanya huruf, nombor, ruang tunggal, titik (.), garis bawah (_), atau sempang (-).",
     };
   }
   return { valid: true, cleaned };
@@ -596,17 +674,21 @@ export function loadServerUsers(): ServerUserRecord[] {
       const content = fs.readFileSync(USERS_FILE, "utf-8");
       const parsed = JSON.parse(content);
       if (Array.isArray(parsed)) {
-        const hydrated = maybeHydrateAdminFromEnv(parsed);
+        const hydrated = maybeHydrateSeededSabaideeUser(maybeHydrateAdminFromEnv(parsed));
         usersCache = hydrated;
         return hydrated;
       }
+      throw new Error("USERS_DB_INVALID_FORMAT");
     } catch (err) {
-      console.warn("[ServerAuth] Error reading users file, falling back cleanly:", err);
+      console.error("[ServerAuth] Error reading users database file:", err);
       if (usersCache) return usersCache.map((u) => ({ ...u }));
+      throw new Error("DATABASE_READ_FAILED");
     }
   }
 
-  const initialUsers: ServerUserRecord[] = maybeHydrateAdminFromEnv([]);
+  const initialUsers: ServerUserRecord[] = maybeHydrateSeededSabaideeUser(
+    maybeHydrateAdminFromEnv([])
+  );
   usersCache = initialUsers;
   saveServerUsers(initialUsers);
   return initialUsers;
@@ -631,9 +713,12 @@ export function saveServerUsers(users: ServerUserRecord[]): boolean {
 export function findUserExactByUsername(username: string): ServerUserRecord | null {
   if (!username) return null;
   const users = loadServerUsers();
-  const clean = username.trim().toLowerCase();
+  const clean = username.trim().replace(/\s+/g, " ").toLowerCase();
   if (!clean) return null;
-  return users.find((u) => (u.username || "").trim().toLowerCase() === clean) || null;
+  return (
+    users.find((u) => (u.username || "").trim().replace(/\s+/g, " ").toLowerCase() === clean) ||
+    null
+  );
 }
 
 export function findUserByUsername(username: string): ServerUserRecord | null {
@@ -652,7 +737,7 @@ export function findUserForManualLogin(params: {
   username?: string;
   email?: string;
 }): ServerUserRecord | null {
-  const cleanUser = (params.username || "").trim();
+  const cleanUser = (params.username || "").trim().replace(/\s+/g, " ");
   const cleanEmail = (params.email || "").trim().toLowerCase();
 
   if (cleanUser) {
@@ -1147,6 +1232,12 @@ export function registerNewManualUser(params: {
     isProtected: false,
   });
 
+  initializeServerCompanyDatabaseIfMissing({
+    databaseId: dbKey,
+    companyName,
+    ownerUsername: displayUsername,
+  });
+
   return { success: true, user: sanitizeUserForClient(newUser) };
 }
 
@@ -1181,12 +1272,14 @@ export function authenticateManualLogin(
   locked?: boolean;
   retryAfterSec?: number;
 } {
-  const cleanUser = (username || "").trim();
-  const cleanEmail = (options?.email || "").trim().toLowerCase();
+  const cleanUser = (typeof username === "string" ? username : "").trim().replace(/\s+/g, " ");
+  const cleanEmail = (typeof options?.email === "string" ? options.email : "").trim().toLowerCase();
+  const rawPassword = typeof password === "string" ? password : "";
+  const trimmedPassword = rawPassword.trim();
   const lockoutIdentifier = (cleanUser || cleanEmail).toLowerCase();
   const ip = options?.ip;
 
-  if (!lockoutIdentifier || !password) {
+  if (!lockoutIdentifier || !trimmedPassword) {
     return {
       success: false,
       status: 400,
@@ -1297,7 +1390,15 @@ export function authenticateManualLogin(
     };
   }
 
-  const pwdCheck = verifyUserPasswordWithLegacy(password, user);
+  let effectivePassword = rawPassword;
+  let pwdCheck = verifyUserPasswordWithLegacy(rawPassword, user);
+  if (!pwdCheck.valid && trimmedPassword !== rawPassword && trimmedPassword.length > 0) {
+    const trimmedCheck = verifyUserPasswordWithLegacy(trimmedPassword, user);
+    if (trimmedCheck.valid) {
+      pwdCheck = trimmedCheck;
+      effectivePassword = trimmedPassword;
+    }
+  }
   if (!pwdCheck.valid) {
     const failRes = recordLoginFailure(lockoutIdentifier, ip);
     logSecurityAudit({
@@ -1354,7 +1455,7 @@ export function authenticateManualLogin(
 
   // Silently migrate legacy plaintext/scrypt password to salted bcrypt (cost 12) on successful login
   if (pwdCheck.needsMigration) {
-    migrateUserPasswordToBcrypt(user, password, ip);
+    migrateUserPasswordToBcrypt(user, effectivePassword, ip);
   }
 
   // Ensure user's database mapping stays anchored to any existing owned DB if detached

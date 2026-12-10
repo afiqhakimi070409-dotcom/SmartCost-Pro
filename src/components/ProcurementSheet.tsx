@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   BahanMentah,
   KonfigurasiSistem,
@@ -37,6 +37,7 @@ import {
   Check,
   CheckCircle2,
   Download,
+  ExternalLink,
   PackagePlus,
   Plus,
   Printer,
@@ -47,6 +48,7 @@ import {
   Trash2,
   TrendingDown,
   Truck,
+  X,
 } from "lucide-react";
 
 interface ProcurementSheetProps {
@@ -129,6 +131,16 @@ export const ProcurementSheet: React.FC<ProcurementSheetProps> = ({
   const [searchTerm, setSearchTerm] = useState<string>("");
   const [filterMode, setFilterMode] = useState<ItemFilterMode>("all");
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const [printPreviewUrl, setPrintPreviewUrl] = useState<string | null>(null);
+  const printIframeRef = useRef<HTMLIFrameElement>(null);
+
+  useEffect(() => {
+    return () => {
+      if (printPreviewUrl) {
+        URL.revokeObjectURL(printPreviewUrl);
+      }
+    };
+  }, [printPreviewUrl]);
 
   const showNotice = (msg: string) => {
     setStatusNotice(msg);
@@ -422,6 +434,266 @@ export const ProcurementSheet: React.FC<ProcurementSheetProps> = ({
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
+  };
+
+  const buildPrintableComparisonHtml = (autoPrintOnLoad: boolean) => {
+    const esc = (str: string | number) =>
+      String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+
+    const companyName = config.namaSyarikat || "Sabaidee Siah";
+    const productName = config.namaProduk || "Mee Celup";
+    const generatedAt = new Date().toLocaleDateString(isEn ? "en-MY" : "ms-MY", {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+    });
+
+    const storeHeaders = comparisonData.stores
+      .map((store) => {
+        const isWinner = bestStore?.store.id === store.id;
+        return `<th class="num ${isWinner ? "winner-col" : ""}">${esc(store.name)}<br><small>${esc(
+          comparisonData.pricingMode === "unit_times_qty"
+            ? `${isEn ? "Unit" : "Seunit"} (${currency})`
+            : currency
+        )}${isWinner ? ` · ${isEn ? "Best" : "Terbaik"}` : ""}</small></th>`;
+      })
+      .join("");
+
+    const bodyRows = filteredAnalyzedItems
+      .map((row, idx) => {
+        const cheapestNames = row.cheapestStoreIds
+          .map((id) => comparisonData.stores.find((s) => s.id === id)?.name || "")
+          .filter(Boolean);
+        const winnerText =
+          row.status === "tie"
+            ? isEn
+              ? "Same Price"
+              : "Harga Sama"
+            : row.status === "single_winner"
+            ? cheapestNames[0] || "-"
+            : row.status === "single_store_only"
+            ? isEn
+              ? "1 store only"
+              : "1 kedai sahaja"
+            : "-";
+
+        const storeCells = comparisonData.stores
+          .map((store) => {
+            const rawVal = row.item.prices[store.id];
+            const isCheapest =
+              row.status === "single_winner" && row.cheapestStoreIds.includes(store.id);
+            const displayVal =
+              rawVal === null || rawVal === undefined ? "—" : f(rawVal);
+            return `<td class="num ${isCheapest ? "cheapest-cell" : ""}">${esc(displayVal)}</td>`;
+          })
+          .join("");
+
+        return `<tr>
+          <td class="center">${idx + 1}</td>
+          <td><strong>${esc(row.item.name || "-")}</strong></td>
+          <td>${esc(row.item.quantityLabel || "-")}</td>
+          ${
+            comparisonData.pricingMode === "unit_times_qty"
+              ? `<td class="num">${esc(row.item.multiplier)}</td>`
+              : ""
+          }
+          ${storeCells}
+          <td class="num">${row.spreadRM > 0 ? `${esc(f(row.spreadRM))} (-${row.spreadPct.toFixed(1)}%)` : "—"}</td>
+          <td>${esc(winnerText)}</td>
+        </tr>`;
+      })
+      .join("");
+
+    const labelColSpan = comparisonData.pricingMode === "unit_times_qty" ? 4 : 3;
+
+    const subtotalCells = analysis.storeSummaries
+      .map((s) => `<td class="num"><strong>${esc(f(s.itemsSubtotal))}</strong></td>`)
+      .join("");
+
+    const transportCells = comparisonData.stores
+      .map((store) => `<td class="num">${esc(f(store.transportOrDeliveryCost))}</td>`)
+      .join("");
+
+    const grandTotalCells = analysis.storeSummaries
+      .map((s) => {
+        const isWinner = bestStore?.store.id === s.store.id && s.pricedCount > 0;
+        return `<td class="num ${isWinner ? "winner-total" : ""}"><strong>${esc(
+          f(s.totalWithTransport)
+        )}</strong><br><small>${
+          isWinner
+            ? isEn
+              ? "Lowest Single Store"
+              : "Paling Berbaloi"
+            : s.diffFromBestRM > 0
+            ? `+${esc(f(s.diffFromBestRM))}`
+            : isEn
+            ? "Tied"
+            : "Sama"
+        }</small></td>`;
+      })
+      .join("");
+
+    return `<!doctype html>
+<html lang="${isEn ? "en" : "ms"}">
+<head>
+<meta charset="utf-8" />
+<title>${esc(companyName)} - ${esc(productName)} (${isEn ? "Store Comparison" : "Banding Tempat Beli"})</title>
+<style>
+  @page { size: A4 portrait; margin: 12mm; }
+  * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #0f172a; margin: 0; padding: 18px; font-size: 11px; background: #fff; }
+  .header { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #061830; padding-bottom: 10px; margin-bottom: 12px; }
+  .title { font-size: 16px; font-weight: 800; color: #061830; margin: 0; }
+  .sub { font-size: 11px; color: #475569; margin: 3px 0 0; }
+  .meta { text-align: right; font-size: 10px; color: #475569; }
+  .verdict { background: #061830; color: #fff; border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; }
+  .verdict strong { color: #6ee7b7; }
+  table { width: 100%; border-collapse: collapse; font-size: 10.5px; }
+  th, td { border: 1px solid #cbd5e1; padding: 6px 8px; }
+  thead th { background: #061830; color: #fff; text-align: left; font-weight: 700; }
+  thead th.winner-col { background: #0b3c7a; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .center { text-align: center; }
+  .cheapest-cell { background: #ecfdf5; color: #047857; font-weight: 700; }
+  tfoot tr.subrow td { background: #f8fafc; }
+  tfoot tr.totalrow td { background: #061830; color: #fff; border-color: #061830; }
+  tfoot td.winner-total { background: #0b3c7a; }
+  @media print { body { padding: 0; } }
+</style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <h1 class="title">${esc(isEn ? "Store Purchase Comparison Report" : "Laporan Banding Tempat Beli")}</h1>
+      <p class="sub">${esc(companyName)} · ${esc(productName)}</p>
+    </div>
+    <div class="meta">
+      <div>${esc(isEn ? "Date:" : "Tarikh:")} ${esc(generatedAt)}</div>
+      <div>${esc(isEn ? "Items:" : "Bil. Item:")} ${filteredAnalyzedItems.length}</div>
+    </div>
+  </div>
+  ${
+    bestStore
+      ? `<div class="verdict">${
+          isEn
+            ? `Best Single Store: <strong>${esc(bestStore.store.name)} (${esc(
+                f(bestStore.totalWithTransport)
+              )})</strong>`
+            : `Pilihan Satu Kedai Terbaik: <strong>${esc(bestStore.store.name)} (${esc(
+                f(bestStore.totalWithTransport)
+              )})</strong>`
+        } · ${
+          isEn
+            ? `Optimal Mix & Match: ${esc(f(analysis.optimalGrandTotal))}`
+            : `Belian Campuran Optimum: ${esc(f(analysis.optimalGrandTotal))}`
+        }</div>`
+      : ""
+  }
+  <table>
+    <thead>
+      <tr>
+        <th class="center">#</th>
+        <th>${esc(isEn ? "Item Description" : "Butiran")}</th>
+        <th>${esc(isEn ? "Quantity" : "Kuantiti")}</th>
+        ${
+          comparisonData.pricingMode === "unit_times_qty"
+            ? `<th class="num">${esc(isEn ? "Qty (×)" : "Bil (×)")}</th>`
+            : ""
+        }
+        ${storeHeaders}
+        <th class="num">${esc(isEn ? "Diff / Save" : "Beza / Jimat")}</th>
+        <th>${esc(isEn ? "Cheapest At" : "Lebih Murah Di")}</th>
+      </tr>
+    </thead>
+    <tbody>${bodyRows}</tbody>
+    <tfoot>
+      <tr class="subrow">
+        <td colspan="${labelColSpan}"><strong>${esc(
+      isEn ? "Items Subtotal" : "Jumlah Harga Barangan"
+    )}</strong></td>
+        ${subtotalCells}
+        <td colspan="2" class="num"><strong>${esc(
+          isEn
+            ? `Mix & Match: ${f(analysis.optimalItemsTotal)}`
+            : `Campuran Optimum: ${f(analysis.optimalItemsTotal)}`
+        )}</strong></td>
+      </tr>
+      <tr class="subrow">
+        <td colspan="${labelColSpan}">${esc(
+      isEn ? "Transport / Delivery Cost" : "Kos Pengangkutan / Penghantaran"
+    )}</td>
+        ${transportCells}
+        <td colspan="2" class="num">${esc(
+          isEn
+            ? `Split Transport: ${f(analysis.optimalTransportTotal)}`
+            : `Pengangkutan Asing: ${f(analysis.optimalTransportTotal)}`
+        )}</td>
+      </tr>
+      <tr class="totalrow">
+        <td colspan="${labelColSpan}"><strong>${esc(
+      isEn ? "GRAND TOTAL" : "JUMLAH KESELURUHAN"
+    )}</strong></td>
+        ${grandTotalCells}
+        <td colspan="2" class="num"><strong>${esc(
+          isEn
+            ? `Mix & Match Total: ${f(analysis.optimalGrandTotal)}`
+            : `Belian Campuran: ${f(analysis.optimalGrandTotal)}`
+        )}</strong></td>
+      </tr>
+    </tfoot>
+  </table>
+  ${
+    autoPrintOnLoad
+      ? `<script>window.addEventListener("load", function(){ setTimeout(function(){ window.print(); }, 250); });</script>`
+      : ""
+  }
+</body>
+</html>`;
+  };
+
+  const handlePrintComparison = () => {
+    let nativePrintFired = false;
+    const onBeforePrint = () => {
+      nativePrintFired = true;
+    };
+    window.addEventListener("beforeprint", onBeforePrint, { once: true });
+
+    try {
+      window.print();
+    } catch {
+      // Restricted preview frame fallback handled below
+    }
+
+    setTimeout(() => {
+      window.removeEventListener("beforeprint", onBeforePrint);
+      const inIframe = (() => {
+        try {
+          return window.self !== window.top;
+        } catch {
+          return true;
+        }
+      })();
+      if (!nativePrintFired && inIframe) {
+        const html = buildPrintableComparisonHtml(true);
+        const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        setPrintPreviewUrl((prev) => {
+          if (prev) URL.revokeObjectURL(prev);
+          return url;
+        });
+      }
+    }, 350);
+  };
+
+  const closePrintPreview = () => {
+    setPrintPreviewUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
   };
 
   // Chart Data: Store Totals + Optimal Strategy
@@ -860,7 +1132,8 @@ export const ProcurementSheet: React.FC<ProcurementSheetProps> = ({
           </section>
 
           {/* 4. Action Toolbar + Filter & Pricing Controls */}
-          <section className="bg-white dark:bg-[#132238] rounded-[10px] p-4 sm:p-5 border border-slate-200 dark:border-[#243a5e] space-y-4 print:hidden">
+          <section className="bg-white dark:bg-[#132238] rounded-[10px] p-4 sm:p-5 border border-slate-200 dark:border-[#243a5e] space-y-3.5 print:hidden">
+            {/* Top Row: Clean, non-overlapping action buttons */}
             <div className="flex flex-wrap items-center justify-between gap-2.5">
               <div className="flex flex-wrap items-center gap-2">
                 {!readOnly && (
@@ -868,7 +1141,7 @@ export const ProcurementSheet: React.FC<ProcurementSheetProps> = ({
                     <button
                       type="button"
                       onClick={handleAddItem}
-                      className="px-3.5 py-2 rounded-[8px] bg-[#0b3c7a] hover:bg-[#082d5c] text-white text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[40px]"
+                      className="px-3.5 py-2 rounded-[8px] bg-[#061830] hover:bg-[#0b3c7a] text-white text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[38px] shadow-2xs"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>{isEn ? "Add Item" : "Tambah Barangan"}</span>
@@ -876,7 +1149,7 @@ export const ProcurementSheet: React.FC<ProcurementSheetProps> = ({
                     <button
                       type="button"
                       onClick={handleAddStore}
-                      className="px-3.5 py-2 rounded-[8px] bg-slate-100 dark:bg-[#182a44] hover:bg-slate-200 dark:hover:bg-[#203554] text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-[#243a5e] text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[40px]"
+                      className="px-3 py-2 rounded-[8px] bg-white dark:bg-[#101c30] hover:bg-slate-50 dark:hover:bg-[#182a44] text-slate-700 dark:text-slate-100 border border-slate-200 dark:border-[#243a5e] text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[38px]"
                     >
                       <Store className="w-3.5 h-3.5 text-[#0b3c7a] dark:text-sky-400" />
                       <span>{isEn ? "Add Store" : "Tambah Kedai"}</span>
@@ -885,7 +1158,7 @@ export const ProcurementSheet: React.FC<ProcurementSheetProps> = ({
                       <button
                         type="button"
                         onClick={handleImportFromProductMaterials}
-                        className="px-3.5 py-2 rounded-[8px] bg-slate-100 dark:bg-[#182a44] hover:bg-slate-200 dark:hover:bg-[#203554] text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-[#243a5e] text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[40px]"
+                        className="px-3 py-2 rounded-[8px] bg-white dark:bg-[#101c30] hover:bg-slate-50 dark:hover:bg-[#182a44] text-slate-700 dark:text-slate-100 border border-slate-200 dark:border-[#243a5e] text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[38px]"
                       >
                         <PackagePlus className="w-3.5 h-3.5 text-[#0b3c7a] dark:text-sky-400" />
                         <span>
@@ -896,7 +1169,7 @@ export const ProcurementSheet: React.FC<ProcurementSheetProps> = ({
                     <button
                       type="button"
                       onClick={handleLoadSample}
-                      className="px-3 py-2 rounded-[8px] bg-white dark:bg-[#101c30] hover:bg-slate-50 dark:hover:bg-[#182a44] text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-[#243a5e] text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[40px]"
+                      className="px-3 py-2 rounded-[8px] bg-white dark:bg-[#101c30] hover:bg-slate-50 dark:hover:bg-[#182a44] text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-[#243a5e] text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[38px]"
                     >
                       <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
                       <span>{isEn ? "Load Sample" : "Muat Contoh"}</span>
@@ -904,7 +1177,7 @@ export const ProcurementSheet: React.FC<ProcurementSheetProps> = ({
                     <button
                       type="button"
                       onClick={handleClearAllItems}
-                      className="px-3 py-2 rounded-[8px] bg-white dark:bg-[#101c30] hover:bg-rose-50 dark:hover:bg-rose-950/30 text-rose-700 dark:text-rose-400 border border-slate-200 dark:border-[#243a5e] text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[40px]"
+                      className="px-3 py-2 rounded-[8px] bg-rose-50/70 dark:bg-rose-950/30 hover:bg-rose-100 dark:hover:bg-rose-950/50 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-900/60 text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[38px]"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                       <span>{isEn ? "Clear" : "Kosongkan"}</span>
@@ -913,64 +1186,65 @@ export const ProcurementSheet: React.FC<ProcurementSheetProps> = ({
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 ml-auto">
                 <button
                   type="button"
                   onClick={handleExportCsv}
-                  className="px-3.5 py-2 rounded-[8px] bg-white dark:bg-[#101c30] hover:bg-slate-50 dark:hover:bg-[#182a44] text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-[#243a5e] text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[40px]"
+                  className="px-3 py-2 rounded-[8px] bg-white dark:bg-[#101c30] hover:bg-slate-50 dark:hover:bg-[#182a44] text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-[#243a5e] text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[38px]"
                 >
                   <Download className="w-3.5 h-3.5 text-[#0b3c7a] dark:text-sky-400" />
                   <span>{isEn ? "Download CSV" : "Muat Turun CSV"}</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => window.print()}
-                  className="px-3.5 py-2 rounded-[8px] bg-white dark:bg-[#101c30] hover:bg-slate-50 dark:hover:bg-[#182a44] text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-[#243a5e] text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[40px]"
+                  onClick={handlePrintComparison}
+                  title={isEn ? "Print comparison table" : "Cetak jadual perbandingan"}
+                  className="px-3 py-2 rounded-[8px] bg-white dark:bg-[#101c30] hover:bg-slate-50 dark:hover:bg-[#182a44] text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-[#243a5e] text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[38px]"
                 >
-                  <Printer className="w-3.5 h-3.5 text-slate-500" />
+                  <Printer className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300" />
                   <span>{isEn ? "Print" : "Cetak"}</span>
                 </button>
               </div>
             </div>
 
-            {/* Search, Filter, Pricing Mode & Split-Trip Extra Transport */}
-            <div className="pt-3 border-t border-slate-100 dark:border-[#243a5e] grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
-              <div className="lg:col-span-4 relative">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="text"
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder={isEn ? "Search items or quantity..." : "Cari nama barangan atau kuantiti..."}
-                  className="w-full pl-9 pr-3 py-2 bg-slate-50 dark:bg-[#101c30] border border-slate-200 dark:border-[#243a5e] rounded-[8px] text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-[#0b3c7a] dark:focus:border-sky-400 min-h-[40px]"
-                />
-              </div>
+            {/* Bottom Row: Search, Filter Tabs, Mode Selector & Split-Trip Extra Transport */}
+            <div className="pt-3.5 border-t border-slate-200/80 dark:border-[#243a5e] flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">
+                <div className="relative w-full sm:w-56 xl:w-64 shrink-0">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                    placeholder={isEn ? "Search items or quantity..." : "Cari nama barangan atau kuantiti..."}
+                    className="w-full pl-9 pr-3 py-2 bg-slate-50 dark:bg-[#101c30] border border-slate-200 dark:border-[#243a5e] rounded-[8px] text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-[#0b3c7a] dark:focus:border-sky-400 min-h-[38px]"
+                  />
+                </div>
 
-              <div className="lg:col-span-4 flex flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-[#182a44] rounded-[8px] border border-slate-200 dark:border-[#243a5e]">
-                {(
-                  [
-                    { id: "all", label: isEn ? "All" : "Semua" },
-                    { id: "diff", label: isEn ? "Price Diff" : "Ada Beza" },
-                    { id: "big_savings", label: isEn ? `Save ≥ ${currency}1` : `Jimat ≥ ${currency}1` },
-                    { id: "tie", label: isEn ? "Same Price" : "Harga Sama" },
-                  ] as const
-                ).map((tab) => (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setFilterMode(tab.id)}
-                    className={`flex-1 px-2.5 py-1.5 rounded-[6px] text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                      filterMode === tab.id
-                        ? "bg-white dark:bg-[#061830] text-slate-900 dark:text-white font-semibold shadow-2xs"
-                        : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
-              </div>
+                <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-[#182a44] rounded-[8px] border border-slate-200 dark:border-[#243a5e] max-w-full shrink-0">
+                  {(
+                    [
+                      { id: "all", label: isEn ? "All" : "Semua" },
+                      { id: "diff", label: isEn ? "Price Diff" : "Ada Beza" },
+                      { id: "big_savings", label: isEn ? `Save ≥ ${currency}1` : `Jimat ≥ ${currency}1` },
+                      { id: "tie", label: isEn ? "Same Price" : "Harga Sama" },
+                    ] as const
+                  ).map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setFilterMode(tab.id)}
+                      className={`px-2.5 py-1.5 rounded-[6px] text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                        filterMode === tab.id
+                          ? "bg-white dark:bg-[#061830] text-slate-900 dark:text-white font-semibold shadow-2xs"
+                          : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
 
-              <div className="lg:col-span-4 flex flex-wrap sm:flex-nowrap items-center justify-end gap-2">
                 <select
                   value={comparisonData.pricingMode}
                   disabled={readOnly}
@@ -981,7 +1255,7 @@ export const ProcurementSheet: React.FC<ProcurementSheetProps> = ({
                     })
                   }
                   aria-label={isEn ? "Pricing calculation mode" : "Mod pengiraan harga"}
-                  className="px-3 py-2 bg-slate-50 dark:bg-[#101c30] border border-slate-200 dark:border-[#243a5e] rounded-[8px] text-xs font-medium text-slate-700 dark:text-slate-200 min-h-[40px] cursor-pointer"
+                  className="w-full sm:w-auto max-w-full min-w-0 px-3 py-2 bg-slate-50 dark:bg-[#101c30] border border-slate-200 dark:border-[#243a5e] rounded-[8px] text-xs font-medium text-slate-700 dark:text-slate-200 min-h-[38px] cursor-pointer focus:outline-none focus:border-[#0b3c7a]"
                 >
                   <option value="line_total">
                     {isEn ? "Mode: Direct Pack / Total Price" : "Mod: Harga Terus Mengikut Kuantiti"}
@@ -990,15 +1264,18 @@ export const ProcurementSheet: React.FC<ProcurementSheetProps> = ({
                     {isEn ? "Mode: Unit Price × Multiplier" : "Mod: Harga Seunit × Bilangan"}
                   </option>
                 </select>
+              </div>
 
-                <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-[#101c30] border border-slate-200 dark:border-[#243a5e] rounded-[8px] px-2.5 py-1.5 min-h-[40px]">
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                    {isEn ? "Split Trip Cost:" : "Kos Ulang-Alik Asing:"}
-                  </span>
+              <div className="flex items-center justify-between sm:justify-start gap-2 bg-slate-50 dark:bg-[#101c30] border border-slate-200 dark:border-[#243a5e] rounded-[8px] px-3 py-1.5 min-h-[38px] shrink-0 w-full sm:w-auto sm:ml-auto">
+                <span className="text-xs text-slate-600 dark:text-slate-300 font-medium whitespace-nowrap">
+                  {isEn ? "Split Trip Cost:" : "Kos Ulang-Alik Asing:"}
+                </span>
+                <div className="flex items-center gap-1">
                   <span className="text-xs font-mono text-slate-400">{currency}</span>
                   <DecimalNumberInput
                     min={0}
                     step="any"
+                    fixedDecimals={2}
                     disabled={readOnly}
                     value={comparisonData.splitTripExtraTransport}
                     onChangeValue={(val) =>
@@ -1007,17 +1284,62 @@ export const ProcurementSheet: React.FC<ProcurementSheetProps> = ({
                         splitTripExtraTransport: Math.max(0, val),
                       })
                     }
-                    className="w-16 bg-transparent text-xs font-mono tabular-nums font-bold text-slate-800 dark:text-slate-100 focus:outline-none text-right"
+                    className="w-16 bg-transparent text-xs font-mono tabular-nums font-bold text-slate-900 dark:text-slate-100 focus:outline-none text-right"
                   />
                 </div>
               </div>
             </div>
           </section>
 
+          {/* Iframe-Safe Print Preview Panel (shown only when native window.print() is blocked in preview iframe) */}
+          {printPreviewUrl && (
+            <section className="bg-white dark:bg-[#132238] rounded-[10px] border border-slate-200 dark:border-[#243a5e] shadow-md overflow-hidden print:hidden">
+              <div className="px-4 py-2.5 bg-[#061830] text-white flex flex-wrap items-center justify-between gap-2.5">
+                <span className="text-xs font-bold flex items-center gap-2">
+                  <Printer className="w-4 h-4 text-sky-300" />
+                  {isEn ? "Print Preview — Store Comparison" : "Pratonton Cetakan — Banding Tempat Beli"}
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => printIframeRef.current?.contentWindow?.print()}
+                    className="px-3 py-1.5 bg-white text-[#061830] hover:bg-slate-100 rounded-md text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    {isEn ? "Print Now" : "Cetak Sekarang"}
+                  </button>
+                  <a
+                    href={printPreviewUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3 py-1.5 bg-white/15 hover:bg-white/25 text-white rounded-md text-xs font-semibold inline-flex items-center gap-1.5"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    {isEn ? "Open in New Tab" : "Buka dalam Tab Baharu"}
+                  </a>
+                  <button
+                    type="button"
+                    onClick={closePrintPreview}
+                    aria-label={isEn ? "Close preview" : "Tutup pratonton"}
+                    className="p-1.5 hover:bg-white/15 rounded-md text-white cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+              <iframe
+                ref={printIframeRef}
+                srcDoc={buildPrintableComparisonHtml(false)}
+                title={isEn ? "Store Comparison Print Preview" : "Pratonton Cetakan Banding Tempat Beli"}
+                className="w-full h-[460px] bg-white border-0"
+              />
+            </section>
+          )}
+
           {/* 5. Main Comparison Spreadsheet Matrix (Desktop Table + Mobile Cards) */}
-          <section className="bg-white dark:bg-[#132238] rounded-[10px] border border-slate-200 dark:border-[#243a5e] overflow-hidden">
+          <section className="procurement-print-card bg-white dark:bg-[#132238] rounded-[10px] border border-slate-200 dark:border-[#243a5e] overflow-hidden">
             {/* Desktop Spreadsheet View */}
-            <div className="hidden md:block overflow-x-auto">
+            <div className="procurement-desktop-matrix hidden md:block overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="bg-[#061830] text-white text-xs font-semibold">
@@ -1207,6 +1529,7 @@ export const ProcurementSheet: React.FC<ProcurementSheetProps> = ({
                                   <DecimalNumberInput
                                     min={0}
                                     step="any"
+                                    fixedDecimals={2}
                                     allowNull
                                     disabled={readOnly}
                                     value={rawVal === null || rawVal === undefined ? null : rawVal}
@@ -1332,6 +1655,7 @@ export const ProcurementSheet: React.FC<ProcurementSheetProps> = ({
                         <DecimalNumberInput
                           min={0}
                           step="any"
+                          fixedDecimals={2}
                           disabled={readOnly}
                           value={store.transportOrDeliveryCost}
                           onChangeValue={(val) =>
@@ -1435,7 +1759,7 @@ export const ProcurementSheet: React.FC<ProcurementSheetProps> = ({
             </div>
 
             {/* Mobile Card View (< md) */}
-            <div className="md:hidden divide-y divide-slate-200 dark:divide-[#243a5e]">
+            <div className="procurement-mobile-cards md:hidden divide-y divide-slate-200 dark:divide-[#243a5e]">
               {/* Editable Store Strip on Mobile */}
               <div className="p-4 bg-slate-50 dark:bg-[#182a44] space-y-3">
                 <p className="text-xs font-bold text-slate-700 dark:text-slate-200">
@@ -1480,6 +1804,7 @@ export const ProcurementSheet: React.FC<ProcurementSheetProps> = ({
                           <DecimalNumberInput
                             min={0}
                             step="any"
+                            fixedDecimals={2}
                             disabled={readOnly}
                             value={s.store.transportOrDeliveryCost}
                             onChangeValue={(val) =>
@@ -1569,6 +1894,7 @@ export const ProcurementSheet: React.FC<ProcurementSheetProps> = ({
                             <DecimalNumberInput
                               min={0}
                               step="any"
+                              fixedDecimals={2}
                               allowNull
                               disabled={readOnly}
                               value={rawVal === null || rawVal === undefined ? null : rawVal}

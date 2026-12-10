@@ -80,21 +80,27 @@ export function clearServerSessionToken(): void {
   } catch {}
 }
 
-export async function getAuthFetchHeaders(
+export function getSyncAuthFetchHeaders(
   extraHeaders: Record<string, string> = {}
-): Promise<Record<string, string>> {
+): Record<string, string> {
   const headers: Record<string, string> = { ...extraHeaders };
   const scsToken = getServerSessionToken();
   if (scsToken) {
     headers["X-SmartCost-Session"] = scsToken;
+    headers["Authorization"] = `Bearer scs.${scsToken}`;
   }
   const csrfToken = getCsrfToken();
   if (csrfToken) {
     headers["X-CSRF-Token"] = csrfToken;
   }
+  return headers;
+}
 
-  if (scsToken) {
-    headers["Authorization"] = `Bearer scs.${scsToken}`;
+export async function getAuthFetchHeaders(
+  extraHeaders: Record<string, string> = {}
+): Promise<Record<string, string>> {
+  const headers = getSyncAuthFetchHeaders(extraHeaders);
+  if (headers["Authorization"]) {
     return headers;
   }
 
