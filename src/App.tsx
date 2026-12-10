@@ -22,6 +22,7 @@ import MrCostSheet from "./components/MrCostSheet";
 import ProcurementSheet from "./components/ProcurementSheet";
 import DeveloperAuthModal from "./components/DeveloperAuthModal";
 import { isDeveloperShortcutEvent } from "./utils/devShortcut";
+import { validateAndReadJsonFile } from "./utils/fileUploadSecurity";
 import CompanyDatabaseModal, { getCompanyDbKey } from "./components/CompanyDatabaseModal";
 import { syncCompanyToFirestore, fetchCompanyFromFirestore } from "./utils/firestoreSync";
 import { testFirestoreConnection, auth, onAuthStateChanged, logOut } from "./firebase";
@@ -56,7 +57,9 @@ import {
   Sun,
   Moon,
   ChevronDown,
-  Store
+  Store,
+  CheckCircle2,
+  Loader2
 } from "lucide-react";
 import { 
   CompanyDatabaseFile, 
@@ -168,6 +171,7 @@ export default function App() {
   const [devEntryEnabled, setDevEntryEnabled] = useState<boolean>(true);
   const [sessionCheckDone, setSessionCheckDone] = useState<boolean>(false);
   const restrictedDbUrlAttemptRef = useRef<boolean>(false);
+  const quickJsonImportInputRef = useRef<HTMLInputElement>(null);
 
   // Strip/ignore any direct URL or hash tampering attempting to force developer tab or database directory
   useEffect(() => {
@@ -277,17 +281,35 @@ export default function App() {
     const nextTheme: ThemeMode = newTheme || (theme === "light" ? "dark" : "light");
     setTheme(nextTheme);
     setStoredTheme(nextTheme);
-    const updatedConfig = { ...config, theme: nextTheme };
+    const snap = latestStateRef.current;
+    const updatedConfig = { ...snap.config, theme: nextTheme };
     setConfig(updatedConfig);
-    saveStateToLocalStorage(updatedConfig, bahanMentah, buruhLangsung, overheadBerubah, overheadTetap);
+    syncActiveStateToTemplates(
+      updatedConfig,
+      snap.bahanMentah,
+      snap.buruhLangsung,
+      snap.overheadBerubah,
+      snap.overheadTetap,
+      snap.templates,
+      snap.activeProductId
+    );
   };
 
   const handleSetLanguage = (lang: Language) => {
     setSystemLang(lang);
     setStoredLanguage(lang);
-    const updatedConfig = { ...config, language: lang };
+    const snap = latestStateRef.current;
+    const updatedConfig = { ...snap.config, language: lang };
     setConfig(updatedConfig);
-    saveStateToLocalStorage(updatedConfig, bahanMentah, buruhLangsung, overheadBerubah, overheadTetap);
+    syncActiveStateToTemplates(
+      updatedConfig,
+      snap.bahanMentah,
+      snap.buruhLangsung,
+      snap.overheadBerubah,
+      snap.overheadTetap,
+      snap.templates,
+      snap.activeProductId
+    );
   };
 
   // Core App states
@@ -315,6 +337,40 @@ export default function App() {
   // Products and Templates states
   const [activeProductId, setActiveProductId] = useState<string>("popia-cabonara");
   const [templates, setTemplates] = useState<TemplatPerniagaan[]>([]);
+
+  // Synchronous mutable ref holding the latest committed workspace state to prevent stale-closure overwrites
+  const latestStateRef = useRef<{
+    config: KonfigurasiSistem;
+    bahanMentah: BahanMentah[];
+    buruhLangsung: BuruhLangsung[];
+    overheadBerubah: OverheadBerubah[];
+    overheadTetap: OverheadTetap[];
+    templates: TemplatPerniagaan[];
+    activeProductId: string;
+  }>({
+    config,
+    bahanMentah,
+    buruhLangsung,
+    overheadBerubah,
+    overheadTetap,
+    templates,
+    activeProductId,
+  });
+  latestStateRef.current = {
+    config,
+    bahanMentah,
+    buruhLangsung,
+    overheadBerubah,
+    overheadTetap,
+    templates,
+    activeProductId,
+  };
+
+  const [autoSaveStatus, setAutoSaveStatus] = useState<"idle" | "saving" | "saved">("idle");
+  const autoSaveSeqRef = useRef<number>(0);
+  const autoSaveBadgeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const firestoreSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingFirestoreSyncRef = useRef<{ dbKey: string; payload: Record<string, any> } | null>(null);
 
   // Hook for Network Status (State 04: No internet, State 05: Slow network) and Session Inactivity Draft-Saving (State 08)
   const getCurrentSnapshot = () => ({
@@ -468,6 +524,18 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    // If an active authenticated session exists, restore their isolated company database directly without overwriting flat cache with defaultTemplates
+    if (currentUser) {
+      loadCompanyDatabase(
+        currentUser.companyName || config.namaSyarikat,
+        currentUser.username,
+        currentUser.id,
+        currentUser.dbKey,
+        Boolean(isDevSuperuser || userRole === "developer")
+      );
+      return;
+    }
+
     const savedTemplates = localStorage.getItem("pengekosan_templates");
     let loadedTemplates = defaultTemplates;
     if (savedTemplates) {
@@ -485,7 +553,7 @@ export default function App() {
     // Preserve saved company name and localize defaults safely
     const migratedTemplates = loadedTemplates.map(tpl => {
       const isPopia = tpl.id === "popia-cabonara" || (tpl.namaProduk || "").toLowerCase().includes("popia") || (tpl.namaProduk || "").toLowerCase().includes("rolls");
-      const companyName = tpl.namaSyarikat || tpl.namaPerniagaan || currentUser?.companyName || "SCHOOL ENTERPRISE";
+      const companyName = tpl.namaSyarikat || tpl.namaPerniagaan || "SCHOOL ENTERPRISE";
       const unit = isPopia
         ? (currentLang === "en" ? "rolls" : "batang")
         : formatUnitLabel(tpl.konfigurasi?.unitProduk, currentLang);
@@ -517,16 +585,7 @@ export default function App() {
     const savedActiveId = localStorage.getItem("pengekosan_active_product_id") || "popia-cabonara";
     setActiveProductId(savedActiveId);
 
-    // If an active authenticated session exists, restore their isolated company database
-    if (currentUser) {
-      loadCompanyDatabase(
-        currentUser.companyName || config.namaSyarikat,
-        currentUser.username,
-        currentUser.id,
-        currentUser.dbKey,
-        Boolean(isDevSuperuser || userRole === "developer")
-      );
-    } else {
+    {
       const activeTpl = migratedTemplates.find(t => t.id === savedActiveId) || migratedTemplates[0];
       if (activeTpl) {
         const savedConfig = localStorage.getItem("pengekosan_config");
@@ -707,6 +766,15 @@ export default function App() {
         }
         pushCompanyDbToServer(dbKey, payload, true).catch(() => {});
       }
+      if (pendingFirestoreSyncRef.current) {
+        const { dbKey, payload } = pendingFirestoreSyncRef.current;
+        pendingFirestoreSyncRef.current = null;
+        if (firestoreSyncTimerRef.current) {
+          clearTimeout(firestoreSyncTimerRef.current);
+          firestoreSyncTimerRef.current = null;
+        }
+        syncCompanyToFirestore(dbKey, { ...payload, dbKey }, dbKey).catch(() => {});
+      }
     };
     const handleVisibilityChange = () => {
       if (document.visibilityState === "hidden") {
@@ -720,6 +788,9 @@ export default function App() {
       window.removeEventListener("pagehide", flushPendingSync);
       window.removeEventListener("beforeunload", flushPendingSync);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
+      if (autoSaveBadgeTimerRef.current) clearTimeout(autoSaveBadgeTimerRef.current);
+      if (dbSyncTimerRef.current) clearTimeout(dbSyncTimerRef.current);
+      if (firestoreSyncTimerRef.current) clearTimeout(firestoreSyncTimerRef.current);
     };
   }, []);
 
@@ -746,19 +817,55 @@ export default function App() {
     if (persistLocalCache) {
       delete compDb.isFallbackSeed;
     }
-    if (!compDb.config) {
-      compDb.config = { ...config, kataLaluanLogMasuk: "" };
-    }
-    if (!compDb.config.currency || compDb.config.currency === "$") {
-      compDb.config.currency = "RM";
+
+    const templateList = Array.isArray(compDb.templates) ? compDb.templates : [];
+    const activeTplId =
+      compDb.activeProductId && templateList.some((tpl) => tpl.id === compDb.activeProductId)
+        ? compDb.activeProductId
+        : templateList[0]?.id || compDb.activeProductId || "product-1";
+    const matchedActiveTpl = templateList.find((tpl) => tpl.id === activeTplId) || templateList[0];
+
+    const resolvedConfigBase: KonfigurasiSistem = {
+      ...(matchedActiveTpl?.konfigurasi || config),
+      ...(compDb.config || {}),
+    };
+    if (!resolvedConfigBase.currency || resolvedConfigBase.currency === "$") {
+      resolvedConfigBase.currency = "RM";
     }
     compDb.config = {
-      ...compDb.config,
+      ...resolvedConfigBase,
       ...(resolvedAuthUsername ? { usernameLogMasuk: resolvedAuthUsername } : {}),
       kataLaluanLogMasuk: "",
     };
-    const activeTplId = compDb.activeProductId || compDb.templates?.[0]?.id;
-    compDb.templates = (compDb.templates || []).map((tpl) => {
+
+    const resolvedBahan = Array.isArray(compDb.bahanMentah)
+      ? compDb.bahanMentah
+      : Array.isArray(matchedActiveTpl?.bahanMentah)
+        ? matchedActiveTpl.bahanMentah
+        : [];
+    const resolvedBuruh = Array.isArray(compDb.buruhLangsung)
+      ? compDb.buruhLangsung
+      : Array.isArray(matchedActiveTpl?.buruhLangsung)
+        ? matchedActiveTpl.buruhLangsung
+        : [];
+    const resolvedOHB = Array.isArray(compDb.overheadBerubah)
+      ? compDb.overheadBerubah
+      : Array.isArray(matchedActiveTpl?.overheadBerubah)
+        ? matchedActiveTpl.overheadBerubah
+        : [];
+    const resolvedOHT = Array.isArray(compDb.overheadTetap)
+      ? compDb.overheadTetap
+      : Array.isArray(matchedActiveTpl?.overheadTetap)
+        ? matchedActiveTpl.overheadTetap
+        : [];
+
+    compDb.activeProductId = activeTplId;
+    compDb.bahanMentah = resolvedBahan;
+    compDb.buruhLangsung = resolvedBuruh;
+    compDb.overheadBerubah = resolvedOHB;
+    compDb.overheadTetap = resolvedOHT;
+
+    compDb.templates = templateList.map((tpl) => {
       const baseKonfig = {
         ...tpl.konfigurasi,
         currency: !tpl.konfigurasi?.currency || tpl.konfigurasi.currency === "$" ? "RM" : tpl.konfigurasi.currency,
@@ -770,12 +877,12 @@ export default function App() {
           ...tpl,
           konfigurasi: {
             ...baseKonfig,
-            hargaJualanStandard: compDb.config.hargaJualanStandard ?? baseKonfig.hargaJualanStandard,
-            hargaJualanSebenar: compDb.config.hargaJualanSebenar ?? baseKonfig.hargaJualanSebenar,
-            sasaranKuantitiStandard: compDb.config.sasaranKuantitiStandard ?? baseKonfig.sasaranKuantitiStandard,
-            kuantitiSebenarDijual: compDb.config.kuantitiSebenarDijual ?? baseKonfig.kuantitiSebenarDijual,
-            saizBatchSimulasi: compDb.config.saizBatchSimulasi ?? baseKonfig.saizBatchSimulasi,
+            ...compDb.config,
           },
+          bahanMentah: resolvedBahan,
+          buruhLangsung: resolvedBuruh,
+          overheadBerubah: resolvedOHB,
+          overheadTetap: resolvedOHT,
         };
       }
       return {
@@ -784,13 +891,23 @@ export default function App() {
       };
     });
 
+    latestStateRef.current = {
+      config: compDb.config,
+      bahanMentah: resolvedBahan,
+      buruhLangsung: resolvedBuruh,
+      overheadBerubah: resolvedOHB,
+      overheadTetap: resolvedOHT,
+      templates: compDb.templates,
+      activeProductId: compDb.activeProductId,
+    };
+
     setTemplates(compDb.templates);
     setActiveProductId(compDb.activeProductId);
     setConfig(compDb.config);
-    setBahanMentah(compDb.bahanMentah || []);
-    setBuruhLangsung(compDb.buruhLangsung || []);
-    setOverheadBerubah(compDb.overheadBerubah || []);
-    setOverheadTetap(compDb.overheadTetap || []);
+    setBahanMentah(resolvedBahan);
+    setBuruhLangsung(resolvedBuruh);
+    setOverheadBerubah(resolvedOHB);
+    setOverheadTetap(resolvedOHT);
 
     try {
       if (persistLocalCache) {
@@ -799,10 +916,10 @@ export default function App() {
       localStorage.setItem("pengekosan_templates", JSON.stringify(compDb.templates));
       localStorage.setItem("pengekosan_active_product_id", compDb.activeProductId);
       localStorage.setItem("pengekosan_config", JSON.stringify(compDb.config));
-      localStorage.setItem("pengekosan_bahan", JSON.stringify(compDb.bahanMentah || []));
-      localStorage.setItem("pengekosan_buruh", JSON.stringify(compDb.buruhLangsung || []));
-      localStorage.setItem("pengekosan_ohb", JSON.stringify(compDb.overheadBerubah || []));
-      localStorage.setItem("pengekosan_oht", JSON.stringify(compDb.overheadTetap || []));
+      localStorage.setItem("pengekosan_bahan", JSON.stringify(resolvedBahan));
+      localStorage.setItem("pengekosan_buruh", JSON.stringify(resolvedBuruh));
+      localStorage.setItem("pengekosan_ohb", JSON.stringify(resolvedOHB));
+      localStorage.setItem("pengekosan_oht", JSON.stringify(resolvedOHT));
     } catch (e) {
       console.warn("[SmartCost DB] Storage write warning:", e);
     }
@@ -918,13 +1035,20 @@ export default function App() {
       compDb &&
       (compDb.activeProductId === "popia-cabonara" ||
         compDb.activeProductId === "school-enterprise-primary-product");
+    const isStaleDec8SabaideeSeed =
+      isSabaideeSeedUser &&
+      !isRecreatedEmptyDefault &&
+      compDb &&
+      (compDb as any).seedTag === "sabaidee_mee_celup_v2" &&
+      compDb.updatedAt === "2026-12-08T19:20:00.000Z";
 
     const hadValidLocalDb = Boolean(
       compDb &&
       !isSeedOnlyLocal &&
       Array.isArray(compDb.templates) &&
       compDb.templates.length > 0 &&
-      !isLegacyPopiaInSabaideeDb
+      !isLegacyPopiaInSabaideeDb &&
+      !isStaleDec8SabaideeSeed
     );
 
     if (!hadValidLocalDb) {
@@ -1106,6 +1230,7 @@ export default function App() {
                   !hadValidLocalDb ||
                   isSeedOnlyLocal ||
                   isLegacyPopiaInSabaideeDb ||
+                  isStaleDec8SabaideeSeed ||
                   !Number.isFinite(localUpdatedMs) ||
                   serverUpdatedMs >= localUpdatedMs;
 
@@ -1117,7 +1242,9 @@ export default function App() {
               } else if (!body?.found && (hadValidLocalDb || isSabaideeSeedUser || isDefaultAdminDemo)) {
                 const seededToPersist = {
                   ...normalizedInitialDb,
-                  updatedAt: new Date().toISOString(),
+                  updatedAt: hadValidLocalDb
+                    ? (normalizedInitialDb?.updatedAt || new Date().toISOString())
+                    : (normalizedInitialDb?.updatedAt || "2025-01-01T00:00:00.000Z"),
                 };
                 delete (seededToPersist as any).isFallbackSeed;
                 normalizeAndApplyCompanyDb(seededToPersist, targetDbKey, resolvedAuthUsername, true);
@@ -1136,7 +1263,17 @@ export default function App() {
       fetchCompanyFromFirestore(targetDbKey, companyName).then((remoteData) => {
         if (dbLoadSeqRef.current !== loadSeq) return;
         if (remoteData && Array.isArray(remoteData.templates) && remoteData.templates.length > 0) {
-          if (!hadValidLocalDb) {
+          const localUpdatedStr = (normalizedInitialDb as any)?.updatedAt || "";
+          const localUpdatedMs = localUpdatedStr ? Date.parse(localUpdatedStr) : 0;
+          const remoteUpdatedMs = remoteData.updatedAt ? Date.parse(remoteData.updatedAt) : 0;
+          const shouldHydrateFromCloud =
+            !hadValidLocalDb ||
+            isSeedOnlyLocal ||
+            isLegacyPopiaInSabaideeDb ||
+            isStaleDec8SabaideeSeed ||
+            (Number.isFinite(remoteUpdatedMs) &&
+              remoteUpdatedMs > (Number.isFinite(localUpdatedMs) ? localUpdatedMs : 0));
+          if (shouldHydrateFromCloud) {
             normalizeAndApplyCompanyDb(remoteData as any, targetDbKey, resolvedAuthUsername, true);
           }
         }
@@ -1144,6 +1281,19 @@ export default function App() {
         console.warn("[SmartCost] Firestore fetch notice:", e);
       });
     }
+  };
+
+  const markAutoSaved = (saveSeq: number) => {
+    if (autoSaveSeqRef.current !== saveSeq) return;
+    setAutoSaveStatus("saved");
+    if (autoSaveBadgeTimerRef.current) {
+      clearTimeout(autoSaveBadgeTimerRef.current);
+    }
+    autoSaveBadgeTimerRef.current = setTimeout(() => {
+      if (autoSaveSeqRef.current === saveSeq) {
+        setAutoSaveStatus("idle");
+      }
+    }, 3200);
   };
 
   const saveStateToLocalStorage = (
@@ -1156,20 +1306,28 @@ export default function App() {
     actId?: string,
     immediateServerSync = false
   ): Promise<boolean> => {
+    const saveSeq = ++autoSaveSeqRef.current;
+    if (autoSaveBadgeTimerRef.current) {
+      clearTimeout(autoSaveBadgeTimerRef.current);
+      autoSaveBadgeTimerRef.current = null;
+    }
+    setAutoSaveStatus("saving");
+
     const safeConfigForStorage: KonfigurasiSistem = { ...c, kataLaluanLogMasuk: "" };
-    const nextTemplates = updatedTemplates || templates;
-    const nextActiveId = actId || activeProductId;
+    const snap = latestStateRef.current;
+    const nextTemplates = updatedTemplates || snap.templates;
+    const nextActiveId = actId || snap.activeProductId;
+    const nowIso = new Date().toISOString();
+
     try {
       localStorage.setItem("pengekosan_config", JSON.stringify(safeConfigForStorage));
       localStorage.setItem("pengekosan_bahan", JSON.stringify(bm));
       localStorage.setItem("pengekosan_buruh", JSON.stringify(bl));
       localStorage.setItem("pengekosan_ohb", JSON.stringify(ob));
       localStorage.setItem("pengekosan_oht", JSON.stringify(ot));
-      if (updatedTemplates) {
-        localStorage.setItem("pengekosan_templates", JSON.stringify(updatedTemplates));
-      }
-      if (actId) {
-        localStorage.setItem("pengekosan_active_product_id", actId);
+      localStorage.setItem("pengekosan_templates", JSON.stringify(nextTemplates));
+      if (nextActiveId) {
+        localStorage.setItem("pengekosan_active_product_id", nextActiveId);
       }
     } catch (e) {
       console.warn("[SmartCost DB] Storage write warning:", e);
@@ -1181,7 +1339,7 @@ export default function App() {
       const devDb = {
         version: "2.0",
         companyName: isDevInspectingOtherDb ? `SANDBOX PEMBANGUN (Ujian: ${c.namaSyarikat})` : "SANDBOX PEMBANGUN",
-        updatedAt: new Date().toISOString(),
+        updatedAt: nowIso,
         templates: nextTemplates,
         activeProductId: nextActiveId,
         config: safeConfigForStorage,
@@ -1197,10 +1355,11 @@ export default function App() {
       } catch (e) {
         console.error("Gagal simpan ke sandbox pembangun:", e);
       }
+      markAutoSaved(saveSeq);
       return Promise.resolve(true);
     }
 
-    const compName = c.namaSyarikat || config.namaSyarikat || "SCHOOL ENTERPRISE";
+    const compName = c.namaSyarikat || snap.config.namaSyarikat || "SCHOOL ENTERPRISE";
     const dbKey =
       currentUser?.dbKey ||
       (currentUser?.id && currentUser.id !== "admin-default" && currentUser.id !== "dev-master"
@@ -1210,7 +1369,7 @@ export default function App() {
     const compDb = {
       version: "2.0",
       companyName: compName,
-      updatedAt: new Date().toISOString(),
+      updatedAt: nowIso,
       templates: nextTemplates,
       activeProductId: nextActiveId,
       config: safeConfigForStorage,
@@ -1226,8 +1385,27 @@ export default function App() {
       if (currentUser?.dbKey && currentUser.dbKey !== canonicalDbKey && !activeDbKeyRef.current) {
         localStorage.setItem(currentUser.dbKey, JSON.stringify(compDb));
       }
-      // Seamlessly sync to Firebase Firestore cloud database strictly keyed by canonicalDbKey
-      syncCompanyToFirestore(canonicalDbKey, { ...compDb, dbKey: canonicalDbKey }, canonicalDbKey).catch(console.error);
+
+      // Quota-efficient debounced Firestore sync (>= 1200ms) or immediate on explicit/import actions
+      if (auth.currentUser) {
+        if (firestoreSyncTimerRef.current) {
+          clearTimeout(firestoreSyncTimerRef.current);
+          firestoreSyncTimerRef.current = null;
+        }
+        if (immediateServerSync) {
+          pendingFirestoreSyncRef.current = null;
+          syncCompanyToFirestore(canonicalDbKey, { ...compDb, dbKey: canonicalDbKey }, canonicalDbKey).catch(() => {});
+        } else {
+          pendingFirestoreSyncRef.current = { dbKey: canonicalDbKey, payload: compDb };
+          firestoreSyncTimerRef.current = setTimeout(() => {
+            firestoreSyncTimerRef.current = null;
+            const pending = pendingFirestoreSyncRef.current;
+            if (!pending) return;
+            pendingFirestoreSyncRef.current = null;
+            syncCompanyToFirestore(pending.dbKey, { ...pending.payload, dbKey: pending.dbKey }, pending.dbKey).catch(() => {});
+          }, 1200);
+        }
+      }
 
       // Authoritative server DB sync so other browsers/devices stay up to date
       if (isLoggedIn && userRole !== "auditor") {
@@ -1237,13 +1415,23 @@ export default function App() {
         }
         if (immediateServerSync) {
           pendingServerSyncRef.current = null;
-          return pushCompanyDbToServer(canonicalDbKey, compDb);
+          return pushCompanyDbToServer(canonicalDbKey, compDb).finally(() => {
+            markAutoSaved(saveSeq);
+          });
         }
         pendingServerSyncRef.current = { dbKey: canonicalDbKey, payload: compDb };
         dbSyncTimerRef.current = setTimeout(() => {
-          pushCompanyDbToServer(canonicalDbKey, compDb).catch(() => {});
-        }, 150);
+          dbSyncTimerRef.current = null;
+          pushCompanyDbToServer(canonicalDbKey, compDb)
+            .catch(() => false)
+            .finally(() => {
+              markAutoSaved(saveSeq);
+            });
+        }, 200);
+        return Promise.resolve(true);
       }
+
+      markAutoSaved(saveSeq);
       return Promise.resolve(true);
     } catch (e) {
       console.warn("[SmartCost DB] Gagal menyimpan ke pangkalan data syarikat:", e);
@@ -1348,7 +1536,31 @@ export default function App() {
   // Export company database file (.json)
   const handleExportCompanyDb = () => {
     const compName = config.namaSyarikat || "SCHOOL ENTERPRISE";
-    const dbKey = getCompanyDbKey(compName);
+    const dbKey = activeDbKeyRef.current || activeLoadedDbKey || getCompanyDbKey(compName);
+    const safeConfig: KonfigurasiSistem = { ...config, kataLaluanLogMasuk: "" };
+    const syncedTemplates = (templates || []).map((tpl) => {
+      const sanitizedKonfig: KonfigurasiSistem = {
+        ...tpl.konfigurasi,
+        kataLaluanLogMasuk: "",
+      };
+      if (tpl.id === activeProductId) {
+        return {
+          ...tpl,
+          namaPerniagaan: compName,
+          namaSyarikat: compName,
+          namaProduk: safeConfig.namaProduk || tpl.namaProduk,
+          konfigurasi: safeConfig,
+          bahanMentah,
+          buruhLangsung,
+          overheadBerubah,
+          overheadTetap,
+        };
+      }
+      return {
+        ...tpl,
+        konfigurasi: sanitizedKonfig,
+      };
+    });
 
     const companyDb: CompanyDatabaseFile = {
       version: "2.0",
@@ -1356,9 +1568,9 @@ export default function App() {
       companyName: compName,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
-      templates,
+      templates: syncedTemplates,
       activeProductId,
-      config,
+      config: safeConfig,
       bahanMentah,
       buruhLangsung,
       overheadBerubah,
@@ -1371,30 +1583,150 @@ export default function App() {
     const link = document.createElement("a");
     link.href = url;
     const sanitizedFileName = compName.toLowerCase().replace(/[^a-z0-9]/g, "_");
-    link.download = `database_syarikat_${sanitizedFileName}.json`;
+    link.download = `smartcost_${sanitizedFileName}_${new Date().toISOString().slice(0, 10)}.json`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
+
+    showToast(
+      systemLang === "en"
+        ? `Exported "${compName}" JSON successfully.`
+        : `Data JSON "${compName}" berjaya dieksport.`,
+      "success"
+    );
   };
 
-  // Import company database file (.json)
-  const handleImportCompanyDb = (dbFile: CompanyDatabaseFile) => {
-    const compName = dbFile.config?.namaSyarikat || dbFile.companyName || t.app.importedCompany;
-    const dbKey = getCompanyDbKey(compName);
+  // Import company database file (.json) cleanly across environments
+  const handleImportCompanyDb = (rawDbFile: CompanyDatabaseFile) => {
+    const rawTemplates = Array.isArray(rawDbFile?.templates) ? rawDbFile.templates : [];
+    const fallbackConfig = rawDbFile?.config || rawTemplates[0]?.konfigurasi || config;
+    const compName =
+      rawDbFile?.config?.namaSyarikat ||
+      rawDbFile?.companyName ||
+      fallbackConfig?.namaSyarikat ||
+      config.namaSyarikat ||
+      t.app.importedCompany;
 
-    setTemplates(dbFile.templates);
-    setActiveProductId(dbFile.activeProductId);
-    setConfig(dbFile.config);
-    setBahanMentah(dbFile.bahanMentah);
-    setBuruhLangsung(dbFile.buruhLangsung);
-    setOverheadBerubah(dbFile.overheadBerubah);
-    setOverheadTetap(dbFile.overheadTetap);
+    const normalizedTemplates: TemplatPerniagaan[] =
+      rawTemplates.length > 0
+        ? rawTemplates
+        : [
+            {
+              id: rawDbFile?.activeProductId || activeProductId || `product-${Date.now()}`,
+              namaPerniagaan: compName,
+              namaSyarikat: compName,
+              namaProduk: fallbackConfig?.namaProduk || "Mee Celup",
+              konfigurasi: fallbackConfig,
+              bahanMentah: Array.isArray(rawDbFile?.bahanMentah) ? rawDbFile.bahanMentah : bahanMentah,
+              buruhLangsung: Array.isArray(rawDbFile?.buruhLangsung) ? rawDbFile.buruhLangsung : buruhLangsung,
+              overheadBerubah: Array.isArray(rawDbFile?.overheadBerubah) ? rawDbFile.overheadBerubah : overheadBerubah,
+              overheadTetap: Array.isArray(rawDbFile?.overheadTetap) ? rawDbFile.overheadTetap : overheadTetap,
+            },
+          ];
 
-    localStorage.setItem(dbKey, JSON.stringify(dbFile));
-    if (currentUser) {
+    const resolvedActiveId =
+      rawDbFile?.activeProductId && normalizedTemplates.some((tpl) => tpl.id === rawDbFile.activeProductId)
+        ? rawDbFile.activeProductId
+        : normalizedTemplates[0].id;
+    const activeTpl = normalizedTemplates.find((tpl) => tpl.id === resolvedActiveId) || normalizedTemplates[0];
+
+    const importedBahan = Array.isArray(rawDbFile?.bahanMentah)
+      ? rawDbFile.bahanMentah
+      : Array.isArray(activeTpl?.bahanMentah)
+        ? activeTpl.bahanMentah
+        : [];
+    const importedBuruh = Array.isArray(rawDbFile?.buruhLangsung)
+      ? rawDbFile.buruhLangsung
+      : Array.isArray(activeTpl?.buruhLangsung)
+        ? activeTpl.buruhLangsung
+        : [];
+    const importedOHB = Array.isArray(rawDbFile?.overheadBerubah)
+      ? rawDbFile.overheadBerubah
+      : Array.isArray(activeTpl?.overheadBerubah)
+        ? activeTpl.overheadBerubah
+        : [];
+    const importedOHT = Array.isArray(rawDbFile?.overheadTetap)
+      ? rawDbFile.overheadTetap
+      : Array.isArray(activeTpl?.overheadTetap)
+        ? activeTpl.overheadTetap
+        : [];
+
+    const importedConfig: KonfigurasiSistem = {
+      ...(activeTpl?.konfigurasi || config),
+      ...(rawDbFile?.config || {}),
+      namaSyarikat: compName,
+      kataLaluanLogMasuk: "",
+    };
+
+    const targetDbKey =
+      activeDbKeyRef.current ||
+      activeLoadedDbKey ||
+      currentUser?.dbKey ||
+      getCompanyDbKey(compName);
+    const nowIso = new Date().toISOString();
+
+    const normalizedDb = normalizeAndApplyCompanyDb(
+      {
+        version: rawDbFile?.version || "2.0",
+        companyName: compName,
+        updatedAt: nowIso,
+        templates: normalizedTemplates,
+        activeProductId: resolvedActiveId,
+        config: importedConfig,
+        bahanMentah: importedBahan,
+        buruhLangsung: importedBuruh,
+        overheadBerubah: importedOHB,
+        overheadTetap: importedOHT,
+      },
+      targetDbKey,
+      currentUser?.username || importedConfig.usernameLogMasuk || "",
+      true
+    );
+
+    if (currentUser && !isDevSuperuser) {
       setCurrentUser((prev) => (prev ? { ...prev, companyName: compName } : null));
     }
+
+    saveStateToLocalStorage(
+      normalizedDb.config,
+      normalizedDb.bahanMentah,
+      normalizedDb.buruhLangsung,
+      normalizedDb.overheadBerubah,
+      normalizedDb.overheadTetap,
+      normalizedDb.templates,
+      normalizedDb.activeProductId,
+      true
+    ).catch(() => {});
+
+    showToast(
+      systemLang === "en"
+        ? `Imported "${compName}" JSON and synchronized all figures.`
+        : `Fail JSON "${compName}" berjaya diimport dan disegerakkan.`,
+      "success"
+    );
+  };
+
+  const handleQuickJsonFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    const readRes = await validateAndReadJsonFile(file, systemLang === "en" ? "en" : "ms");
+    if (readRes.ok === false) {
+      showToast(readRes.error, "error");
+      return;
+    }
+    const parsed = readRes.data as any;
+    if (!parsed || typeof parsed !== "object" || (!Array.isArray(parsed.templates) && !parsed.config)) {
+      showToast(
+        systemLang === "en"
+          ? "Invalid SmartCost JSON file format."
+          : "Format fail JSON SmartCost tidak sah.",
+        "error"
+      );
+      return;
+    }
+    handleImportCompanyDb(parsed as CompanyDatabaseFile);
   };
 
   const syncActiveStateToTemplates = (
@@ -1436,11 +1768,20 @@ export default function App() {
         }
       };
     });
+    latestStateRef.current = {
+      config: c,
+      bahanMentah: bm,
+      buruhLangsung: bl,
+      overheadBerubah: ob,
+      overheadTetap: ot,
+      templates: updated,
+      activeProductId: activeId,
+    };
     setTemplates(updated);
     return saveStateToLocalStorage(c, bm, bl, ob, ot, updated, activeId, immediateServerSync);
   };
 
-  // State update handlers
+  // State update handlers (all read & compose atomically via latestStateRef so sequential calls never overwrite each other)
   const handleUpdateConfig = (newConfig: KonfigurasiSistem) => {
     if (userRole !== "admin" && userRole !== "developer" && !roleDef.canEditSettings) {
       showToast(systemLang === "en"
@@ -1448,6 +1789,7 @@ export default function App() {
         : "Hanya Pentadbir Sistem (Admin) yang dibenarkan mengubah konfigurasi atau fungsi sistem!", "error");
       return;
     }
+    const snap = latestStateRef.current;
     const finalBusinessName = newConfig.namaSyarikat || "SCHOOL ENTERPRISE";
     const updatedConfig = { ...newConfig, namaSyarikat: finalBusinessName };
     if (newConfig.language) {
@@ -1455,27 +1797,71 @@ export default function App() {
       setStoredLanguage(newConfig.language);
     }
     setConfig(updatedConfig);
-    syncActiveStateToTemplates(updatedConfig, bahanMentah, buruhLangsung, overheadBerubah, overheadTetap, templates, activeProductId);
+    syncActiveStateToTemplates(
+      updatedConfig,
+      snap.bahanMentah,
+      snap.buruhLangsung,
+      snap.overheadBerubah,
+      snap.overheadTetap,
+      snap.templates,
+      snap.activeProductId
+    );
   };
 
   const handleUpdateBahanMentah = (items: BahanMentah[]) => {
+    const snap = latestStateRef.current;
     setBahanMentah(items);
-    syncActiveStateToTemplates(config, items, buruhLangsung, overheadBerubah, overheadTetap, templates, activeProductId);
+    syncActiveStateToTemplates(
+      snap.config,
+      items,
+      snap.buruhLangsung,
+      snap.overheadBerubah,
+      snap.overheadTetap,
+      snap.templates,
+      snap.activeProductId
+    );
   };
 
   const handleUpdateBuruhLangsung = (items: BuruhLangsung[]) => {
+    const snap = latestStateRef.current;
     setBuruhLangsung(items);
-    syncActiveStateToTemplates(config, bahanMentah, items, overheadBerubah, overheadTetap, templates, activeProductId);
+    syncActiveStateToTemplates(
+      snap.config,
+      snap.bahanMentah,
+      items,
+      snap.overheadBerubah,
+      snap.overheadTetap,
+      snap.templates,
+      snap.activeProductId
+    );
   };
 
   const handleUpdateOverheadBerubah = (items: OverheadBerubah[]) => {
+    const snap = latestStateRef.current;
     setOverheadBerubah(items);
-    syncActiveStateToTemplates(config, bahanMentah, buruhLangsung, items, overheadTetap, templates, activeProductId);
+    syncActiveStateToTemplates(
+      snap.config,
+      snap.bahanMentah,
+      snap.buruhLangsung,
+      items,
+      snap.overheadTetap,
+      snap.templates,
+      snap.activeProductId
+    );
   };
 
   const handleUpdateOverheadTetap = (items: OverheadTetap[]) => {
+    const snap = latestStateRef.current;
     setOverheadTetap(items);
-    syncActiveStateToTemplates(config, bahanMentah, buruhLangsung, overheadBerubah, items, templates, activeProductId);
+    syncActiveStateToTemplates(
+      snap.config,
+      snap.bahanMentah,
+      snap.buruhLangsung,
+      snap.overheadBerubah,
+      items,
+      snap.templates,
+      snap.activeProductId
+    );
   };
 
   const handleUpdateSalesConfig = (
@@ -1493,25 +1879,27 @@ export default function App() {
     if (!activeDef.canEditDailyData && userRole !== "admin" && userRole !== "developer") {
       return;
     }
+    const snap = latestStateRef.current;
+    const prevCfg = snap.config;
     const nextStdQty =
       partial.sasaranKuantitiStandard !== undefined
         ? Math.max(0, Number.isFinite(partial.sasaranKuantitiStandard) ? partial.sasaranKuantitiStandard : 0)
-        : config.sasaranKuantitiStandard;
+        : prevCfg.sasaranKuantitiStandard;
     const nextActQty =
       partial.kuantitiSebenarDijual !== undefined
         ? Math.max(0, Number.isFinite(partial.kuantitiSebenarDijual) ? partial.kuantitiSebenarDijual : 0)
-        : config.kuantitiSebenarDijual;
+        : prevCfg.kuantitiSebenarDijual;
     const nextStdPrice =
       partial.hargaJualanStandard !== undefined
         ? Math.max(0, Number.isFinite(partial.hargaJualanStandard) ? partial.hargaJualanStandard : 0)
-        : config.hargaJualanStandard;
+        : prevCfg.hargaJualanStandard;
     const nextActPrice =
       partial.hargaJualanSebenar !== undefined
         ? Math.max(0, Number.isFinite(partial.hargaJualanSebenar) ? partial.hargaJualanSebenar : 0)
-        : config.hargaJualanSebenar;
+        : prevCfg.hargaJualanSebenar;
 
     const updatedConfig: KonfigurasiSistem = {
-      ...config,
+      ...prevCfg,
       sasaranKuantitiStandard: nextStdQty,
       kuantitiSebenarDijual: nextActQty,
       hargaJualanStandard: nextStdPrice,
@@ -1520,12 +1908,12 @@ export default function App() {
     setConfig(updatedConfig);
     syncActiveStateToTemplates(
       updatedConfig,
-      bahanMentah,
-      buruhLangsung,
-      overheadBerubah,
-      overheadTetap,
-      templates,
-      activeProductId
+      snap.bahanMentah,
+      snap.buruhLangsung,
+      snap.overheadBerubah,
+      snap.overheadTetap,
+      snap.templates,
+      snap.activeProductId
     );
   };
 
@@ -1534,23 +1922,24 @@ export default function App() {
     if (!activeDef.canEditDailyData && userRole !== "admin" && userRole !== "developer") {
       return Promise.resolve(false);
     }
+    const snap = latestStateRef.current;
     const cleanVal = Math.max(
       0.01,
       Number.isFinite(nextBatchSize) ? Math.round(nextBatchSize * 10000) / 10000 : 1
     );
     const updatedConfig: KonfigurasiSistem = {
-      ...config,
+      ...snap.config,
       saizBatchSimulasi: cleanVal,
     };
     setConfig(updatedConfig);
     return syncActiveStateToTemplates(
       updatedConfig,
-      bahanMentah,
-      buruhLangsung,
-      overheadBerubah,
-      overheadTetap,
-      templates,
-      activeProductId,
+      snap.bahanMentah,
+      snap.buruhLangsung,
+      snap.overheadBerubah,
+      snap.overheadTetap,
+      snap.templates,
+      snap.activeProductId,
       immediate
     );
   };
@@ -1560,19 +1949,20 @@ export default function App() {
     if (!activeDef.canEditDailyData && userRole !== "admin" && userRole !== "developer") {
       return;
     }
+    const snap = latestStateRef.current;
     const updatedConfig: KonfigurasiSistem = {
-      ...config,
+      ...snap.config,
       storeComparison: updatedStoreComparison,
     };
     setConfig(updatedConfig);
     syncActiveStateToTemplates(
       updatedConfig,
-      bahanMentah,
-      buruhLangsung,
-      overheadBerubah,
-      overheadTetap,
-      templates,
-      activeProductId
+      snap.bahanMentah,
+      snap.buruhLangsung,
+      snap.overheadBerubah,
+      snap.overheadTetap,
+      snap.templates,
+      snap.activeProductId
     );
   };
 
@@ -1589,50 +1979,58 @@ export default function App() {
         localStorage.setItem("pengekosan_active_product_id", tplId);
       } catch {}
 
-      const currentNamaSyarikat = config.namaSyarikat || "SCHOOL ENTERPRISE";
+      const snap = latestStateRef.current;
+      const currentNamaSyarikat = snap.config.namaSyarikat || "SCHOOL ENTERPRISE";
       const targetConfig = {
         ...targetTpl.konfigurasi,
         namaSyarikat: currentNamaSyarikat,
-        usernameLogMasuk: currentUser?.username || config.usernameLogMasuk || targetTpl.konfigurasi.usernameLogMasuk,
+        usernameLogMasuk: currentUser?.username || snap.config.usernameLogMasuk || targetTpl.konfigurasi.usernameLogMasuk,
         kataLaluanLogMasuk: "",
-        storeComparison: config.storeComparison || targetTpl.konfigurasi.storeComparison,
+        storeComparison: targetTpl.konfigurasi.storeComparison || snap.config.storeComparison,
+      };
+
+      const nextBahan = [...targetTpl.bahanMentah];
+      const nextBuruh = [...targetTpl.buruhLangsung];
+      const nextOHB = [...targetTpl.overheadBerubah];
+      const nextOHT = [...targetTpl.overheadTetap];
+
+      latestStateRef.current = {
+        config: targetConfig,
+        bahanMentah: nextBahan,
+        buruhLangsung: nextBuruh,
+        overheadBerubah: nextOHB,
+        overheadTetap: nextOHT,
+        templates: currentTemplatesList,
+        activeProductId: tplId,
       };
 
       setConfig(targetConfig);
-      setBahanMentah([ ...targetTpl.bahanMentah ]);
-      setBuruhLangsung([ ...targetTpl.buruhLangsung ]);
-      setOverheadBerubah([ ...targetTpl.overheadBerubah ]);
-      setOverheadTetap([ ...targetTpl.overheadTetap ]);
+      setBahanMentah(nextBahan);
+      setBuruhLangsung(nextBuruh);
+      setOverheadBerubah(nextOHB);
+      setOverheadTetap(nextOHT);
 
       saveStateToLocalStorage(
         targetConfig,
-        targetTpl.bahanMentah,
-        targetTpl.buruhLangsung,
-        targetTpl.overheadBerubah,
-        targetTpl.overheadTetap,
+        nextBahan,
+        nextBuruh,
+        nextOHB,
+        nextOHT,
         currentTemplatesList,
-        tplId
+        tplId,
+        true
       );
     }
   };
 
   const handleActivateProduct = (tplId: string) => {
-    handleActivateProductInList(tplId, templates);
+    handleActivateProductInList(tplId, latestStateRef.current.templates);
     setActiveTab("dashboard");
   };
 
   const handleAddProduct = (newTemplate: TemplatPerniagaan) => {
-    const updated = [...templates, newTemplate];
+    const updated = [...latestStateRef.current.templates, newTemplate];
     setTemplates(updated);
-    saveStateToLocalStorage(
-      newTemplate.konfigurasi,
-      newTemplate.bahanMentah,
-      newTemplate.buruhLangsung,
-      newTemplate.overheadBerubah,
-      newTemplate.overheadTetap,
-      updated,
-      newTemplate.id
-    );
     handleActivateProductInList(newTemplate.id, updated);
     setSuccessBanner({
       title: systemLang === "en" ? "Product Created Successfully" : "Produk Berjaya Ditambah",
@@ -1654,13 +2052,23 @@ export default function App() {
         : "Hanya Pentadbir Sistem (Admin) yang dibenarkan memadam menu produk!", "error");
       return;
     }
-    const tplToDelete = templates.find(t => t.id === tplId);
-    const updated = templates.filter(t => t.id !== tplId);
+    const snap = latestStateRef.current;
+    const tplToDelete = snap.templates.find(t => t.id === tplId);
+    const updated = snap.templates.filter(t => t.id !== tplId);
 
     if (updated.length > 0) {
       setTemplates(updated);
-      if (activeProductId === tplId) {
+      if (snap.activeProductId === tplId) {
         const nextTpl = updated[0];
+        latestStateRef.current = {
+          config: nextTpl.konfigurasi,
+          bahanMentah: nextTpl.bahanMentah,
+          buruhLangsung: nextTpl.buruhLangsung,
+          overheadBerubah: nextTpl.overheadBerubah,
+          overheadTetap: nextTpl.overheadTetap,
+          templates: updated,
+          activeProductId: nextTpl.id,
+        };
         setActiveProductId(nextTpl.id);
         setConfig(nextTpl.konfigurasi);
         setBahanMentah(nextTpl.bahanMentah);
@@ -1674,17 +2082,20 @@ export default function App() {
           nextTpl.overheadBerubah,
           nextTpl.overheadTetap,
           updated,
-          nextTpl.id
+          nextTpl.id,
+          true
         );
       } else {
+        latestStateRef.current = { ...snap, templates: updated };
         saveStateToLocalStorage(
-          config,
-          bahanMentah,
-          buruhLangsung,
-          overheadBerubah,
-          overheadTetap,
+          snap.config,
+          snap.bahanMentah,
+          snap.buruhLangsung,
+          snap.overheadBerubah,
+          snap.overheadTetap,
           updated,
-          activeProductId
+          snap.activeProductId,
+          true
         );
       }
       showToast(
@@ -1695,14 +2106,14 @@ export default function App() {
       );
     } else {
       // If user deletes the last remaining menu, initialize a clean slate menu for their company
-      const compName = config.namaSyarikat || "PERNIAGAAN SAYA";
+      const compName = snap.config.namaSyarikat || "PERNIAGAAN SAYA";
       const freshTemplate: TemplatPerniagaan = {
         id: `product-${Date.now()}`,
         namaPerniagaan: compName,
         namaProduk: systemLang === "en" ? "New Product Menu" : "Menu Produk Baharu",
         namaSyarikat: compName,
         konfigurasi: {
-          ...config,
+          ...snap.config,
           namaProduk: systemLang === "en" ? "New Product Menu" : "Menu Produk Baharu",
         },
         bahanMentah: [],
@@ -1711,6 +2122,15 @@ export default function App() {
         overheadTetap: [],
       };
       const newUpdated = [freshTemplate];
+      latestStateRef.current = {
+        config: freshTemplate.konfigurasi,
+        bahanMentah: [],
+        buruhLangsung: [],
+        overheadBerubah: [],
+        overheadTetap: [],
+        templates: newUpdated,
+        activeProductId: freshTemplate.id,
+      };
       setTemplates(newUpdated);
       setActiveProductId(freshTemplate.id);
       setConfig(freshTemplate.konfigurasi);
@@ -1725,7 +2145,8 @@ export default function App() {
         [],
         [],
         newUpdated,
-        freshTemplate.id
+        freshTemplate.id,
+        true
       );
       showToast(
         systemLang === "en" 
@@ -1745,8 +2166,9 @@ export default function App() {
     }
     if (!name.trim()) return;
 
+    const snap = latestStateRef.current;
     const newId = `product-${Date.now()}`;
-    const refTpl = templates.find(t => t.id === activeProductId) || templates[0];
+    const refTpl = snap.templates.find(t => t.id === snap.activeProductId) || snap.templates[0];
     
     let copiedBahan: BahanMentah[] = [];
     let copiedBuruh: BuruhLangsung[] = [];
@@ -1779,21 +2201,21 @@ export default function App() {
     }
 
     const newConfig = {
-      namaSyarikat: config.namaSyarikat || "SCHOOL ENTERPRISE",
+      namaSyarikat: snap.config.namaSyarikat || "SCHOOL ENTERPRISE",
       namaProduk: name.trim(),
-      hargaJualanStandard: config.hargaJualanStandard || 4.49,
-      hargaJualanSebenar: config.hargaJualanStandard || 4.49,
-      sasaranKuantitiStandard: config.sasaranKuantitiStandard || 1000,
-      kuantitiSebenarDijual: config.sasaranKuantitiStandard || 1000,
-      currency: (config.currency && config.currency !== "$") ? config.currency : "RM",
-      usernameLogMasuk: currentUser?.username || config.usernameLogMasuk || "",
+      hargaJualanStandard: snap.config.hargaJualanStandard || 4.49,
+      hargaJualanSebenar: snap.config.hargaJualanStandard || 4.49,
+      sasaranKuantitiStandard: snap.config.sasaranKuantitiStandard || 1000,
+      kuantitiSebenarDijual: snap.config.sasaranKuantitiStandard || 1000,
+      currency: (snap.config.currency && snap.config.currency !== "$") ? snap.config.currency : "RM",
+      usernameLogMasuk: currentUser?.username || snap.config.usernameLogMasuk || "",
       kataLaluanLogMasuk: ""
     };
 
     const newTemplate: TemplatPerniagaan = {
       id: newId,
-      namaPerniagaan: config.namaSyarikat || "SCHOOL ENTERPRISE",
-      namaSyarikat: config.namaSyarikat || "SCHOOL ENTERPRISE",
+      namaPerniagaan: snap.config.namaSyarikat || "SCHOOL ENTERPRISE",
+      namaSyarikat: snap.config.namaSyarikat || "SCHOOL ENTERPRISE",
       namaProduk: name.trim(),
       konfigurasi: newConfig,
       bahanMentah: copiedBahan,
@@ -1807,34 +2229,40 @@ export default function App() {
 
   // Template loaders
   const handleResetToTemplate = (tpl: TemplatPerniagaan) => {
-    const currentNamaSyarikat = config.namaSyarikat || "SCHOOL ENTERPRISE";
+    const snap = latestStateRef.current;
+    const currentNamaSyarikat = snap.config.namaSyarikat || "SCHOOL ENTERPRISE";
     const resetConfig = {
       ...tpl.konfigurasi,
       namaSyarikat: currentNamaSyarikat,
-      usernameLogMasuk: currentUser?.username || config.usernameLogMasuk || tpl.konfigurasi.usernameLogMasuk,
+      usernameLogMasuk: currentUser?.username || snap.config.usernameLogMasuk || tpl.konfigurasi.usernameLogMasuk,
       kataLaluanLogMasuk: "",
     };
+    const nextBahan = [...tpl.bahanMentah];
+    const nextBuruh = [...tpl.buruhLangsung];
+    const nextOHB = [...tpl.overheadBerubah];
+    const nextOHT = [...tpl.overheadTetap];
     setConfig(resetConfig);
-    setBahanMentah([ ...tpl.bahanMentah ]);
-    setBuruhLangsung([ ...tpl.buruhLangsung ]);
-    setOverheadBerubah([ ...tpl.overheadBerubah ]);
-    setOverheadTetap([ ...tpl.overheadTetap ]);
+    setBahanMentah(nextBahan);
+    setBuruhLangsung(nextBuruh);
+    setOverheadBerubah(nextOHB);
+    setOverheadTetap(nextOHT);
     setActiveTab("dashboard");
-    saveStateToLocalStorage(resetConfig, tpl.bahanMentah, tpl.buruhLangsung, tpl.overheadBerubah, tpl.overheadTetap);
-    syncActiveStateToTemplates(resetConfig, tpl.bahanMentah, tpl.buruhLangsung, tpl.overheadBerubah, tpl.overheadTetap, templates, activeProductId);
+    syncActiveStateToTemplates(resetConfig, nextBahan, nextBuruh, nextOHB, nextOHT, snap.templates, snap.activeProductId, true);
   };
 
   const handleApplySimulation = (updatedConfig: Partial<KonfigurasiSistem>) => {
-    const newConfig = { ...config, ...updatedConfig };
+    const snap = latestStateRef.current;
+    const newConfig = { ...snap.config, ...updatedConfig };
     setConfig(newConfig);
     syncActiveStateToTemplates(
       newConfig,
-      bahanMentah,
-      buruhLangsung,
-      overheadBerubah,
-      overheadTetap,
-      templates,
-      activeProductId
+      snap.bahanMentah,
+      snap.buruhLangsung,
+      snap.overheadBerubah,
+      snap.overheadTetap,
+      snap.templates,
+      snap.activeProductId,
+      true
     );
     showToast(
       systemLang === "en"
@@ -1861,13 +2289,33 @@ export default function App() {
   // Centralized logout handler to clean all sessions & revoke server token cleanly
   const handleLogout = () => {
     dbLoadSeqRef.current += 1;
+    autoSaveSeqRef.current += 1;
     if (dbSyncTimerRef.current) {
       clearTimeout(dbSyncTimerRef.current);
       dbSyncTimerRef.current = null;
     }
+    if (firestoreSyncTimerRef.current) {
+      clearTimeout(firestoreSyncTimerRef.current);
+      firestoreSyncTimerRef.current = null;
+    }
+    if (autoSaveBadgeTimerRef.current) {
+      clearTimeout(autoSaveBadgeTimerRef.current);
+      autoSaveBadgeTimerRef.current = null;
+    }
+    pendingServerSyncRef.current = null;
+    pendingFirestoreSyncRef.current = null;
+    setAutoSaveStatus("idle");
     const headersPromise = getAuthFetchHeaders();
     try {
       localStorage.removeItem("pengekosan_current_session");
+      localStorage.removeItem("pengekosan_templates");
+      localStorage.removeItem("pengekosan_active_product_id");
+      localStorage.removeItem("pengekosan_config");
+      localStorage.removeItem("pengekosan_bahan");
+      localStorage.removeItem("pengekosan_buruh");
+      localStorage.removeItem("pengekosan_ohb");
+      localStorage.removeItem("pengekosan_oht");
+      localStorage.removeItem("pengekosan_active_db_key");
     } catch {}
     headersPromise
       .then((headers) =>
@@ -2203,6 +2651,26 @@ export default function App() {
                     {theme === "dark" ? <Sun className="w-4 h-4 text-amber-300" /> : <Moon className="w-4 h-4 text-sky-300" />}
                     <span>{theme === "dark" ? t.common.bright : t.common.dark}</span>
                   </button>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={handleExportCompanyDb}
+                      className="px-2.5 py-2 bg-emerald-600/80 hover:bg-emerald-600 rounded-[10px] text-xs font-medium text-white flex items-center justify-center gap-1.5 min-h-[44px] cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5 shrink-0" />
+                      <span>{systemLang === "en" ? "Export" : "Eksport"}</span>
+                    </button>
+                    {(userRole === "admin" || userRole === "developer" || roleDef.canEditSettings) && (
+                      <button
+                        type="button"
+                        onClick={() => quickJsonImportInputRef.current?.click()}
+                        className="px-2.5 py-2 bg-sky-600/80 hover:bg-sky-600 rounded-[10px] text-xs font-medium text-white flex items-center justify-center gap-1.5 min-h-[44px] cursor-pointer"
+                      >
+                        <Upload className="w-3.5 h-3.5 shrink-0" />
+                        <span>{systemLang === "en" ? "Import" : "Import"}</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
                 {isDevSuperuser ? (
                   <button
@@ -2278,7 +2746,7 @@ export default function App() {
           
           {/* Top Bar: Clean Product Dropdown Selector & Quick Add Button */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-3.5 print:hidden">
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
               <label htmlFor="quick-product-switcher" className="text-xs font-semibold text-slate-500 dark:text-slate-400 shrink-0">
                 {systemLang === "en" ? "Active Product:" : "Produk Semasa:"}
               </label>
@@ -2300,10 +2768,63 @@ export default function App() {
                   <ChevronDown className="w-4 h-4 shrink-0" />
                 </div>
               </div>
+
+              {autoSaveStatus !== "idle" && (
+                <div
+                  id="auto-save-status-badge"
+                  aria-live="polite"
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-all ${
+                    autoSaveStatus === "saving"
+                      ? "bg-slate-100 dark:bg-[#182a44] text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700"
+                      : "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200/80 dark:border-emerald-800/60"
+                  }`}
+                >
+                  {autoSaveStatus === "saving" ? (
+                    <>
+                      <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                      <span>{systemLang === "en" ? "Saving..." : "Menyimpan..."}</span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="w-3 h-3 shrink-0" />
+                      <span>{systemLang === "en" ? "Auto-saved" : "Tersimpan"}</span>
+                    </>
+                  )}
+                </div>
+              )}
             </div>
 
-            {/* Right side controls: Discreet theme & database pills for desktop (language is exclusively in Settings) */}
+            {/* Right side controls: JSON Export/Import, theme & database pills for desktop */}
             <div className="hidden sm:flex items-center gap-2">
+              <input
+                ref={quickJsonImportInputRef}
+                type="file"
+                accept=".json,application/json"
+                className="hidden"
+                onChange={handleQuickJsonFileChange}
+              />
+              <button
+                type="button"
+                id="quick-export-json-btn"
+                onClick={handleExportCompanyDb}
+                className="px-3 py-2 bg-white dark:bg-[#182a44] hover:bg-emerald-50 dark:hover:bg-[#1f3554] text-emerald-700 dark:text-emerald-300 border border-slate-200 dark:border-slate-700 rounded-[10px] text-xs font-semibold flex items-center gap-1.5 transition-all shadow-2xs hover:shadow-xs cursor-pointer min-h-[40px]"
+                title={systemLang === "en" ? "Export company & product data (JSON)" : "Eksport data syarikat & produk (JSON)"}
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                <span>{systemLang === "en" ? "Export JSON" : "Eksport JSON"}</span>
+              </button>
+              {(userRole === "admin" || userRole === "developer" || roleDef.canEditSettings) && (
+                <button
+                  type="button"
+                  id="quick-import-json-btn"
+                  onClick={() => quickJsonImportInputRef.current?.click()}
+                  className="px-3 py-2 bg-white dark:bg-[#182a44] hover:bg-sky-50 dark:hover:bg-[#1f3554] text-[#0b3c7a] dark:text-sky-300 border border-slate-200 dark:border-slate-700 rounded-[10px] text-xs font-semibold flex items-center gap-1.5 transition-all shadow-2xs hover:shadow-xs cursor-pointer min-h-[40px]"
+                  title={systemLang === "en" ? "Import company & product data (JSON)" : "Import data syarikat & produk (JSON)"}
+                >
+                  <Upload className="w-3.5 h-3.5 shrink-0" />
+                  <span>{systemLang === "en" ? "Import JSON" : "Import JSON"}</span>
+                </button>
+              )}
               <button
                 type="button"
                 id="quick-theme-toggle-btn"
@@ -2552,12 +3073,43 @@ export default function App() {
                 isRealDeveloperSuperuser={isDevSuperuser}
                 activeLoadedDbKey={activeLoadedDbKey}
                 onUpdateTemplates={(updated) => {
+                  const snap = latestStateRef.current;
+                  const nextActive = updated.find((tpl) => tpl.id === snap.activeProductId) || updated[0];
+                  const nextConfig = nextActive ? { ...nextActive.konfigurasi, kataLaluanLogMasuk: "" } : snap.config;
+                  const nextBahan = nextActive ? [...nextActive.bahanMentah] : snap.bahanMentah;
+                  const nextBuruh = nextActive ? [...nextActive.buruhLangsung] : snap.buruhLangsung;
+                  const nextOHB = nextActive ? [...nextActive.overheadBerubah] : snap.overheadBerubah;
+                  const nextOHT = nextActive ? [...nextActive.overheadTetap] : snap.overheadTetap;
+                  const nextActiveId = nextActive?.id || snap.activeProductId;
+
+                  latestStateRef.current = {
+                    config: nextConfig,
+                    bahanMentah: nextBahan,
+                    buruhLangsung: nextBuruh,
+                    overheadBerubah: nextOHB,
+                    overheadTetap: nextOHT,
+                    templates: updated,
+                    activeProductId: nextActiveId,
+                  };
                   setTemplates(updated);
-                  try {
-                    localStorage.setItem("pengekosan_templates", JSON.stringify(updated));
-                    const sanitized = (config.namaSyarikat || "SMARTCOST").toLowerCase().trim().replace(/[^a-z0-9]/g, "_");
-                    localStorage.setItem(`pengekosan_company_db_${sanitized}_templates`, JSON.stringify(updated));
-                  } catch {}
+                  if (nextActive) {
+                    setActiveProductId(nextActiveId);
+                    setConfig(nextConfig);
+                    setBahanMentah(nextBahan);
+                    setBuruhLangsung(nextBuruh);
+                    setOverheadBerubah(nextOHB);
+                    setOverheadTetap(nextOHT);
+                  }
+                  saveStateToLocalStorage(
+                    nextConfig,
+                    nextBahan,
+                    nextBuruh,
+                    nextOHB,
+                    nextOHT,
+                    updated,
+                    nextActiveId,
+                    true
+                  ).catch(() => {});
                   showToast(
                     systemLang === "en"
                       ? "Templates successfully restored from backup!"
@@ -2570,17 +3122,18 @@ export default function App() {
                   setUserRole(newRole);
                 }}
                 onCredentialsUpdated={(updatedUser) => {
-                  const nextUsername = updatedUser.username || currentUser?.username || config.usernameLogMasuk;
+                  const snap = latestStateRef.current;
+                  const nextUsername = updatedUser.username || currentUser?.username || snap.config.usernameLogMasuk;
                   const mergedUser = currentUser
                     ? { ...currentUser, ...updatedUser, username: nextUsername }
                     : updatedUser;
                   setCurrentUser(mergedUser as any);
                   const nextConfig: KonfigurasiSistem = {
-                    ...config,
+                    ...snap.config,
                     usernameLogMasuk: nextUsername,
                     kataLaluanLogMasuk: "",
                   };
-                  const nextTemplates = templates.map((tpl) => ({
+                  const nextTemplates = snap.templates.map((tpl) => ({
                     ...tpl,
                     konfigurasi: {
                       ...tpl.konfigurasi,
@@ -2588,16 +3141,22 @@ export default function App() {
                       kataLaluanLogMasuk: "",
                     },
                   }));
+                  latestStateRef.current = {
+                    ...snap,
+                    config: nextConfig,
+                    templates: nextTemplates,
+                  };
                   setConfig(nextConfig);
                   setTemplates(nextTemplates);
                   saveStateToLocalStorage(
                     nextConfig,
-                    bahanMentah,
-                    buruhLangsung,
-                    overheadBerubah,
-                    overheadTetap,
+                    snap.bahanMentah,
+                    snap.buruhLangsung,
+                    snap.overheadBerubah,
+                    snap.overheadTetap,
                     nextTemplates,
-                    activeProductId
+                    snap.activeProductId,
+                    true
                   );
                   try {
                     const rawSess = localStorage.getItem("pengekosan_current_session");
@@ -2624,6 +3183,8 @@ export default function App() {
                   } catch {}
                 }}
                 onDatabaseDeleted={handleDatabaseDeleted}
+                onExportCompanyDb={handleExportCompanyDb}
+                onImportCompanyDb={handleImportCompanyDb}
                 systemLang={systemLang}
                 initialSubpage={activeTab === "developer" ? "developer-console" : settingsInitialSubpage}
               />

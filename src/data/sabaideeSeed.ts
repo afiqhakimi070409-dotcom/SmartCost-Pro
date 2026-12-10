@@ -22,6 +22,7 @@ export const SABAIDEE_SEED_USER = {
 };
 
 export const SABAIDEE_PRIMARY_PRODUCT_ID = "sabaidee-mee-celup";
+export const SABAIDEE_SEED_TIMESTAMP = "2025-01-01T00:00:00.000Z";
 
 export const SABAIDEE_BAHAN_MENTAH: BahanMentah[] = [
   {
@@ -299,7 +300,7 @@ export function createSabaideeStoreComparison(): StoreComparisonConfig {
   return {
     pricingMode: "unit_times_qty",
     splitTripExtraTransport: 0,
-    updatedAt: new Date().toISOString(),
+    updatedAt: SABAIDEE_SEED_TIMESTAMP,
     stores: [
       {
         id: "store-econsave",
@@ -392,8 +393,8 @@ export function createSabaideeMeeCelupDatabase(
     isFallbackSeed: true,
     companyId: SABAIDEE_SEED_USER.dbKey,
     companyName: SABAIDEE_SEED_USER.companyName,
-    createdAt: "2025-01-01T00:00:00.000Z",
-    updatedAt: "2025-01-01T00:00:00.000Z",
+    createdAt: SABAIDEE_SEED_TIMESTAMP,
+    updatedAt: SABAIDEE_SEED_TIMESTAMP,
     templates: [meeCelupProduct],
     activeProductId: meeCelupProduct.id,
     config: seedConfig,

@@ -81,7 +81,7 @@ export async function syncCompanyToFirestore(companyKeyOrId: string, companyData
       ...(uniqueKey ? { dbKey: uniqueKey.slice(0, 128) } : {}),
       companyName: companyData.companyName || "SCHOOL ENTERPRISE",
       ownerId: ownerId,
-      updatedAt: new Date().toISOString(),
+      updatedAt: typeof companyData.updatedAt === "string" && companyData.updatedAt ? companyData.updatedAt : new Date().toISOString(),
       activeProductId: companyData.activeProductId || "popia-cabonara",
       config: safeConfig,
       templates: companyData.templates || [],

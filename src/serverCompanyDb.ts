@@ -69,12 +69,14 @@ export function readServerCompanyDatabase(
       if (raw.trim().length > 0) {
         const parsed = JSON.parse(raw);
         if (parsed && typeof parsed === "object" && Array.isArray(parsed.templates)) {
-          // Ensure legacy Popia seed is never served for Sabaidee Siah if old file existed
+          // Ensure legacy Popia or unedited Dec 8 seed is upgraded cleanly for Sabaidee Siah
           const isSabaideeDb = databaseId.trim() === SABAIDEE_SEED_USER.dbKey;
           const isLegacyInSabaidee =
             isSabaideeDb &&
             (parsed.activeProductId === "popia-cabonara" ||
-              parsed.activeProductId === "school-enterprise-primary-product");
+              parsed.activeProductId === "school-enterprise-primary-product" ||
+              (parsed.seedTag === "sabaidee_mee_celup_v2" &&
+                parsed.updatedAt === "2026-12-08T19:20:00.000Z"));
           if (isLegacyInSabaidee && !options?.isDeletedTombstone) {
             const seeded = createSabaideeMeeCelupDatabase(
               options?.ownerUsername || SABAIDEE_SEED_USER.username

@@ -10,6 +10,7 @@ import {
   UserRole,
   ROLE_DEFINITIONS,
   ThemeMode,
+  CompanyDatabaseFile,
 } from "../types";
 import { TemplatPerniagaan } from "../data/defaultTemplates";
 import {
@@ -79,7 +80,7 @@ import { auth } from "../firebase";
 import { syncUserProfileToFirestore } from "../utils/firestoreSync";
 import { apiUrl, getFetchCredentialsMode, isEdgeStandaloneResponse, isOriginUnavailableError } from "../utils/apiBase";
 import { edgeChangePassword, edgeLinkManual } from "../utils/edgeLocalAuth";
-import { validateAndReadImageFile } from "../utils/fileUploadSecurity";
+import { validateAndReadImageFile, validateAndReadJsonFile } from "../utils/fileUploadSecurity";
 import { sanitizeConfigForBackup } from "../utils/adminBackup";
 import { formatCurrencyRM } from "../utils/financialColors";
 import DecimalNumberInput from "./DecimalNumberInput";
@@ -152,6 +153,8 @@ interface SettingsSheetProps {
     email?: string;
     dbKey?: string;
   }) => void;
+  onExportCompanyDb?: () => void;
+  onImportCompanyDb?: (dbData: CompanyDatabaseFile) => void;
   systemLang?: Language;
   initialSubpage?: SettingsSubpage;
 }
@@ -216,6 +219,8 @@ export default function SettingsSheet({
   onDatabaseDeleted,
   onSwitchRole,
   onCredentialsUpdated,
+  onExportCompanyDb,
+  onImportCompanyDb,
   systemLang,
   initialSubpage = null,
 }: SettingsSheetProps) {
@@ -271,15 +276,48 @@ export default function SettingsSheet({
 
   const [businessForm, setBusinessForm] = useState(() => getInitialBusinessData(config));
 
+  const localConfigRef = useRef<KonfigurasiSistem>(localConfig);
+  localConfigRef.current = localConfig;
+  const businessBaselineRef = useRef(businessForm);
+  const autoSaveConfigTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const autoSaveBusinessTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingConfigCommitRef = useRef<KonfigurasiSistem | null>(null);
+  const pendingBusinessCommitRef = useRef<typeof businessForm | null>(null);
+  const skipExternalSyncRef = useRef<number>(0);
+  const lastScopeKeyRef = useRef<string>(`${activeProductId}|${activeLoadedDbKey || ""}`);
+
   useEffect(() => {
-    setLocalConfig({
+    const scopeKey = `${activeProductId}|${activeLoadedDbKey || ""}`;
+    const scopeChanged = lastScopeKeyRef.current !== scopeKey;
+    if (scopeChanged) {
+      lastScopeKeyRef.current = scopeKey;
+      if (autoSaveConfigTimerRef.current) {
+        clearTimeout(autoSaveConfigTimerRef.current);
+        autoSaveConfigTimerRef.current = null;
+      }
+      if (autoSaveBusinessTimerRef.current) {
+        clearTimeout(autoSaveBusinessTimerRef.current);
+        autoSaveBusinessTimerRef.current = null;
+      }
+      pendingConfigCommitRef.current = null;
+      pendingBusinessCommitRef.current = null;
+      skipExternalSyncRef.current = 0;
+    } else if (skipExternalSyncRef.current > 0) {
+      skipExternalSyncRef.current -= 1;
+      return;
+    }
+
+    const syncedCfg: KonfigurasiSistem = {
       ...config,
       usernameLogMasuk: (currentUser?.username || config.usernameLogMasuk || "").trim(),
       kataLaluanLogMasuk: "",
       language: config.language || systemLang || getStoredLanguage(),
-    });
-    setBusinessForm(getInitialBusinessData(config));
-  }, [config, currentUser?.username, systemLang]);
+    };
+    setLocalConfig(syncedCfg);
+    const nextBiz = getInitialBusinessData(config);
+    setBusinessForm(nextBiz);
+    businessBaselineRef.current = nextBiz;
+  }, [config, currentUser?.username, systemLang, activeProductId, activeLoadedDbKey]);
 
   useEffect(() => {
     if (theme) {
@@ -294,6 +332,9 @@ export default function SettingsSheet({
   }, [initialSubpage]);
 
   useEffect(() => {
+    if (activeSubpage === "business-profile") {
+      businessBaselineRef.current = getInitialBusinessData(localConfigRef.current);
+    }
     setCurrentPasswordInput("");
     setShowCurrentPassword(false);
     setShowNewPassword(false);
@@ -440,24 +481,163 @@ export default function SettingsSheet({
   const isAuthorizedDeveloper = Boolean(isRealDeveloperSuperuser);
   const isDeveloperActor = userRole === "developer" || isAuthorizedDeveloper;
 
+  const buildConfigFromBusinessForm = (
+    form: typeof businessForm,
+    baseCfg: KonfigurasiSistem
+  ): KonfigurasiSistem => {
+    const companyNameTrimmed = form.companyName.trim() || baseCfg.namaSyarikat;
+    const updatedGeneralSetup: GeneralSetupConfig = {
+      accountingPeriodFrom: baseCfg.generalSetup?.accountingPeriodFrom || "01/01/2025",
+      accountingPeriodTo: baseCfg.generalSetup?.accountingPeriodTo || "31/12/2025",
+      actualStartDate: baseCfg.generalSetup?.actualStartDate || "31/12/2024",
+      defaultCurrency: baseCfg.currency || "MYR",
+      taxCountry: baseCfg.generalSetup?.taxCountry || "Malaysia",
+      ...(baseCfg.generalSetup || {}),
+      companyName: companyNameTrimmed,
+      logoUrl: form.logoUrl,
+      businessRegNo: form.businessRegNo.trim(),
+      addressLine1: form.addressLine1.trim(),
+      addressLine2: baseCfg.generalSetup?.addressLine2 || "",
+      addressLine3: baseCfg.generalSetup?.addressLine3 || "",
+      postcode: form.postcode.trim(),
+      city: form.city.trim(),
+      state: form.state.trim(),
+      country: form.country.trim() || "Malaysia",
+      phone1: form.phone1.trim(),
+      email: form.email.trim(),
+      website: form.website.trim(),
+      bankName: form.bankName.trim(),
+      bankAccountNo: form.bankAccountNo.trim(),
+      bankAccountHolder: form.bankAccountHolder.trim(),
+      bankAccount: `${form.bankAccountNo.trim()}${form.bankName ? ` (${form.bankName.trim()})` : ""}`,
+    };
+    return {
+      ...baseCfg,
+      namaSyarikat: companyNameTrimmed,
+      generalSetup: updatedGeneralSetup,
+    };
+  };
+
+  const flushPendingSettingsAutoSave = () => {
+    if (autoSaveConfigTimerRef.current) {
+      clearTimeout(autoSaveConfigTimerRef.current);
+      autoSaveConfigTimerRef.current = null;
+    }
+    if (pendingConfigCommitRef.current) {
+      const pendingCfg = pendingConfigCommitRef.current;
+      pendingConfigCommitRef.current = null;
+      if (roleDef.canEditSettings && (pendingCfg.currency || "").trim().length > 0) {
+        skipExternalSyncRef.current += 1;
+        onUpdateConfig(pendingCfg);
+      }
+    }
+    if (autoSaveBusinessTimerRef.current) {
+      clearTimeout(autoSaveBusinessTimerRef.current);
+      autoSaveBusinessTimerRef.current = null;
+    }
+    if (pendingBusinessCommitRef.current) {
+      const pendingBiz = pendingBusinessCommitRef.current;
+      pendingBusinessCommitRef.current = null;
+      if (roleDef.canEditSettings && pendingBiz.companyName.trim().length > 0) {
+        const updatedCfg = buildConfigFromBusinessForm(pendingBiz, localConfigRef.current);
+        setLocalConfig(updatedCfg);
+        skipExternalSyncRef.current += 1;
+        onUpdateConfig(updatedCfg);
+      }
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      flushPendingSettingsAutoSave();
+    };
+  }, []);
+
+  const commitAutoConfig = (nextCfg: KonfigurasiSistem, immediate = false) => {
+    setLocalConfig(nextCfg);
+    localConfigRef.current = nextCfg;
+    if (!roleDef.canEditSettings) return;
+    if (autoSaveConfigTimerRef.current) {
+      clearTimeout(autoSaveConfigTimerRef.current);
+      autoSaveConfigTimerRef.current = null;
+    }
+    if (immediate) {
+      pendingConfigCommitRef.current = null;
+      if ((nextCfg.currency || "").trim().length > 0) {
+        skipExternalSyncRef.current += 1;
+        onUpdateConfig(nextCfg);
+      }
+      return;
+    }
+    pendingConfigCommitRef.current = nextCfg;
+    autoSaveConfigTimerRef.current = setTimeout(() => {
+      autoSaveConfigTimerRef.current = null;
+      const pending = pendingConfigCommitRef.current;
+      if (!pending) return;
+      pendingConfigCommitRef.current = null;
+      if ((pending.currency || "").trim().length > 0) {
+        skipExternalSyncRef.current += 1;
+        onUpdateConfig(pending);
+      }
+    }, 350);
+  };
+
+  const commitAutoBusinessForm = (nextForm: typeof businessForm, immediate = false) => {
+    setBusinessForm(nextForm);
+    if (!roleDef.canEditSettings) return;
+    if (autoSaveBusinessTimerRef.current) {
+      clearTimeout(autoSaveBusinessTimerRef.current);
+      autoSaveBusinessTimerRef.current = null;
+    }
+    if (immediate) {
+      pendingBusinessCommitRef.current = null;
+      if (nextForm.companyName.trim().length > 0) {
+        const updatedCfg = buildConfigFromBusinessForm(nextForm, localConfigRef.current);
+        setLocalConfig(updatedCfg);
+        localConfigRef.current = updatedCfg;
+        skipExternalSyncRef.current += 1;
+        onUpdateConfig(updatedCfg);
+      }
+      return;
+    }
+    pendingBusinessCommitRef.current = nextForm;
+    autoSaveBusinessTimerRef.current = setTimeout(() => {
+      autoSaveBusinessTimerRef.current = null;
+      const pending = pendingBusinessCommitRef.current;
+      if (!pending) return;
+      pendingBusinessCommitRef.current = null;
+      if (pending.companyName.trim().length > 0) {
+        const updatedCfg = buildConfigFromBusinessForm(pending, localConfigRef.current);
+        setLocalConfig(updatedCfg);
+        localConfigRef.current = updatedCfg;
+        skipExternalSyncRef.current += 1;
+        onUpdateConfig(updatedCfg);
+      }
+    }, 400);
+  };
+
   const handleThemeChange = (newTheme: ThemeMode) => {
     setCurrentTheme(newTheme);
     setStoredTheme(newTheme);
     if (onThemeChange) {
       onThemeChange(newTheme);
     }
-    const updated = { ...localConfig, theme: newTheme };
+    const updated = { ...localConfigRef.current, theme: newTheme };
     setLocalConfig(updated);
+    localConfigRef.current = updated;
+    skipExternalSyncRef.current += 1;
     onUpdateConfig(updated);
   };
 
   const handleLanguageChange = (lang: Language) => {
-    const updated = { ...localConfig, language: lang };
+    const updated = { ...localConfigRef.current, language: lang };
     setLocalConfig(updated);
+    localConfigRef.current = updated;
     setStoredLanguage(lang);
     if (onLanguageChange) {
       onLanguageChange(lang);
     }
+    skipExternalSyncRef.current += 1;
     onUpdateConfig(updated);
   };
 
@@ -472,7 +652,13 @@ export default function SettingsSheet({
       );
       return;
     }
-    onUpdateConfig(localConfig);
+    if (autoSaveConfigTimerRef.current) {
+      clearTimeout(autoSaveConfigTimerRef.current);
+      autoSaveConfigTimerRef.current = null;
+    }
+    pendingConfigCommitRef.current = null;
+    skipExternalSyncRef.current += 1;
+    onUpdateConfig(localConfigRef.current);
     setSaveSuccess(true);
     setTimeout(() => setSaveSuccess(false), 4000);
   };
@@ -708,7 +894,7 @@ export default function SettingsSheet({
       if (logoInputRef.current) logoInputRef.current.value = "";
       return;
     }
-    setBusinessForm((prev) => ({ ...prev, logoUrl: res.dataUrl }));
+    commitAutoBusinessForm({ ...businessForm, logoUrl: res.dataUrl }, true);
   };
 
   // Dedicated Handler to Save Business Information Form
@@ -723,50 +909,36 @@ export default function SettingsSheet({
       );
       return;
     }
-
-    const companyNameTrimmed = businessForm.companyName.trim() || localConfig.namaSyarikat;
-
-    const updatedGeneralSetup: GeneralSetupConfig = {
-      accountingPeriodFrom: localConfig.generalSetup?.accountingPeriodFrom || "01/01/2025",
-      accountingPeriodTo: localConfig.generalSetup?.accountingPeriodTo || "31/12/2025",
-      actualStartDate: localConfig.generalSetup?.actualStartDate || "31/12/2024",
-      defaultCurrency: localConfig.currency || "MYR",
-      taxCountry: localConfig.generalSetup?.taxCountry || "Malaysia",
-      ...(localConfig.generalSetup || {}),
-      companyName: companyNameTrimmed,
-      logoUrl: businessForm.logoUrl,
-      businessRegNo: businessForm.businessRegNo.trim(),
-      addressLine1: businessForm.addressLine1.trim(),
-      addressLine2: localConfig.generalSetup?.addressLine2 || "",
-      addressLine3: localConfig.generalSetup?.addressLine3 || "",
-      postcode: businessForm.postcode.trim(),
-      city: businessForm.city.trim(),
-      state: businessForm.state.trim(),
-      country: businessForm.country.trim() || "Malaysia",
-      phone1: businessForm.phone1.trim(),
-      email: businessForm.email.trim(),
-      website: businessForm.website.trim(),
-      bankName: businessForm.bankName.trim(),
-      bankAccountNo: businessForm.bankAccountNo.trim(),
-      bankAccountHolder: businessForm.bankAccountHolder.trim(),
-      bankAccount: `${businessForm.bankAccountNo.trim()}${businessForm.bankName ? ` (${businessForm.bankName.trim()})` : ""}`,
-    };
-
-    const updatedConfig: KonfigurasiSistem = {
-      ...localConfig,
-      namaSyarikat: companyNameTrimmed,
-      generalSetup: updatedGeneralSetup,
-    };
-
+    if (autoSaveBusinessTimerRef.current) {
+      clearTimeout(autoSaveBusinessTimerRef.current);
+      autoSaveBusinessTimerRef.current = null;
+    }
+    pendingBusinessCommitRef.current = null;
+    const updatedConfig = buildConfigFromBusinessForm(businessForm, localConfigRef.current);
+    businessBaselineRef.current = { ...businessForm };
     setLocalConfig(updatedConfig);
+    localConfigRef.current = updatedConfig;
+    skipExternalSyncRef.current += 1;
     onUpdateConfig(updatedConfig);
     setSaveSuccess(true);
     setTimeout(() => setSaveSuccess(false), 4000);
   };
 
   const handleCancelBusinessProfile = () => {
-    // Revert form back to existing localConfig
-    setBusinessForm(getInitialBusinessData(localConfig));
+    if (autoSaveBusinessTimerRef.current) {
+      clearTimeout(autoSaveBusinessTimerRef.current);
+      autoSaveBusinessTimerRef.current = null;
+    }
+    pendingBusinessCommitRef.current = null;
+    const baseline = businessBaselineRef.current || getInitialBusinessData(localConfigRef.current);
+    setBusinessForm(baseline);
+    if (roleDef.canEditSettings && baseline.companyName.trim()) {
+      const revertedCfg = buildConfigFromBusinessForm(baseline, localConfigRef.current);
+      setLocalConfig(revertedCfg);
+      localConfigRef.current = revertedCfg;
+      skipExternalSyncRef.current += 1;
+      onUpdateConfig(revertedCfg);
+    }
     setActiveSubpage(null);
   };
 
@@ -841,7 +1013,10 @@ export default function SettingsSheet({
       <div className="space-y-3 pb-4 border-b border-slate-200 dark:border-slate-800">
         <div className="flex items-center justify-between">
           <button
-            onClick={() => setActiveSubpage(null)}
+            onClick={() => {
+              flushPendingSettingsAutoSave();
+              setActiveSubpage(null);
+            }}
             className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
           >
             <ChevronLeft className="w-4 h-4" />
@@ -926,7 +1101,7 @@ export default function SettingsSheet({
                         {businessForm.logoUrl && (
                           <button
                             type="button"
-                            onClick={() => setBusinessForm({ ...businessForm, logoUrl: "" })}
+                            onClick={() => commitAutoBusinessForm({ ...businessForm, logoUrl: "" }, true)}
                             disabled={!roleDef.canEditSettings}
                             className="p-1.5 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg transition-all cursor-pointer"
                             title={currentLang === "en" ? "Remove Logo" : "Padam Logo"}
@@ -954,7 +1129,7 @@ export default function SettingsSheet({
                         <input
                           type="text"
                           value={businessForm.companyName}
-                          onChange={(e) => setBusinessForm({ ...businessForm, companyName: e.target.value })}
+                          onChange={(e) => commitAutoBusinessForm({ ...businessForm, companyName: e.target.value })}
                           onKeyDown={handleInputEnterKey}
                           disabled={!roleDef.canEditSettings}
                           placeholder={currentLang === "en" ? "e.g. AMG SDN BHD / ABC FOODS ENTERPRISE" : "cth: AMG SDN BHD / ABC FOODS ENTERPRISE"}
@@ -976,7 +1151,7 @@ export default function SettingsSheet({
                         <input
                           type="text"
                           value={businessForm.businessRegNo}
-                          onChange={(e) => setBusinessForm({ ...businessForm, businessRegNo: e.target.value })}
+                          onChange={(e) => commitAutoBusinessForm({ ...businessForm, businessRegNo: e.target.value })}
                           onKeyDown={handleInputEnterKey}
                           disabled={!roleDef.canEditSettings}
                           placeholder={currentLang === "en" ? "e.g. 118934-V or 202401001234" : "cth: 118934-V atau 202401001234"}
@@ -1005,7 +1180,7 @@ export default function SettingsSheet({
                     <input
                       type="text"
                       value={businessForm.addressLine1}
-                      onChange={(e) => setBusinessForm({ ...businessForm, addressLine1: e.target.value })}
+                      onChange={(e) => commitAutoBusinessForm({ ...businessForm, addressLine1: e.target.value })}
                       onKeyDown={handleInputEnterKey}
                       disabled={!roleDef.canEditSettings}
                       placeholder={currentLang === "en" ? "e.g. NO 4, JALAN HARIMAU 18, TAMAN PERLING" : "cth: NO 4, JALAN HARIMAU 18, TAMAN PERLING"}
@@ -1023,7 +1198,7 @@ export default function SettingsSheet({
                       <input
                         type="text"
                         value={businessForm.postcode}
-                        onChange={(e) => setBusinessForm({ ...businessForm, postcode: e.target.value })}
+                        onChange={(e) => commitAutoBusinessForm({ ...businessForm, postcode: e.target.value })}
                         onKeyDown={handleInputEnterKey}
                         disabled={!roleDef.canEditSettings}
                         placeholder="81300"
@@ -1040,7 +1215,7 @@ export default function SettingsSheet({
                       <input
                         type="text"
                         value={businessForm.city}
-                        onChange={(e) => setBusinessForm({ ...businessForm, city: e.target.value })}
+                        onChange={(e) => commitAutoBusinessForm({ ...businessForm, city: e.target.value })}
                         onKeyDown={handleInputEnterKey}
                         disabled={!roleDef.canEditSettings}
                         placeholder="JOHOR BAHRU"
@@ -1056,7 +1231,7 @@ export default function SettingsSheet({
                       </label>
                       <select
                         value={businessForm.state}
-                        onChange={(e) => setBusinessForm({ ...businessForm, state: e.target.value })}
+                        onChange={(e) => commitAutoBusinessForm({ ...businessForm, state: e.target.value }, true)}
                         disabled={!roleDef.canEditSettings}
                         className="w-full px-3 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-medium text-slate-900 dark:text-white focus:border-[#0b3c7a] outline-hidden cursor-pointer"
                         required
@@ -1077,7 +1252,7 @@ export default function SettingsSheet({
                       <input
                         type="text"
                         value={businessForm.country}
-                        onChange={(e) => setBusinessForm({ ...businessForm, country: e.target.value })}
+                        onChange={(e) => commitAutoBusinessForm({ ...businessForm, country: e.target.value })}
                         onKeyDown={handleInputEnterKey}
                         disabled={!roleDef.canEditSettings}
                         placeholder="Malaysia"
@@ -1108,7 +1283,7 @@ export default function SettingsSheet({
                       <input
                         type="text"
                         value={businessForm.phone1}
-                        onChange={(e) => setBusinessForm({ ...businessForm, phone1: e.target.value })}
+                        onChange={(e) => commitAutoBusinessForm({ ...businessForm, phone1: e.target.value })}
                         onKeyDown={handleInputEnterKey}
                         disabled={!roleDef.canEditSettings}
                         placeholder={currentLang === "en" ? "604-6561234 or 012-3456789" : "604-6561234 atau 012-3456789"}
@@ -1130,7 +1305,7 @@ export default function SettingsSheet({
                       <input
                         type="email"
                         value={businessForm.email}
-                        onChange={(e) => setBusinessForm({ ...businessForm, email: e.target.value })}
+                        onChange={(e) => commitAutoBusinessForm({ ...businessForm, email: e.target.value })}
                         onKeyDown={handleInputEnterKey}
                         disabled={!roleDef.canEditSettings}
                         placeholder="info@amgsdnbhd.com.my"
@@ -1152,7 +1327,7 @@ export default function SettingsSheet({
                       <input
                         type="url"
                         value={businessForm.website}
-                        onChange={(e) => setBusinessForm({ ...businessForm, website: e.target.value })}
+                        onChange={(e) => commitAutoBusinessForm({ ...businessForm, website: e.target.value })}
                         onKeyDown={handleInputEnterKey}
                         disabled={!roleDef.canEditSettings}
                         placeholder="https://www.amgsdnbhd.com.my"
@@ -1180,7 +1355,7 @@ export default function SettingsSheet({
                       type="text"
                       list="malaysian-banks-list"
                       value={businessForm.bankName}
-                      onChange={(e) => setBusinessForm({ ...businessForm, bankName: e.target.value })}
+                      onChange={(e) => commitAutoBusinessForm({ ...businessForm, bankName: e.target.value })}
                       onKeyDown={handleInputEnterKey}
                       disabled={!roleDef.canEditSettings}
                       placeholder="Maybank / CIMB"
@@ -1201,7 +1376,7 @@ export default function SettingsSheet({
                     <input
                       type="text"
                       value={businessForm.bankAccountNo}
-                      onChange={(e) => setBusinessForm({ ...businessForm, bankAccountNo: e.target.value })}
+                      onChange={(e) => commitAutoBusinessForm({ ...businessForm, bankAccountNo: e.target.value })}
                       onKeyDown={handleInputEnterKey}
                       disabled={!roleDef.canEditSettings}
                       placeholder="5512-3456-7890"
@@ -1217,7 +1392,7 @@ export default function SettingsSheet({
                     <input
                       type="text"
                       value={businessForm.bankAccountHolder}
-                      onChange={(e) => setBusinessForm({ ...businessForm, bankAccountHolder: e.target.value })}
+                      onChange={(e) => commitAutoBusinessForm({ ...businessForm, bankAccountHolder: e.target.value })}
                       onKeyDown={handleInputEnterKey}
                       disabled={!roleDef.canEditSettings}
                       placeholder="AMG SDN BHD"
@@ -1574,7 +1749,7 @@ export default function SettingsSheet({
                 <input
                   type="text"
                   value={localConfig.currency}
-                  onChange={(e) => setLocalConfig({ ...localConfig, currency: e.target.value })}
+                  onChange={(e) => commitAutoConfig({ ...localConfig, currency: e.target.value })}
                   onKeyDown={handleInputEnterKey}
                   disabled={!roleDef.canEditSettings}
                   className="w-full max-w-xs px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-mono font-bold text-slate-900 dark:text-white"
@@ -1600,7 +1775,7 @@ export default function SettingsSheet({
                       key={curr.code}
                       type="button"
                       disabled={!roleDef.canEditSettings}
-                      onClick={() => setLocalConfig({ ...localConfig, currency: curr.code })}
+                      onClick={() => commitAutoConfig({ ...localConfig, currency: curr.code }, true)}
                       className={`px-3 py-1.5 rounded-xl text-xs font-mono font-bold transition-all cursor-pointer ${
                         localConfig.currency === curr.code
                           ? "bg-emerald-600 text-white shadow-xs"
@@ -1747,7 +1922,7 @@ export default function SettingsSheet({
                     step="any"
                     min={0}
                     value={localConfig.hargaJualanStandard}
-                    onChangeValue={(val) => setLocalConfig({ ...localConfig, hargaJualanStandard: val })}
+                    onChangeValue={(val) => commitAutoConfig({ ...localConfig, hargaJualanStandard: val })}
                     onKeyDown={handleInputEnterKey}
                     disabled={!roleDef.canEditSettings}
                     className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-mono font-bold text-slate-900 dark:text-white"
@@ -1761,7 +1936,7 @@ export default function SettingsSheet({
                     step="any"
                     min={0}
                     value={localConfig.sasaranKuantitiStandard}
-                    onChangeValue={(val) => setLocalConfig({ ...localConfig, sasaranKuantitiStandard: val })}
+                    onChangeValue={(val) => commitAutoConfig({ ...localConfig, sasaranKuantitiStandard: val })}
                     onKeyDown={handleInputEnterKey}
                     disabled={!roleDef.canEditSettings}
                     className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-mono font-bold text-slate-900 dark:text-white"
@@ -1775,7 +1950,7 @@ export default function SettingsSheet({
                     min={0.01}
                     step="any"
                     value={localConfig.kuantitiPengeluaranPiawai || 20}
-                    onChangeValue={(val) => setLocalConfig({ ...localConfig, kuantitiPengeluaranPiawai: Math.max(0.01, val) })}
+                    onChangeValue={(val) => commitAutoConfig({ ...localConfig, kuantitiPengeluaranPiawai: Math.max(0.01, val) })}
                     onKeyDown={handleInputEnterKey}
                     disabled={!roleDef.canEditSettings}
                     className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-mono font-bold text-slate-900 dark:text-white"
@@ -1788,7 +1963,7 @@ export default function SettingsSheet({
                   <input
                     type="text"
                     value={localConfig.unitPengeluaran || (currentLang === "en" ? "units" : "unit")}
-                    onChange={(e) => setLocalConfig({ ...localConfig, unitPengeluaran: e.target.value })}
+                    onChange={(e) => commitAutoConfig({ ...localConfig, unitPengeluaran: e.target.value })}
                     onKeyDown={handleInputEnterKey}
                     disabled={!roleDef.canEditSettings}
                     className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-semibold text-slate-900 dark:text-white"
@@ -1836,7 +2011,7 @@ export default function SettingsSheet({
                     step="any"
                     min={0}
                     value={localConfig.hargaJualanSebenar}
-                    onChangeValue={(val) => setLocalConfig({ ...localConfig, hargaJualanSebenar: val })}
+                    onChangeValue={(val) => commitAutoConfig({ ...localConfig, hargaJualanSebenar: val })}
                     onKeyDown={handleInputEnterKey}
                     disabled={!roleDef.canEditSettings}
                     className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-mono font-bold text-slate-900 dark:text-white"
@@ -1850,7 +2025,7 @@ export default function SettingsSheet({
                     step="any"
                     min={0}
                     value={localConfig.kuantitiSebenarDijual}
-                    onChangeValue={(val) => setLocalConfig({ ...localConfig, kuantitiSebenarDijual: val })}
+                    onChangeValue={(val) => commitAutoConfig({ ...localConfig, kuantitiSebenarDijual: val })}
                     onKeyDown={handleInputEnterKey}
                     disabled={!roleDef.canEditSettings}
                     className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-mono font-bold text-slate-900 dark:text-white"
@@ -1864,7 +2039,7 @@ export default function SettingsSheet({
                     min={0.01}
                     step="any"
                     value={localConfig.kuantitiPengeluaranSebenar || localConfig.kuantitiPengeluaranPiawai || 20}
-                    onChangeValue={(val) => setLocalConfig({ ...localConfig, kuantitiPengeluaranSebenar: Math.max(0.01, val) })}
+                    onChangeValue={(val) => commitAutoConfig({ ...localConfig, kuantitiPengeluaranSebenar: Math.max(0.01, val) })}
                     onKeyDown={handleInputEnterKey}
                     disabled={!roleDef.canEditSettings}
                     className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-mono font-bold text-slate-900 dark:text-white"
@@ -2430,35 +2605,69 @@ export default function SettingsSheet({
           <div className="space-y-6">
             {renderSubpageHeader(
               t.settings.categories?.dataManagement || "PENGURUSAN DATA",
-              t.settings.items?.backupRestore || "Sandaran & Pemulihan Data",
-              t.settings.items?.backupRestoreDesc || "Cipta fail sandaran JSON dan pulihkan rekod perniagaan anda"
+              activeSubpage === "import"
+                ? (t.settings.items?.importData || "Import Data")
+                : activeSubpage === "export"
+                  ? (t.settings.items?.exportData || "Eksport Data")
+                  : (t.settings.items?.backupRestore || "Sandaran & Pemulihan Data"),
+              currentLang === "en"
+                ? "Export your company & product data to JSON or import a saved JSON file across environments (e.g. AI Studio to Cloudflare)."
+                : "Eksport data syarikat & produk ke fail JSON atau import fail JSON ke persekitaran lain (cth: dari AI Studio ke Cloudflare)."
             )}
-            <div className="bg-white dark:bg-[#061830] rounded-2xl border border-slate-200 dark:border-slate-800 p-6 space-y-4 shadow-xs">
+            <div className="bg-white dark:bg-[#061830] rounded-2xl border border-slate-200 dark:border-slate-800 p-6 space-y-5 shadow-xs">
+              {/* Export Card */}
               <div className="p-4 bg-sky-50 dark:bg-sky-950/40 rounded-xl border border-sky-100 dark:border-sky-800 space-y-2">
-                <h4 className="font-bold text-sm text-sky-950 dark:text-sky-200">
-                  {currentLang === "en" ? "Export Database Backup (JSON)" : "Eksport Sandaran Pangkalan Data (JSON)"}
+                <h4 className="font-bold text-sm text-sky-950 dark:text-sky-200 flex items-center gap-2">
+                  <Download className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  <span>
+                    {currentLang === "en" ? "Export Company Data (JSON)" : "Eksport Data Syarikat (JSON)"}
+                  </span>
                 </h4>
                 <p className="text-xs text-sky-700 dark:text-sky-400">
                   {currentLang === "en"
-                    ? "Download a JSON backup file containing all costing records, product templates, materials, and company settings."
-                    : "Muat turun fail sandaran mengandungi semua rekod kos, templat produk, bahan mentah dan tetapan syarikat."}
+                    ? "Download a complete JSON file containing all product recipes, standard/actual costs, selling prices, store comparisons, and company settings."
+                    : "Muat turun fail JSON lengkap mengandungi semua resipi produk, kos piawai/sebenar, harga jualan, perbandingan kedai, dan tetapan syarikat."}
                 </p>
                 <div className="pt-2 flex flex-wrap gap-2">
                   <button
                     type="button"
                     onClick={() => {
-                      const safeConfig = sanitizeConfigForBackup(localConfig);
-                      const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify({
+                      if (onExportCompanyDb) {
+                        onExportCompanyDb();
+                        return;
+                      }
+                      const activeTpl = templates.find((tpl) => tpl.id === activeProductId) || templates[0];
+                      const safeConfig: KonfigurasiSistem = {
+                        ...localConfig,
+                        ...sanitizeConfigForBackup(localConfig),
+                        kataLaluanLogMasuk: "",
+                      };
+                      const payload: CompanyDatabaseFile = {
                         version: "2.0",
-                        companyName: localConfig.namaSyarikat,
-                        exportedAt: new Date().toISOString(),
+                        companyId: activeLoadedDbKey || "pengekosan_company_db",
+                        companyName: localConfig.namaSyarikat || "SmartCost",
+                        createdAt: new Date().toISOString(),
+                        updatedAt: new Date().toISOString(),
+                        activeProductId,
                         templates: templates.map((tpl) =>
                           tpl?.konfigurasi
-                            ? { ...tpl, konfigurasi: sanitizeConfigForBackup(tpl.konfigurasi) }
+                            ? {
+                                ...tpl,
+                                konfigurasi: {
+                                  ...tpl.konfigurasi,
+                                  ...sanitizeConfigForBackup(tpl.konfigurasi),
+                                  kataLaluanLogMasuk: "",
+                                } as KonfigurasiSistem,
+                              }
                             : tpl
                         ),
                         config: safeConfig,
-                      }, null, 2));
+                        bahanMentah: activeTpl?.bahanMentah || [],
+                        buruhLangsung: activeTpl?.buruhLangsung || [],
+                        overheadBerubah: activeTpl?.overheadBerubah || [],
+                        overheadTetap: activeTpl?.overheadTetap || [],
+                      };
+                      const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(payload, null, 2));
                       const downloadAnchor = document.createElement("a");
                       downloadAnchor.setAttribute("href", dataStr);
                       downloadAnchor.setAttribute("download", `smartcost_backup_${(localConfig.namaSyarikat || "smartcost").toLowerCase().replace(/[^a-z0-9]/g, "_")}_${new Date().toISOString().slice(0, 10)}.json`);
@@ -2466,16 +2675,16 @@ export default function SettingsSheet({
                       downloadAnchor.click();
                       downloadAnchor.remove();
                     }}
-                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer flex items-center gap-1.5"
+                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer flex items-center gap-1.5 min-h-[40px]"
                   >
                     <Download className="w-4 h-4" />
-                    <span>{currentLang === "en" ? "Download Backup (JSON)" : "Muat Turun Sandaran (JSON)"}</span>
+                    <span>{currentLang === "en" ? "Export JSON" : "Eksport JSON"}</span>
                   </button>
                   {isAuthorizedDeveloper && onOpenDatabaseModal && (
                     <button
                       type="button"
                       onClick={onOpenDatabaseModal}
-                      className="px-4 py-2 bg-[#0b3c7a] hover:bg-[#093163] text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer flex items-center gap-1.5"
+                      className="px-4 py-2 bg-[#0b3c7a] hover:bg-[#093163] text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer flex items-center gap-1.5 min-h-[40px]"
                     >
                       <Database className="w-4 h-4 text-sky-400" />
                       <span>{currentLang === "en" ? "Manage Archives & Backups" : "Urus Arkib & Sandaran di Pangkalan Data"}</span>
@@ -2483,6 +2692,76 @@ export default function SettingsSheet({
                   )}
                 </div>
               </div>
+
+              {/* Import Card */}
+              <div className="p-4 bg-emerald-50/70 dark:bg-emerald-950/30 rounded-xl border border-emerald-200/80 dark:border-emerald-800/70 space-y-2">
+                <h4 className="font-bold text-sm text-emerald-950 dark:text-emerald-200 flex items-center gap-2">
+                  <Upload className="w-4 h-4 text-[#0b3c7a] dark:text-sky-400" />
+                  <span>
+                    {currentLang === "en" ? "Import Company Data (JSON)" : "Import Data Syarikat (JSON)"}
+                  </span>
+                </h4>
+                <p className="text-xs text-emerald-800/90 dark:text-emerald-300/90">
+                  {currentLang === "en"
+                    ? "Restore or transfer saved company & product figures from another domain (such as exporting from AI Studio and importing here)."
+                    : "Pulihkan atau pindahkan data kos, harga jualan dan produk yang disimpan dari domain lain (cth: eksport dari AI Studio dan import di sini)."}
+                </p>
+                <div className="pt-2 flex flex-wrap items-center gap-2">
+                  <label className="px-4 py-2 bg-[#0b3c7a] hover:bg-[#082d5a] text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer inline-flex items-center gap-1.5 min-h-[40px]">
+                    <Upload className="w-4 h-4" />
+                    <span>{currentLang === "en" ? "Import JSON File" : "Import Fail JSON"}</span>
+                    <input
+                      type="file"
+                      accept=".json,application/json"
+                      className="hidden"
+                      onChange={async (e) => {
+                        setSaveError(null);
+                        setCredentialSuccessMsg(null);
+                        const file = e.target.files?.[0];
+                        e.target.value = "";
+                        if (!file) return;
+                        const readRes = await validateAndReadJsonFile(file, currentLang === "en" ? "en" : "ms");
+                        if (readRes.ok === false) {
+                          setSaveError(readRes.error);
+                          return;
+                        }
+                        const parsed = readRes.data as Record<string, unknown> | null;
+                        if (!parsed || typeof parsed !== "object" || (!Array.isArray(parsed.templates) && !parsed.config)) {
+                          setSaveError(
+                            currentLang === "en"
+                              ? "Invalid SmartCost JSON backup file."
+                              : "Format fail JSON sandaran SmartCost tidak sah."
+                          );
+                          return;
+                        }
+                        if (onImportCompanyDb) {
+                          onImportCompanyDb(parsed as unknown as CompanyDatabaseFile);
+                          setCredentialSuccessMsg(
+                            currentLang === "en"
+                              ? "Company data JSON imported and synced cleanly."
+                              : "Data JSON syarikat berjaya diimport dan disegerakkan."
+                          );
+                        } else if (onUpdateTemplates && Array.isArray(parsed.templates)) {
+                          onUpdateTemplates(parsed.templates as TemplatPerniagaan[]);
+                        }
+                      }}
+                    />
+                  </label>
+                </div>
+              </div>
+
+              {saveError && (
+                <div className="p-3 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-xl text-xs font-medium text-rose-700 dark:text-rose-300 flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>{saveError}</span>
+                </div>
+              )}
+              {credentialSuccessMsg && (
+                <div className="p-3 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-xl text-xs font-medium text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>{credentialSuccessMsg}</span>
+                </div>
+              )}
             </div>
           </div>
         )}
