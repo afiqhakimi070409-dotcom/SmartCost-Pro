@@ -3,9 +3,17 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { KonfigurasiSistem, BahanMentah, BuruhLangsung, OverheadBerubah, OverheadTetap } from "../types";
-import { RingkasanKos, formatCurrencyRM, roundToPrecision } from "../utils/costCalculations";
+import {
+  RingkasanKos,
+  formatCurrencyRM,
+  roundToPrecision,
+  resolveStandardMaterialBatchCost,
+  resolveStandardLaborEntry,
+  decDiv,
+  decMul,
+} from "../utils/costCalculations";
 import { handleInputEnterKey } from "../utils/inputNavigation";
 import DecimalNumberInput from "./DecimalNumberInput";
 import { 
@@ -52,6 +60,11 @@ export default function BatchQuotationSheet({
   const fNum = (val: number) => formatLocalizedNumber(val, lang, { maximumFractionDigits: 0 });
   const unitLabel = formatUnitLabel(config.unitProduk, lang);
 
+  const defaultNoteEn = "Payment terms: 50% deposit upon order confirmation, 50% upon delivery.";
+  const defaultNoteMs = "Terma bayaran: Deposit 50% semasa tempahan, baki 50% semasa penghantaran.";
+  const defaultClientEn = getTranslation("en").batchQuotation.defaultClient;
+  const defaultClientMs = getTranslation("ms").batchQuotation.defaultClient;
+
   // Quotation form state
   const [clientName, setClientName] = useState<string>(t.batchQuotation.defaultClient);
   const [orderQty, setOrderQty] = useState<number>(300);
@@ -60,8 +73,17 @@ export default function BatchQuotationSheet({
   const [customPackagingFee, setCustomPackagingFee] = useState<number>(30);
   const [expeditedFee, setExpeditedFee] = useState<number>(0);
   const [quotationNotes, setQuotationNotes] = useState<string>(
-    lang === "en" ? "Payment terms: 50% deposit upon order confirmation, 50% upon delivery." : "Terma bayaran: Deposit 50% semasa tempahan, baki 50% semasa penghantaran."
+    lang === "en" ? defaultNoteEn : defaultNoteMs
   );
+
+  useEffect(() => {
+    setClientName((prev) =>
+      prev === defaultClientEn || prev === defaultClientMs ? t.batchQuotation.defaultClient : prev
+    );
+    setQuotationNotes((prev) =>
+      prev === defaultNoteEn || prev === defaultNoteMs ? (lang === "en" ? defaultNoteEn : defaultNoteMs) : prev
+    );
+  }, [lang, t.batchQuotation.defaultClient, defaultClientEn, defaultClientMs]);
   const [copied, setCopied] = useState<boolean>(false);
   const [savedSuccessMsg, setSavedSuccessMsg] = useState<string>("");
   const [showSavedDrawer, setShowSavedDrawer] = useState<boolean>(false);
@@ -120,29 +142,36 @@ export default function BatchQuotationSheet({
   const projectedGrossProfit = roundToPrecision(grandTotalQuote - totalProductionCost, 6);
   const effectiveMarginPct = grandTotalQuote > 0 ? roundToPrecision((projectedGrossProfit / grandTotalQuote) * 100, 4) : 0;
 
-  // Bill of Materials scaling
+  // Bill of Materials scaling (divided by standard batch output so per-batch recipes scale accurately)
+  const stdBatchQty = Math.max(1, stdSummary.kuantitiKelompok || config.kuantitiPengeluaranPiawai || 1);
   const batchBOM = bahanMentah.map((item) => {
-    const requiredQty = roundToPrecision(item.stdKuantitiPerUnit * validQty, 4);
-    const itemCost = roundToPrecision(requiredQty * item.stdHargaPerUnit, 6);
+    const resolved = resolveStandardMaterialBatchCost(item);
+    const perUnitQty = decDiv(resolved.batchQtyUsed, stdBatchQty);
+    const requiredQty = roundToPrecision(decMul(perUnitQty, validQty), 4);
+    const perUnitCost = decDiv(resolved.batchCost, stdBatchQty);
+    const itemCost = roundToPrecision(decMul(perUnitCost, validQty), 6);
     return {
       id: item.id,
       nama: item.nama,
       unit: item.unit,
       requiredQty,
-      rate: item.stdHargaPerUnit,
+      rate: resolved.unitPrice,
       itemCost,
     };
   });
 
   // Direct Labor scaling
   const batchLabor = buruhLangsung.map((item) => {
-    const requiredHours = roundToPrecision(item.stdJamPerUnit * validQty, 4);
-    const itemCost = roundToPrecision(requiredHours * item.stdKadarPerJam, 6);
+    const resolved = resolveStandardLaborEntry(item);
+    const perUnitHours = decDiv(resolved.totalHours, stdBatchQty);
+    const requiredHours = roundToPrecision(decMul(perUnitHours, validQty), 4);
+    const perUnitCost = decDiv(resolved.totalCost, stdBatchQty);
+    const itemCost = roundToPrecision(decMul(perUnitCost, validQty), 6);
     return {
       id: item.id,
       nama: item.nama,
       requiredHours,
-      rate: item.stdKadarPerJam,
+      rate: resolved.hourlyRate,
       itemCost,
     };
   });
@@ -241,8 +270,8 @@ Enjin Perakaunan Komersial SmartCost`;
   // Download Bill of Materials as CSV
   const handleDownloadBOM = () => {
     const headers = lang === "en"
-      ? "Ingredient,Required Quantity,Unit,Unit Price,Total Cost\n"
-      : "Bahan Mentah,Kuantiti Diperlukan,Unit,Harga Seunit,Jumlah Kos\n";
+      ? "Direct Material,Required Quantity,Unit,Unit Price,Total Cost\n"
+      : "Bahan Langsung,Kuantiti Diperlukan,Unit,Harga Seunit,Jumlah Kos\n";
     const fmtCsvAmt = (n: number) => {
       const abs = Math.abs(n);
       return abs > 0.00005 && abs < 0.01 ? roundToPrecision(n, 4).toFixed(4) : roundToPrecision(n, 2).toFixed(2);
@@ -279,8 +308,8 @@ Enjin Perakaunan Komersial SmartCost`;
           </h2>
           <p className="text-xs text-slate-500 max-w-2xl leading-relaxed">
             {lang === "en"
-              ? "Accurately compute batch contract pricing based on live ingredient yield, labor allocation, and targeted operating margins."
-              : "Jana sebut harga menguntungkan untuk pesanan katering, kontrak borong, dan majlis korporat berpandukan kos bahan mentah, waktu buruh, dan sasaran margin."}
+              ? "Accurately compute batch contract pricing based on live ingredient yield, labour allocation, and targeted operating margins."
+              : "Jana sebut harga menguntungkan untuk pesanan katering, kontrak borong, dan majlis korporat berpandukan kos bahan langsung, waktu buruh, dan sasaran margin."}
           </p>
         </div>
 
@@ -665,7 +694,7 @@ Enjin Perakaunan Komersial SmartCost`;
                   {expeditedFee > 0 && (
                     <tr>
                       <td className="py-2 px-3 font-sans text-slate-700 text-xs">
-                        {lang === "en" ? "Rush Order Priority Fee" : "Caj Pesanan Segera (Rush Order)"}
+                        {lang === "en" ? "Rush Order Priority Fee" : "Caj Pesanan Segera"}
                       </td>
                       <td className="py-2 px-3 text-center text-slate-500">
                         {lang === "en" ? "1 Fee" : "1 Yuran"}
@@ -738,7 +767,7 @@ Enjin Perakaunan Komersial SmartCost`;
 
               <div className="p-2.5 bg-white rounded-lg border border-emerald-100">
                 <span className="text-[10px] text-slate-400 uppercase block">
-                  {lang === "en" ? "Fixed Overhead" : "Overhead Tetap"}
+                  {lang === "en" ? "Fixed Overhead" : "Kos Tetap"}
                 </span>
                 <span className="font-bold text-slate-900 tabular-nums">{f(allocatedFixedCost)}</span>
               </div>
@@ -754,11 +783,11 @@ Enjin Perakaunan Komersial SmartCost`;
             <p className="text-xs text-emerald-900/80 leading-relaxed">
               {lang === "en" ? (
                 <>
-                  This order yields a net contribution of <strong className="font-mono">{f(projectedGrossProfit)}</strong> after covering all raw ingredients, direct labor, and fixed overhead absorption.
+                  This order yields a net contribution of <strong className="font-mono">{f(projectedGrossProfit)}</strong> after covering all raw ingredients, direct labour, and fixed overhead absorption.
                 </>
               ) : (
                 <>
-                  Pesanan ini menjana caruman bersih sebanyak <strong className="font-mono">{f(projectedGrossProfit)}</strong> setelah menolak keseluruhan kos bahan mentah, buruh langsung, dan perkongsian overhead tetap.
+                  Pesanan ini menjana sumbangan bersih sebanyak <strong className="font-mono">{f(projectedGrossProfit)}</strong> setelah menolak keseluruhan kos bahan langsung, kos buruh langsung dan agihan kos tetap.
                 </>
               )}
             </p>

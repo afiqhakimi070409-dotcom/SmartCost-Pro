@@ -569,13 +569,13 @@ export default function DeveloperConsoleSheet({
         throw new Error(
           lang === "en"
             ? "Database deletion could not be verified. Please refresh and try again."
-            : "Pemadaman database tidak dapat disahkan. Sila muat semula dan cuba lagi."
+            : "Pemadaman pangkalan data tidak dapat disahkan. Sila muat semula dan cuba lagi."
         );
       }
 
       setDbFeedback({
         type: "success",
-        msg: respData.message || (lang === "en" ? "Database deleted." : "Database dipadam."),
+        msg: respData.message || (lang === "en" ? "Database deleted." : "Pangkalan data dipadam."),
       });
       setDeleteTargetDb(null);
       setDeleteConfirmInput("");
@@ -632,7 +632,7 @@ export default function DeveloperConsoleSheet({
         type: "error",
         msg: lang === "en"
           ? "Please type the exact database name to confirm."
-          : "Sila taip nama database dengan tepat untuk meneruskan.",
+          : "Sila taip nama pangkalan data dengan tepat untuk meneruskan.",
       });
       return;
     }
@@ -642,7 +642,7 @@ export default function DeveloperConsoleSheet({
         type: "error",
         msg: lang === "en"
           ? "Default business database requires typing 'PADAM' as extra confirmation."
-          : "Database perniagaan lalai memerlukan anda menaip 'PADAM' sebagai pengesahan tambahan.",
+          : "Pangkalan data perniagaan lalai memerlukan anda menaip 'PADAM' sebagai pengesahan tambahan.",
       });
       return;
     }
@@ -658,7 +658,7 @@ export default function DeveloperConsoleSheet({
 
   const isAdminAuthorized = currentRole === "admin" || isRealDeveloperSuperuser;
   const isAdminScoped = !isRealDeveloperSuperuser && (currentRole === "admin" || !isRealDeveloperSuperuser);
-  const currentBusinessName = config.namaSyarikat || currentUser?.companyName || "SMARTCOST";
+  const currentBusinessName = config.namaSyarikat || currentUser?.companyName || "SmartCost";
 
   // Backup & Restore state
   const [exporting, setExporting] = useState(false);
@@ -901,7 +901,7 @@ export default function DeveloperConsoleSheet({
       setExportSuccessMsg(
         lang === "en"
           ? `Offline backup exported (${fileName}).`
-          : `Sandaran offline berjaya dimuat turun (${fileName}).`
+          : `Sandaran luar talian berjaya dimuat turun (${fileName}).`
       );
     } finally {
       setExporting(false);
@@ -1258,7 +1258,7 @@ export default function DeveloperConsoleSheet({
                 className="px-3 py-1.5 bg-[#0b3c7a] hover:bg-[#093163] text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-xs"
               >
                 <Layers className="w-3.5 h-3.5" />
-                <span>{lang === "en" ? "Open Database Modal" : "Buka Tetingkap Database"}</span>
+                <span>{lang === "en" ? "Open Database Modal" : "Buka Tetingkap Pangkalan Data"}</span>
               </button>
               <button
                 type="button"
@@ -1328,10 +1328,10 @@ export default function DeveloperConsoleSheet({
                 const isInfraProtected = isSystemInfrastructureDb(db);
                 const isDeleteDisabled = !isRealDeveloperSuperuser || isInfraProtected;
                 const deleteTooltip = !isRealDeveloperSuperuser
-                  ? (lang === "en" ? "Only developers can delete this database." : "Hanya pembangun boleh memadam database.")
+                  ? (lang === "en" ? "Only developers can delete this database." : "Hanya pembangun boleh memadam pangkalan data.")
                   : isInfraProtected
                   ? (lang === "en" ? "Core system infrastructure is protected and cannot be deleted." : "Infrastruktur teras sistem dilindungi dan tidak boleh dipadam.")
-                  : (lang === "en" ? "Delete this business database (developer mode)." : "Padam database perniagaan ini (mod pembangun).");
+                  : (lang === "en" ? "Delete this business database (developer mode)." : "Padam pangkalan data perniagaan ini (mod pembangun).");
 
                 return (
                   <div
@@ -1412,7 +1412,7 @@ export default function DeveloperConsoleSheet({
                         type="button"
                         onClick={onOpenDatabaseModal}
                         className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold flex items-center gap-1 transition-all cursor-pointer border border-slate-200"
-                        title={lang === "en" ? "View Database Details" : "Lihat Maklumat Database"}
+                        title={lang === "en" ? "View Database Details" : "Lihat Maklumat Pangkalan Data"}
                       >
                         <Eye className="w-3.5 h-3.5 text-slate-600" />
                         <span>{lang === "en" ? "View" : "Lihat"}</span>
@@ -1495,8 +1495,8 @@ export default function DeveloperConsoleSheet({
                   </h4>
                   <p className="text-[11px] text-rose-800 mt-0.5">
                     {lang === "en"
-                      ? `All products, cost records, and Mr Cost chat history for '${deleteTargetDb.companyName}' (${deleteTargetDb.dbKey}) will be permanently deleted and cannot be undone.`
-                      : `Semua produk, rekod kos, dan sejarah chat Mr Cost bagi '${deleteTargetDb.companyName}' (${deleteTargetDb.dbKey}) akan dipadam secara kekal dan tidak boleh dikembalikan.`}
+                      ? `All products, cost records, and Mr. Cost chat history for '${deleteTargetDb.companyName}' (${deleteTargetDb.dbKey}) will be permanently deleted and cannot be undone.`
+                      : `Semua produk, rekod kos, dan sejarah sembang Mr. Cost bagi '${deleteTargetDb.companyName}' (${deleteTargetDb.dbKey}) akan dipadam secara kekal dan tidak boleh dikembalikan.`}
                   </p>
                 </div>
               </div>
@@ -1505,7 +1505,7 @@ export default function DeveloperConsoleSheet({
                 <div><span className="text-slate-400">{lang === "en" ? "Database:" : "Nama:"}</span> <strong className="text-slate-900 font-sans">{deleteTargetDb.companyName}</strong></div>
                 <div><span className="text-slate-400">Status:</span> <strong className={targetStatusInfo.isActive ? "text-emerald-700" : "text-slate-700"}>{targetStatusInfo.label}</strong></div>
                 <div className="sm:col-span-2 truncate"><span className="text-slate-400">{lang === "en" ? "DB ID:" : "Kunci DB:"}</span> <span className="text-slate-700">{deleteTargetDb.dbKey}</span></div>
-                <div className="sm:col-span-2"><span className="text-slate-400">{lang === "en" ? "Classification:" : "Klasifikasi:"}</span> <strong className="text-slate-800 font-sans">{isDefaultBusinessDb(deleteTargetDb) ? (lang === "en" ? "Default Business Database" : "Database Perniagaan Lalai") : (lang === "en" ? "Business Database" : "Database Perniagaan")}</strong></div>
+                <div className="sm:col-span-2"><span className="text-slate-400">{lang === "en" ? "Classification:" : "Klasifikasi:"}</span> <strong className="text-slate-800 font-sans">{isDefaultBusinessDb(deleteTargetDb) ? (lang === "en" ? "Default Business Database" : "Pangkalan Data Perniagaan Lalai") : (lang === "en" ? "Business Database" : "Pangkalan Data Perniagaan")}</strong></div>
                 <div><span className="text-slate-400">{lang === "en" ? "Owner:" : "Pemilik:"}</span> <span className="text-slate-700">{deleteTargetDb.owner}</span></div>
                 <div><span className="text-slate-400">{lang === "en" ? "Products:" : "Produk:"}</span> <span className="text-slate-700">{deleteTargetDb.productCount}</span></div>
               </div>
@@ -1536,10 +1536,10 @@ export default function DeveloperConsoleSheet({
 
               {isDefaultBusinessDb(deleteTargetDb) && (
                 <div className="p-2.5 bg-amber-50 border border-amber-300 rounded-lg text-[11px] text-amber-900 font-medium">
-                  <strong>{lang === "en" ? "SPECIAL WARNING (Default Business Database):" : "AMARAN KHAS (Database Perniagaan Lalai):"}</strong>{" "}
+                  <strong>{lang === "en" ? "SPECIAL WARNING (Default Business Database):" : "AMARAN KHAS (Pangkalan Data Perniagaan Lalai):"}</strong>{" "}
                   {lang === "en"
                     ? "This is a default business database (not core system infrastructure). Deleting it will not automatically recreate it. Extra confirmation ('PADAM') is required."
-                    : "Ini ialah database perniagaan lalai (bukan infrastruktur teras sistem). Pemadaman adalah kekal dan tidak akan dicipta semula secara automatik. Pengesahan tambahan ('PADAM') diperlukan."}
+                    : "Ini ialah pangkalan data perniagaan lalai (bukan infrastruktur teras sistem). Pemadaman adalah kekal dan tidak akan dicipta semula secara automatik. Pengesahan tambahan ('PADAM') diperlukan."}
                 </div>
               )}
 
@@ -1855,7 +1855,7 @@ export default function DeveloperConsoleSheet({
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
                   {lang === "en"
-                    ? `Download an encrypted, UTF-8 JSON archive containing all costing sheets, raw materials, labor, overheads, and configuration for ${currentBusinessName}.`
+                    ? `Download an encrypted, UTF-8 JSON archive containing all costing sheets, raw materials, labour, overheads, and configuration for ${currentBusinessName}.`
                     : `Muat turun salinan arkib JSON mengandungi semua rekod pengiraan kos produk, bahan mentah, buruh, overhed, dan konfigurasi bagi ${currentBusinessName}.`}
                 </p>
               </div>
@@ -1899,7 +1899,7 @@ export default function DeveloperConsoleSheet({
                 ) : (
                   <>
                     <Download className="w-4 h-4 text-white" />
-                    <span>{lang === "en" ? "Export Backup (.json)" : "Eksport Backup"}</span>
+                    <span>{lang === "en" ? "Export Backup (.json)" : "Eksport Sandaran"}</span>
                   </>
                 )}
               </button>
@@ -1915,8 +1915,8 @@ export default function DeveloperConsoleSheet({
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
                 {lang === "en"
-                  ? "Upload a validated SMARTCOST JSON backup file. Review conflicting products before confirming data restoration."
-                  : "Muat naik fail sandaran JSON SMARTCOST yang sah. Semak rekod dan tentukan mod pengendalian konflik sebelum memulihkan data."}
+                  ? "Upload a validated SmartCost JSON backup file. Review conflicting products before confirming data restoration."
+                  : "Muat naik fail sandaran JSON SmartCost yang sah. Semak rekod dan tentukan mod pengendalian konflik sebelum memulihkan data."}
               </p>
             </div>
 
@@ -1940,7 +1940,7 @@ export default function DeveloperConsoleSheet({
                 </div>
                 <div>
                   <span className="text-xs font-bold text-slate-800 hover:text-blue-600">
-                    {selectedFileName || (lang === "en" ? "Click to choose SMARTCOST Backup (.json)" : "Klik untuk memilih fail Sandaran (.json)")}
+                    {selectedFileName || (lang === "en" ? "Click to choose SmartCost Backup (.json)" : "Klik untuk memilih fail Sandaran (.json)")}
                   </span>
                   <p className="text-[11px] text-slate-400 mt-0.5">
                     {lang === "en" ? "Supported formats: UTF-8 JSON up to 10MB" : "Format disokong: JSON (UTF-8) sehingga 10MB"}
@@ -2177,7 +2177,7 @@ export default function DeveloperConsoleSheet({
                       <tr key={log.id} className="hover:bg-slate-50/70 transition-colors">
                         <td className="py-2.5 pr-2 text-slate-500 whitespace-nowrap text-[11px]">
                           {formatLocalizedDateTime(log.timestamp, lang, {
-                            month: "short",
+                            month: "long",
                             day: "numeric",
                             hour: "2-digit",
                             minute: "2-digit",

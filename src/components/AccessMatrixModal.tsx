@@ -282,7 +282,7 @@ export default function AccessMatrixModal({
     if (!isAdmin) return;
     const confirmMsg = lang === "en"
       ? "Are you sure you want to restore all role functions and permissions to organizational default standards?"
-      : "Adakah anda pasti mahu memulihkan semua fungsi dan hak akses kepada tetapan asal standard organisasi?";
+      : "Adakah anda pasti mahu memulihkan semua fungsi dan hak akses kepada tetapan asal piawai organisasi?";
 
     if (confirm(confirmMsg)) {
       setRoleDefs(ROLE_DEFINITIONS);
@@ -292,7 +292,7 @@ export default function AccessMatrixModal({
       }
       setUpdateSuccess(lang === "en"
         ? "All role functions and permissions have been reset to organizational default standards!"
-        : "Semua fungsi dan hak akses berjaya dipulihkan kepada tetapan asal standard organisasi!");
+        : "Semua fungsi dan hak akses berjaya dipulihkan kepada tetapan asal piawai organisasi!");
       setTimeout(() => setUpdateSuccess(""), 4000);
     }
   };
@@ -438,10 +438,10 @@ export default function AccessMatrixModal({
                   type="button"
                   onClick={handleResetToDefaultPermissions}
                   className="px-3 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer"
-                  title={lang === "en" ? "Reset to Standard Defaults" : "Pulihkan Tetapan Standard Asal"}
+                  title={lang === "en" ? "Reset to Standard Defaults" : "Pulihkan Tetapan Piawai Asal"}
                 >
                   <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
-                  <span className="hidden sm:inline">{lang === "en" ? "Reset Defaults" : "Set Semula Default"}</span>
+                  <span className="hidden sm:inline">{lang === "en" ? "Reset Defaults" : "Set Semula Lalai"}</span>
                 </button>
               </div>
             </div>
@@ -482,7 +482,7 @@ export default function AccessMatrixModal({
                     <th className="p-3.5 border-b border-slate-800">{lang === "en" ? "Role / Position" : "Jawatan"}</th>
                     <th className="p-3.5 border-b border-slate-800">{lang === "en" ? "Access Level" : "Hak Akses"}</th>
                     <th className="p-3.5 border-b border-slate-800">{lang === "en" ? "Visibility" : "Paparan"}</th>
-                    <th className="p-3.5 border-b border-slate-800 text-center">{lang === "en" ? "Edit Cost Sheets" : "Edit Lembaran Kos"}</th>
+                    <th className="p-3.5 border-b border-slate-800 text-center">{lang === "en" ? "Edit Cost Sheets" : "Sunting Helaian Kos"}</th>
                     <th className="p-3.5 border-b border-slate-800 text-center">{lang === "en" ? "Settings" : "Tetapan"}</th>
                     <th className="p-3.5 border-b border-slate-800 text-center">{lang === "en" ? "Purge Database" : "Padam Pangkalan Data"}</th>
                     <th className="p-3.5 border-b border-slate-800 text-center">{lang === "en" ? "Export Reports" : "Eksport Laporan"}</th>
@@ -543,7 +543,7 @@ export default function AccessMatrixModal({
                           {isEditMode && isAdmin && !isRoleDeveloper ? (
                             <button
                               type="button"
-                              onClick={() => handleTogglePermission(roleKey, "canEditDailyData", lang === "en" ? "Edit Cost Sheets" : "Edit Lembaran Kos")}
+                              onClick={() => handleTogglePermission(roleKey, "canEditDailyData", lang === "en" ? "Edit Cost Sheets" : "Sunting Helaian Kos")}
                               className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border transition-all cursor-pointer flex items-center gap-1 mx-auto ${
                                 def.canEditDailyData
                                   ? "bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100"

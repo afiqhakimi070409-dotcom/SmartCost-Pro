@@ -509,7 +509,7 @@ export default function App() {
             if (targetKey) {
               const targetComp =
                 targetKey === DEV_SANDBOX_DB_KEY
-                  ? "SANDBOX PEMBANGUN"
+                  ? "KOTAK PASIR PEMBANGUN"
                   : (sessData.user.companyName || config.namaSyarikat);
               loadCompanyDatabase(
                 targetComp,
@@ -686,7 +686,7 @@ export default function App() {
 
     // Developer Sandbox is always available at top
     list.push({
-      name: systemLang === "en" ? "DEVELOPER SANDBOX (Independent & Isolated)" : "SANDBOX PEMBANGUN (Bebas & Terasing)",
+      name: systemLang === "en" ? "DEVELOPER SANDBOX (Independent & Isolated)" : "KOTAK PASIR PEMBANGUN (Bebas & Terasing)",
       key: DEV_SANDBOX_DB_KEY,
     });
     seen.add(DEV_SANDBOX_DB_KEY);
@@ -964,7 +964,7 @@ export default function App() {
         targetDbKey = userDbKeyInput;
         setIsDevInspectingOtherDb(true);
         setInspectedDbName(companyName);
-      } else if (companyNameInput && companyNameInput !== "SANDBOX PEMBANGUN" && companyNameInput !== "DEVELOPER SANDBOX" && !userDbKeyInput) {
+      } else if (companyNameInput && companyNameInput !== "KOTAK PASIR PEMBANGUN" && companyNameInput !== "SANDBOX PEMBANGUN" && companyNameInput !== "DEVELOPER SANDBOX" && !userDbKeyInput) {
         targetDbKey = getCompanyDbKey(companyNameInput);
         setIsDevInspectingOtherDb(true);
         setInspectedDbName(companyNameInput);
@@ -1061,7 +1061,7 @@ export default function App() {
 
     if (!hadValidLocalDb) {
       if (isDev && targetDbKey === DEV_SANDBOX_DB_KEY) {
-        const sandboxName = systemLang === "en" ? "DEVELOPER SANDBOX" : "SANDBOX PEMBANGUN";
+        const sandboxName = systemLang === "en" ? "DEVELOPER SANDBOX" : "KOTAK PASIR PEMBANGUN";
         const initialDevTemplates = defaultTemplates.map((tpl) => ({
           ...tpl,
           namaPerniagaan: sandboxName,
@@ -1158,7 +1158,7 @@ export default function App() {
                 try {
                   localStorage.setItem("pengekosan_active_db_key", DEV_SANDBOX_DB_KEY);
                 } catch {}
-                loadCompanyDatabase("SANDBOX PEMBANGUN", userKey, userId, DEV_SANDBOX_DB_KEY, true);
+                loadCompanyDatabase("KOTAK PASIR PEMBANGUN", userKey, userId, DEV_SANDBOX_DB_KEY, true);
               } else if (!isDev) {
                 showToast(
                   systemLang === "en"
@@ -1188,7 +1188,7 @@ export default function App() {
             } catch {}
             if (isDev && targetDbKey !== DEV_SANDBOX_DB_KEY) {
               const fallbackTarget = DEV_SANDBOX_DB_KEY;
-              const fallbackTitle = "SANDBOX PEMBANGUN";
+              const fallbackTitle = "KOTAK PASIR PEMBANGUN";
               setActiveLoadedDbKey(fallbackTarget);
               activeDbKeyRef.current = fallbackTarget;
               setIsDevInspectingOtherDb(false);
@@ -1346,7 +1346,7 @@ export default function App() {
     if (isDev) {
       const devDb = {
         version: "2.0",
-        companyName: isDevInspectingOtherDb ? `SANDBOX PEMBANGUN (Ujian: ${c.namaSyarikat})` : "SANDBOX PEMBANGUN",
+        companyName: isDevInspectingOtherDb ? `KOTAK PASIR PEMBANGUN (Ujian: ${c.namaSyarikat})` : "KOTAK PASIR PEMBANGUN",
         updatedAt: nowIso,
         templates: nextTemplates,
         activeProductId: nextActiveId,
@@ -1469,7 +1469,7 @@ export default function App() {
 
       const clonedDb = {
         ...parsed,
-        companyName: `SANDBOX PEMBANGUN (Klon: ${clonedName})`,
+        companyName: `KOTAK PASIR PEMBANGUN (Klon: ${clonedName})`,
         updatedAt: new Date().toISOString(),
         templates: clonedTemplates,
         isDevSandbox: true,
@@ -1486,7 +1486,7 @@ export default function App() {
           })
         )
         .catch(() => {});
-      loadCompanyDatabase("SANDBOX PEMBANGUN", currentUser?.username || "developer", currentUser?.id, DEV_SANDBOX_DB_KEY, true);
+      loadCompanyDatabase("KOTAK PASIR PEMBANGUN", currentUser?.username || "developer", currentUser?.id, DEV_SANDBOX_DB_KEY, true);
     } catch (e) {
       console.error("Gagal mengklon ke sandbox:", e);
     }
@@ -1494,7 +1494,7 @@ export default function App() {
 
   // Helper for Developer to immediately return to isolated sandbox
   const handleReturnToDevSandbox = () => {
-    loadCompanyDatabase("SANDBOX PEMBANGUN", currentUser?.username || "developer", currentUser?.id, DEV_SANDBOX_DB_KEY);
+    loadCompanyDatabase("KOTAK PASIR PEMBANGUN", currentUser?.username || "developer", currentUser?.id, DEV_SANDBOX_DB_KEY);
   };
 
   // Switch gracefully to another database if the currently active database was deleted by Developer
@@ -1517,8 +1517,8 @@ export default function App() {
     const matched = available.find((d) => d.key === fallbackKey);
     const fallbackName =
       fallbackKey === DEV_SANDBOX_DB_KEY
-        ? "SANDBOX PEMBANGUN"
-        : (matched?.name || "SMARTCOST");
+        ? "KOTAK PASIR PEMBANGUN"
+        : (matched?.name || "SmartCost");
 
     if (currentUser?.dbKey === deletedDbKey) {
       const updatedUser = { ...currentUser, dbKey: fallbackKey };
@@ -1881,6 +1881,8 @@ export default function App() {
         | "kuantitiSebenarDijual"
         | "hargaJualanStandard"
         | "hargaJualanSebenar"
+        | "kuantitiPengeluaranPiawai"
+        | "kuantitiPengeluaranSebenar"
       >
     >
   ) => {
@@ -1906,6 +1908,14 @@ export default function App() {
       partial.hargaJualanSebenar !== undefined
         ? Math.max(0, Number.isFinite(partial.hargaJualanSebenar) ? partial.hargaJualanSebenar : 0)
         : prevCfg.hargaJualanSebenar;
+    const nextStdBatch =
+      partial.kuantitiPengeluaranPiawai !== undefined
+        ? Math.max(0.01, Number.isFinite(partial.kuantitiPengeluaranPiawai) ? partial.kuantitiPengeluaranPiawai : 1)
+        : prevCfg.kuantitiPengeluaranPiawai;
+    const nextActBatch =
+      partial.kuantitiPengeluaranSebenar !== undefined
+        ? Math.max(0, Number.isFinite(partial.kuantitiPengeluaranSebenar) ? partial.kuantitiPengeluaranSebenar : 0)
+        : prevCfg.kuantitiPengeluaranSebenar;
 
     const updatedConfig: KonfigurasiSistem = {
       ...prevCfg,
@@ -1913,6 +1923,8 @@ export default function App() {
       kuantitiSebenarDijual: nextActQty,
       hargaJualanStandard: nextStdPrice,
       hargaJualanSebenar: nextActPrice,
+      ...(nextStdBatch !== undefined ? { kuantitiPengeluaranPiawai: nextStdBatch } : {}),
+      ...(nextActBatch !== undefined ? { kuantitiPengeluaranSebenar: nextActBatch } : {}),
     };
     setConfig(updatedConfig);
     syncActiveStateToTemplates(
@@ -2048,8 +2060,8 @@ export default function App() {
       title: systemLang === "en" ? "Product Created Successfully" : "Produk Berjaya Ditambah",
       message: systemLang === "en"
         ? `"${newTemplate.namaProduk}" is now active and ready for standard recipe costing.`
-        : `"${newTemplate.namaProduk}" kini aktif dan sedia untuk penetapan resipi kos standard.`,
-      nextActionLabel: systemLang === "en" ? "Configure Standard Sheet" : "Tetapkan Kos Standard",
+        : `"${newTemplate.namaProduk}" kini aktif dan sedia untuk penetapan resipi kos piawai.`,
+      nextActionLabel: systemLang === "en" ? "Configure Standard Sheet" : "Tetapkan Kos Piawai",
       onNextAction: () => {
         setSuccessBanner(null);
         setActiveTab("standard");
@@ -2279,7 +2291,7 @@ export default function App() {
     showToast(
       systemLang === "en"
         ? "Simulation proposal successfully applied to active worksheet!"
-        : "Cadangan simulasi berjaya diaplikasikan ke lembaran aktif!",
+        : "Cadangan simulasi berjaya digunakan pada helaian aktif!",
       "success"
     );
   };
@@ -2832,7 +2844,7 @@ export default function App() {
                   ) : (
                     <>
                       <CheckCircle2 className="w-3 h-3 shrink-0" />
-                      <span>{systemLang === "en" ? "Auto-saved" : "Tersimpan"}</span>
+                      <span>{systemLang === "en" ? "Auto-saved" : "Disimpan automatik"}</span>
                     </>
                   )}
                 </div>
@@ -3088,7 +3100,7 @@ export default function App() {
                   if (!isDevSuperuser || !devEntryEnabled) return;
                   setUserRole("developer");
                   setSettingsInitialSubpage("developer-console");
-                  loadCompanyDatabase("SANDBOX PEMBANGUN", currentUser?.username || "developer", currentUser?.id, DEV_SANDBOX_DB_KEY, true);
+                  loadCompanyDatabase("KOTAK PASIR PEMBANGUN", currentUser?.username || "developer", currentUser?.id, DEV_SANDBOX_DB_KEY, true);
                 }}
                 currentUser={currentUser}
                 onLogout={handleLogout}
@@ -3255,7 +3267,7 @@ export default function App() {
           setUserRole(newRole);
           if (newRole === "developer" && isDevSuperuser) {
             setActiveTab("developer");
-            loadCompanyDatabase("SANDBOX PEMBANGUN", currentUser?.username || "developer", currentUser?.id, DEV_SANDBOX_DB_KEY);
+            loadCompanyDatabase("KOTAK PASIR PEMBANGUN", currentUser?.username || "developer", currentUser?.id, DEV_SANDBOX_DB_KEY);
           }
           if (currentUser) {
             setCurrentUser({ ...currentUser, role: newRole });
@@ -3292,7 +3304,7 @@ export default function App() {
             );
           } catch {}
           loadCompanyDatabase(
-            "SANDBOX PEMBANGUN",
+            "KOTAK PASIR PEMBANGUN",
             devUser.username,
             devUser.id,
             DEV_SANDBOX_DB_KEY,
@@ -3408,7 +3420,7 @@ export default function App() {
           >
             <Menu className="w-5 h-5" />
             <span className="text-[10px] tracking-tight mt-0.5 truncate max-w-full">
-              {systemLang === "en" ? "Menu" : "Lainnya"}
+              {systemLang === "en" ? "Menu" : "Menu"}
             </span>
           </button>
         </div>

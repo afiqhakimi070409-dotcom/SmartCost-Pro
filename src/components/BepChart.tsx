@@ -119,7 +119,7 @@ export default function BepChart({ config, stdSummary, actSummary, systemLang }:
     }
 
     if (absVal > 0 && absVal < 0.01) {
-      return `${sign}${currencySymbol} ${roundToPrecision(absVal, 4).toLocaleString("en-US", { minimumFractionDigits: 3, maximumFractionDigits: 4 })}`;
+      return `${sign}${currencySymbol} ${formatLocalizedNumber(roundToPrecision(absVal, 4), lang, { minimumFractionDigits: 3, maximumFractionDigits: 4 })}`;
     }
 
     return `${sign}${currencySymbol} ${formatLocalizedNumber(absVal, lang, { minimumFractionDigits: absVal < 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
@@ -152,7 +152,7 @@ export default function BepChart({ config, stdSummary, actSummary, systemLang }:
                 : "text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
             }`}
           >
-            {lang === "en" ? "Standard Budget" : "Anggaran Standard"}
+            {lang === "en" ? "Standard Budget" : "Anggaran Piawai"}
           </button>
           <button
             type="button"
@@ -183,7 +183,7 @@ export default function BepChart({ config, stdSummary, actSummary, systemLang }:
                 {bepResult.statusMessage || (
                   lang === "en"
                     ? "Selling price does not exceed variable cost per unit. Every unit sold results in a loss."
-                    : "Harga jualan tidak melebihi kos berubah seunit. Margin caruman adalah sifar atau negatif."
+                    : "Harga jualan tidak melebihi kos berubah seunit. Margin sumbangan adalah sifar atau negatif."
                 )}
               </p>
             </div>
@@ -209,7 +209,7 @@ export default function BepChart({ config, stdSummary, actSummary, systemLang }:
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 text-center">
           <div className="p-3 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-100 dark:border-slate-700/60">
             <span className="text-[10px] font-mono text-slate-400 dark:text-slate-400 block font-bold uppercase">
-              {lang === "en" ? "FIXED COSTS (BASELINE)" : "KOS TETAP (GARISAN RATAL)"}
+              {lang === "en" ? "FIXED COSTS (BASELINE)" : "KOS TETAP (GARISAN MENDATAR)"}
             </span>
             <span className="text-lg font-display font-extrabold text-slate-700 dark:text-slate-200 font-mono">
               {f(bepResult.kosTetap)}
@@ -227,7 +227,7 @@ export default function BepChart({ config, stdSummary, actSummary, systemLang }:
           </div>
           <div className="p-3 bg-emerald-50/50 dark:bg-emerald-950/40 rounded-xl border border-emerald-100/50 dark:border-emerald-800/40">
             <span className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400 block font-bold uppercase">
-              {lang === "en" ? "BREAK-EVEN REVENUE" : "NILAI JUALAN BEP"}
+              {lang === "en" ? "BREAK-EVEN REVENUE" : "HASIL JUALAN PULANG MODAL"}
             </span>
             <span className="text-lg font-display font-extrabold text-emerald-700 dark:text-emerald-300 font-mono">
               {bepResult.isAttainable ? f(bepResult.bepRM) : t.bepChart.na}
@@ -380,7 +380,7 @@ export default function BepChart({ config, stdSummary, actSummary, systemLang }:
               {!bepResult.isAttainable ? (
                 lang === "en"
                   ? `To reach a break-even point and achieve profits, increase the selling price above ${f(bepResult.kosBerubahMangkuk)} per ${unitLabel} or lower variable production costs.`
-                  : `Untuk mencapai titik pulang modal dan keuntungan, naikkan harga jualan melebihi ${f(bepResult.kosBerubahMangkuk)} se-${unitLabel} atau kurangkan kos berubah pengeluaran.`
+                  : `Untuk mencapai titik pulang modal dan keuntungan, naikkan harga jualan melebihi ${f(bepResult.kosBerubahMangkuk)} bagi setiap ${unitLabel} atau kurangkan kos berubah pengeluaran.`
               ) : lang === "en" ? (
                 <>
                   The region to the <strong>right</strong> of the red marker ({bepDot.x} {unitLabel}) represents the <strong>profit zone</strong>, whereas the region to the <strong>left</strong> represents the <strong>loss zone</strong> for <strong>{config.namaSyarikat}</strong>.

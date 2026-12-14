@@ -7,13 +7,10 @@ import React, { useEffect, useRef, useState } from "react";
 import { KonfigurasiSistem, BahanMentah, BuruhLangsung, OverheadBerubah, OverheadTetap } from "../types";
 import {
   RingkasanKos,
-  kiraRingkasanKosStandard,
-  kiraRingkasanKosSebenar,
-  resolveActualQty,
-  resolveActualHours,
-  resolveActualOverhead,
-  calculateMaterialCost,
-  calculateLaborCost,
+  kiraPenyataKewangan,
+  decAdd,
+  decSub,
+  safeNum,
 } from "../utils/costCalculations";
 import { TemplatPerniagaan } from "../data/defaultTemplates";
 import {
@@ -163,11 +160,12 @@ export default function StatementSheet({
 
   const isConsolidated = selectedViewId === "consolidated";
 
-  // Grouped Fixed Costs for Consolidated View (kept identical to existing calculations)
-  const mapGroupedFixedCosts = () => {
+  // Grouped Operating Fixed Costs for Consolidated View (reconciled with kiraPenyataKewangan)
+  const mapGroupedOperatingFixedCosts = () => {
     const grouped: { [key: string]: { std: number; act: number } } = {};
     templates.forEach((tpl) => {
       tpl.overheadTetap.forEach((item) => {
+        if (item.pengelasan === "manufacturing") return;
         let normalized = item.nama;
         const lower = normalized.toLowerCase();
         if (lower.includes("sewa") || lower.includes("lease") || lower.includes("rent")) {
@@ -181,8 +179,8 @@ export default function StatementSheet({
           lower.includes("utilities")
         ) {
           normalized = isEn ? "Utilities (Power & Water)" : "Bil Elektrik & Air";
-        } else if (lower.includes("susutnilai") || lower.includes("depreciation")) {
-          normalized = isEn ? "Equipment Depreciation" : "Susutnilai Peralatan & Dapur";
+        } else if (lower.includes("susutnilai") || lower.includes("susut nilai") || lower.includes("depreciation")) {
+          normalized = isEn ? "Equipment Depreciation" : "Susut Nilai Peralatan & Dapur";
         } else if (lower.includes("lesen") || lower.includes("permit") || lower.includes("license")) {
           normalized = isEn ? "Business Licenses & Permits" : "Lesen Perniagaan";
         }
@@ -190,8 +188,8 @@ export default function StatementSheet({
         if (!grouped[normalized]) {
           grouped[normalized] = { std: 0, act: 0 };
         }
-        grouped[normalized].std += item.stdKosMingguan;
-        grouped[normalized].act += item.sebenarKosJumlah;
+        grouped[normalized].std = decAdd(grouped[normalized].std, safeNum(item.stdKosMingguan));
+        grouped[normalized].act = decAdd(grouped[normalized].act, safeNum(item.sebenarKosJumlah));
       });
     });
     return Object.keys(grouped).map((nama, idx) => ({
@@ -202,7 +200,7 @@ export default function StatementSheet({
     }));
   };
 
-  // Compute variables dynamically based on view selection (preserving exact existing logic)
+  // Compute variables dynamically via unified kiraPenyataKewangan engine
   let currentSyarikat = config.namaSyarikat || "SCHOOL ENTERPRISE";
   let currentProduk = "";
 
@@ -214,17 +212,29 @@ export default function StatementSheet({
   let bahanCostAct = 0;
   let buruhCostStd = 0;
   let buruhCostAct = 0;
-  let ohbCostStd = 0;
-  let ohbCostAct = 0;
-  let fcStd = 0;
-  let fcAct = 0;
-  let listOverheadTetap: { id: string; nama: string; stdKosMingguan: number; sebenarKosJumlah: number }[] = [];
+  let varMohStd = 0;
+  let varMohAct = 0;
+  let fixedMohStd = 0;
+  let fixedMohAct = 0;
+  let cogsStd = 0;
+  let cogsAct = 0;
+  let grossProfitStd = 0;
+  let grossProfitAct = 0;
+  let varOpExStd = 0;
+  let varOpExAct = 0;
+  let opExStd = 0;
+  let opExAct = 0;
+  let cmStd = 0;
+  let cmAct = 0;
+  let profitStd = 0;
+  let profitAct = 0;
+  let listOperatingFixed: { id: string; nama: string; stdKosMingguan: number; sebenarKosJumlah: number }[] = [];
 
   if (isConsolidated) {
     currentProduk = isEn ? "Consolidated All Products" : "Konsolidasi Semua Produk";
 
     templates.forEach((tpl) => {
-      const tplStd = kiraRingkasanKosStandard(
+      const stmt = kiraPenyataKewangan(
         tpl.konfigurasi,
         tpl.bahanMentah,
         tpl.buruhLangsung,
@@ -232,43 +242,44 @@ export default function StatementSheet({
         tpl.overheadTetap
       );
 
-      const tplQAct = Math.max(0, tpl.konfigurasi.kuantitiSebenarDijual || 0);
-      Q_std += tpl.konfigurasi.sasaranKuantitiStandard;
-      Q_act += tplQAct;
+      Q_std += Math.max(0, safeNum(tpl.konfigurasi.sasaranKuantitiStandard));
+      Q_act += Math.max(0, safeNum(tpl.konfigurasi.kuantitiSebenarDijual));
 
-      revenueStd += tpl.konfigurasi.hargaJualanStandard * tpl.konfigurasi.sasaranKuantitiStandard;
-      revenueAct += tpl.konfigurasi.hargaJualanSebenar * tplQAct;
+      revenueStd = decAdd(revenueStd, stmt.standard.revenue);
+      revenueAct = decAdd(revenueAct, stmt.actual.revenue);
 
-      bahanCostStd += tplStd.bahanMentahSemangkuk * tpl.konfigurasi.sasaranKuantitiStandard;
-      bahanCostAct += tplQAct > 0
-        ? tpl.bahanMentah.reduce((sum, item) => {
-            const { total } = resolveActualQty(item.sebenarKuantitiJumlah, item.stdKuantitiPerUnit, tplQAct);
-            const actUnit = item.sebenarUnit || item.unit || "unit";
-            const actPriceUnit = item.sebenarHargaUnit || item.hargaUnit || actUnit;
-            return sum + calculateMaterialCost(total, actUnit, item.sebenarHargaPerUnit, actPriceUnit);
-          }, 0)
-        : 0;
+      bahanCostStd = decAdd(bahanCostStd, stmt.standard.directMaterials);
+      bahanCostAct = decAdd(bahanCostAct, stmt.actual.directMaterials);
 
-      buruhCostStd += tplStd.buruhLangsungSemangkuk * tpl.konfigurasi.sasaranKuantitiStandard;
-      buruhCostAct += tplQAct > 0
-        ? tpl.buruhLangsung.reduce((sum, item) => {
-            const { total } = resolveActualHours(item.sebenarJamJumlah, item.stdJamPerUnit, tplQAct);
-            return sum + calculateLaborCost(total, item.sebenarUnitMasa || item.unitMasa || "jam", item.sebenarKadarPerJam);
-          }, 0)
-        : 0;
+      buruhCostStd = decAdd(buruhCostStd, stmt.standard.directLabour);
+      buruhCostAct = decAdd(buruhCostAct, stmt.actual.directLabour);
 
-      ohbCostStd += tplStd.overheadBerubahSemangkuk * tpl.konfigurasi.sasaranKuantitiStandard;
-      ohbCostAct += tplQAct > 0
-        ? tpl.overheadBerubah.reduce((sum, item) => {
-            const { total } = resolveActualOverhead(item.sebenarKosJumlah, item.stdKosPerUnit, tplQAct);
-            return sum + total;
-          }, 0)
-        : 0;
+      varMohStd = decAdd(varMohStd, stmt.standard.variableMoh);
+      varMohAct = decAdd(varMohAct, stmt.actual.variableMoh);
+
+      fixedMohStd = decAdd(fixedMohStd, stmt.standard.fixedMoh);
+      fixedMohAct = decAdd(fixedMohAct, stmt.actual.fixedMoh);
+
+      cogsStd = decAdd(cogsStd, stmt.standard.cogs);
+      cogsAct = decAdd(cogsAct, stmt.actual.cogs);
+
+      grossProfitStd = decAdd(grossProfitStd, stmt.standard.grossProfit);
+      grossProfitAct = decAdd(grossProfitAct, stmt.actual.grossProfit);
+
+      varOpExStd = decAdd(varOpExStd, stmt.standard.variableOpEx);
+      varOpExAct = decAdd(varOpExAct, stmt.actual.variableOpEx);
+
+      opExStd = decAdd(opExStd, stmt.standard.operatingExpenses);
+      opExAct = decAdd(opExAct, stmt.actual.operatingExpenses);
+
+      cmStd = decAdd(cmStd, stmt.standard.contributionMargin);
+      cmAct = decAdd(cmAct, stmt.actual.contributionMargin);
+
+      profitStd = decAdd(profitStd, stmt.standard.netProfit);
+      profitAct = decAdd(profitAct, stmt.actual.netProfit);
     });
 
-    listOverheadTetap = mapGroupedFixedCosts();
-    fcStd = listOverheadTetap.reduce((sum, item) => sum + item.stdKosMingguan, 0);
-    fcAct = listOverheadTetap.reduce((sum, item) => sum + item.sebenarKosJumlah, 0);
+    listOperatingFixed = mapGroupedOperatingFixedCosts();
   } else {
     const tpl = templates.find((item) => item.id === selectedViewId) || {
       id: "active",
@@ -284,95 +295,75 @@ export default function StatementSheet({
     currentProduk = tpl.namaProduk;
     currentSyarikat = tpl.namaSyarikat;
 
-    const tplStd =
-      tpl.id === "active"
-        ? stdSummary
-        : kiraRingkasanKosStandard(
-            tpl.konfigurasi,
-            tpl.bahanMentah,
-            tpl.buruhLangsung,
-            tpl.overheadBerubah,
-            tpl.overheadTetap
-          );
-    const tplAct =
-      tpl.id === "active"
-        ? actSummary
-        : kiraRingkasanKosSebenar(
-            tpl.konfigurasi,
-            tpl.bahanMentah,
-            tpl.buruhLangsung,
-            tpl.overheadBerubah,
-            tpl.overheadTetap
-          );
+    const stmt = kiraPenyataKewangan(
+      tpl.konfigurasi,
+      tpl.bahanMentah,
+      tpl.buruhLangsung,
+      tpl.overheadBerubah,
+      tpl.overheadTetap
+    );
 
-    Q_std = tpl.konfigurasi.sasaranKuantitiStandard;
-    Q_act = Math.max(0, tpl.konfigurasi.kuantitiSebenarDijual || 0);
+    Q_std = Math.max(0, safeNum(tpl.konfigurasi.sasaranKuantitiStandard));
+    Q_act = Math.max(0, safeNum(tpl.konfigurasi.kuantitiSebenarDijual));
 
-    revenueStd = tpl.konfigurasi.hargaJualanStandard * Q_std;
-    revenueAct = tpl.konfigurasi.hargaJualanSebenar * Q_act;
+    revenueStd = stmt.standard.revenue;
+    revenueAct = stmt.actual.revenue;
 
-    bahanCostStd = tplStd.bahanMentahSemangkuk * Q_std;
-    bahanCostAct = Q_act > 0
-      ? tpl.bahanMentah.reduce((sum, item) => {
-          const { total } = resolveActualQty(item.sebenarKuantitiJumlah, item.stdKuantitiPerUnit, Q_act);
-          const actUnit = item.sebenarUnit || item.unit || "unit";
-          const actPriceUnit = item.sebenarHargaUnit || item.hargaUnit || actUnit;
-          return sum + calculateMaterialCost(total, actUnit, item.sebenarHargaPerUnit, actPriceUnit);
-        }, 0)
-      : 0;
+    bahanCostStd = stmt.standard.directMaterials;
+    bahanCostAct = stmt.actual.directMaterials;
 
-    buruhCostStd = tplStd.buruhLangsungSemangkuk * Q_std;
-    buruhCostAct = Q_act > 0
-      ? tpl.buruhLangsung.reduce((sum, item) => {
-          const { total } = resolveActualHours(item.sebenarJamJumlah, item.stdJamPerUnit, Q_act);
-          return sum + calculateLaborCost(total, item.sebenarUnitMasa || item.unitMasa || "jam", item.sebenarKadarPerJam);
-        }, 0)
-      : 0;
+    buruhCostStd = stmt.standard.directLabour;
+    buruhCostAct = stmt.actual.directLabour;
 
-    ohbCostStd = tplStd.overheadBerubahSemangkuk * Q_std;
-    ohbCostAct = Q_act > 0
-      ? tpl.overheadBerubah.reduce((sum, item) => {
-          const { total } = resolveActualOverhead(item.sebenarKosJumlah, item.stdKosPerUnit, Q_act);
-          return sum + total;
-        }, 0)
-      : 0;
+    varMohStd = stmt.standard.variableMoh;
+    varMohAct = stmt.actual.variableMoh;
 
-    listOverheadTetap = tpl.overheadTetap.map((item) => ({
-      id: item.id,
-      nama: item.nama,
-      stdKosMingguan: item.stdKosMingguan,
-      sebenarKosJumlah: item.sebenarKosJumlah,
-    }));
-    fcStd = tplStd.jumlahKosTetapMingguan;
-    fcAct = tplAct.jumlahKosTetapMingguan;
+    fixedMohStd = stmt.standard.fixedMoh;
+    fixedMohAct = stmt.actual.fixedMoh;
+
+    cogsStd = stmt.standard.cogs;
+    cogsAct = stmt.actual.cogs;
+
+    grossProfitStd = stmt.standard.grossProfit;
+    grossProfitAct = stmt.actual.grossProfit;
+
+    varOpExStd = stmt.standard.variableOpEx;
+    varOpExAct = stmt.actual.variableOpEx;
+
+    opExStd = stmt.standard.operatingExpenses;
+    opExAct = stmt.actual.operatingExpenses;
+
+    cmStd = stmt.standard.contributionMargin;
+    cmAct = stmt.actual.contributionMargin;
+
+    profitStd = stmt.standard.netProfit;
+    profitAct = stmt.actual.netProfit;
+
+    listOperatingFixed = tpl.overheadTetap
+      .filter((item) => item.pengelasan !== "manufacturing")
+      .map((item) => ({
+        id: item.id,
+        nama: item.nama,
+        stdKosMingguan: safeNum(item.stdKosMingguan),
+        sebenarKosJumlah: safeNum(item.sebenarKosJumlah),
+      }));
   }
 
-  // Aggregate sums (exact existing formulas)
-  const varCostStd = bahanCostStd + buruhCostStd + ohbCostStd;
-  const varCostAct = bahanCostAct + buruhCostAct + ohbCostAct;
-  const varCostDiff = varCostAct - varCostStd;
+  const totalMohStd = decAdd(varMohStd, fixedMohStd);
+  const totalMohAct = decAdd(varMohAct, fixedMohAct);
+  const cogsDiff = decSub(cogsAct, cogsStd);
+  const grossProfitDiff = decSub(grossProfitAct, grossProfitStd);
+  const opExDiff = decSub(opExAct, opExStd);
+  const cmDiff = decSub(cmAct, cmStd);
+  const profitDiff = decSub(profitAct, profitStd);
 
-  const cmStd = revenueStd - varCostStd;
-  const cmAct = revenueAct - varCostAct;
-  const cmDiff = cmAct - cmStd;
-
-  const fcDiff = fcAct - fcStd;
-
-  const profitStd = cmStd - fcStd;
-  const profitAct = cmAct - fcAct;
-  const profitDiff = profitAct - profitStd;
-
-  const revenueDiff = revenueAct - revenueStd;
+  const revenueDiff = decSub(revenueAct, revenueStd);
   const qtyDiff = Q_act - Q_std;
 
   const avgPriceStd = Q_std > 0 ? revenueStd / Q_std : 0;
   const avgPriceAct = Q_act > 0 ? revenueAct / Q_act : 0;
 
-  const printDateFormatted = formatLocalizedDate(new Date(), lang, {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
+  const printDateFormatted = formatLocalizedDate(new Date(), lang);
 
   // Bilingual labels strictly scoped to one language at a time
   const copy = isEn
@@ -393,8 +384,8 @@ export default function StatementSheet({
         colAct: "Actual",
         colVar: "Variance",
         avgPerUnit: "Average per unit",
-        legendFavorable: "Green = Favorable",
-        legendUnfavorable: "Red = Unfavorable",
+        legendFavorable: "Green = Favourable",
+        legendUnfavorable: "Red = Unfavourable",
         legendZero: "Gray = Zero",
         breakdownTitle: "Profit Contribution Breakdown by Product",
         breakdownColProduct: "Product",
@@ -408,7 +399,7 @@ export default function StatementSheet({
         approvedRole: `Business Owner, ${currentSyarikat}`,
         sigName: "Name:",
         sigDate: "Date:",
-        footerText: `Generated automatically by SMARTCOST Management System for ${currentSyarikat} © 2026. Official Financial Document.`,
+        footerText: `Generated automatically by SmartCost Management System for ${currentSyarikat} © 2026. Official Financial Document.`,
       }
     : {
         docTitle: "PENYATA UNTUNG RUGI",
@@ -425,7 +416,7 @@ export default function StatementSheet({
         colDetails: "Butiran",
         colStd: "Piawai (sasaran)",
         colAct: "Sebenar",
-        colVar: "Perbezaan",
+        colVar: "Varians",
         avgPerUnit: "Purata seunit",
         legendFavorable: "Hijau = Menguntungkan",
         legendUnfavorable: "Merah = Tidak menguntungkan",
@@ -442,7 +433,7 @@ export default function StatementSheet({
         approvedRole: `Pemilik Perniagaan ${currentSyarikat}`,
         sigName: "Nama:",
         sigDate: "Tarikh:",
-        footerText: `Dijana secara automatik oleh Sistem Pengekosan Pintar ${currentSyarikat} © 2026. Laporan Sah & Muktamad.`,
+        footerText: `Dijana secara automatik oleh Sistem Pengurusan SmartCost ${currentSyarikat} © 2026. Laporan Sah & Muktamad.`,
       };
 
   // Single structured source of truth for rows rendered across Desktop, Mobile, Print & PDF
@@ -450,7 +441,7 @@ export default function StatementSheet({
     {
       id: "net-sales",
       kind: "bar",
-      label: isEn ? "NET SALES" : "JUALAN BERSIH",
+      label: isEn ? "NET SALES (REVENUE)" : "JUALAN BERSIH (HASIL)",
       calcNote: isEn
         ? "Calculation: Selling price × units sold"
         : "Kiraan: Harga jualan × unit dijual",
@@ -460,72 +451,84 @@ export default function StatementSheet({
       isPositiveFavorable: true,
     },
     {
-      id: "sec-variable",
+      id: "sec-cogs",
       kind: "section",
-      label: isEn ? "Less: Variable Costs" : "Tolak: Kos Berubah",
+      label: isEn ? "Less: Production Costs / Cost of Goods Sold (COGS)" : "Tolak: Kos Barang Dijual (COGS)",
     },
     {
       id: "vc-materials",
       kind: "item",
-      label: isEn ? "Direct material cost" : "Kos bahan mentah",
+      label: isEn ? "Direct material cost" : "Kos bahan langsung",
       calcNote: isEn
         ? "Calculation: Units sold × material cost per unit"
         : "Kiraan: Unit dijual × kos bahan seunit",
       indented: true,
       stdVal: bahanCostStd,
       actVal: bahanCostAct,
-      diffVal: bahanCostAct - bahanCostStd,
+      diffVal: decSub(bahanCostAct, bahanCostStd),
       isPositiveFavorable: false,
     },
     {
       id: "vc-labor",
       kind: "item",
-      label: isEn ? "Direct labor cost" : "Kos upah pekerja",
+      label: isEn ? "Direct labour cost" : "Kos buruh langsung",
       calcNote: isEn
-        ? "Calculation: Units sold × labor cost per unit"
-        : "Kiraan: Unit dijual × upah seunit",
+        ? "Calculation: Units sold × labour cost per unit"
+        : "Kiraan: Unit dijual × kos buruh seunit",
       indented: true,
       stdVal: buruhCostStd,
       actVal: buruhCostAct,
-      diffVal: buruhCostAct - buruhCostStd,
+      diffVal: decSub(buruhCostAct, buruhCostStd),
       isPositiveFavorable: false,
     },
-    ...(Math.abs(ohbCostStd) > 0.00001 || Math.abs(ohbCostAct) > 0.00001
+    ...(Math.abs(totalMohStd) > 0.00001 || Math.abs(totalMohAct) > 0.00001
       ? [
           {
-            id: "vc-other",
+            id: "vc-moh",
             kind: "item" as const,
-            label: isEn ? "Other variable costs" : "Kos berubah lain",
+            label: isEn ? "Manufacturing overhead (MOH)" : "Overhed pengeluaran (MOH)",
             calcNote: isEn
-              ? "Calculation: Units sold × other variable cost per unit"
-              : "Kiraan: Unit dijual × kos berubah lain seunit",
+              ? "Calculation: Utilities, gas & production overhead allocated"
+              : "Kiraan: Elektrik, air, gas & overhed pengeluaran diagihkan",
             indented: true,
-            stdVal: ohbCostStd,
-            actVal: ohbCostAct,
-            diffVal: ohbCostAct - ohbCostStd,
+            stdVal: totalMohStd,
+            actVal: totalMohAct,
+            diffVal: decSub(totalMohAct, totalMohStd),
             isPositiveFavorable: false,
           },
         ]
       : []),
     {
-      id: "vc-total",
+      id: "cogs-total",
       kind: "subtotal",
-      label: isEn ? "Total variable costs" : "Jumlah kos berubah",
+      label: isEn ? "Total Cost of Goods Sold (COGS)" : "Jumlah Kos Barang Dijual (COGS)",
       calcNote: isEn
-        ? "Calculation: Direct materials + direct labor"
-        : "Kiraan: Bahan mentah + upah pekerja",
-      stdVal: varCostStd,
-      actVal: varCostAct,
-      diffVal: varCostDiff,
+        ? "Calculation: Direct materials + direct labour + manufacturing overhead"
+        : "Kiraan: Kos bahan langsung + kos buruh langsung + overhed pengeluaran",
+      stdVal: cogsStd,
+      actVal: cogsAct,
+      diffVal: cogsDiff,
       isPositiveFavorable: false,
     },
     {
-      id: "contribution-margin",
+      id: "gross-profit",
       kind: "bar",
-      label: isEn ? "CONTRIBUTION MARGIN" : "MARGIN CARUMAN",
+      label: isEn ? "GROSS PROFIT" : "UNTUNG KASAR",
       calcNote: isEn
-        ? "Calculation: Net sales - Total variable costs"
-        : "Kiraan: Jualan bersih - Jumlah kos berubah",
+        ? "Calculation: Revenue − Cost of Goods Sold (COGS)"
+        : "Kiraan: Hasil Jualan − Kos Barang Dijual (COGS)",
+      stdVal: grossProfitStd,
+      actVal: grossProfitAct,
+      diffVal: grossProfitDiff,
+      isPositiveFavorable: true,
+    },
+    {
+      id: "contribution-margin",
+      kind: "subtotal",
+      label: isEn ? "Contribution Margin (Revenue − Variable Costs)" : "Margin Sumbangan (Jualan − Kos Berubah)",
+      calcNote: isEn
+        ? "CVP metric: Funds available to cover fixed overhead and net profit"
+        : "Metrik CVP: Baki hasil untuk menampung kos tetap dan untung bersih",
       stdVal: cmStd,
       actVal: cmAct,
       diffVal: cmDiff,
@@ -534,28 +537,42 @@ export default function StatementSheet({
     {
       id: "sec-fixed",
       kind: "section",
-      label: isEn ? "Less: Fixed Costs" : "Tolak: Kos Tetap",
+      label: isEn ? "Less: Operating & Fixed Expenses" : "Tolak: Perbelanjaan Operasi & Kos Tetap",
     },
-    ...listOverheadTetap.map((item) => ({
+    ...(Math.abs(varOpExStd) > 0.00001 || Math.abs(varOpExAct) > 0.00001
+      ? [
+          {
+            id: "opex-var",
+            kind: "item" as const,
+            label: isEn ? "Variable operating expenses" : "Perbelanjaan operasi berubah",
+            indented: true,
+            stdVal: varOpExStd,
+            actVal: varOpExAct,
+            diffVal: decSub(varOpExAct, varOpExStd),
+            isPositiveFavorable: false,
+          },
+        ]
+      : []),
+    ...listOperatingFixed.map((item) => ({
       id: `fc-item-${item.id}`,
       kind: "item" as const,
       label: item.nama,
       indented: true,
       stdVal: item.stdKosMingguan,
       actVal: item.sebenarKosJumlah,
-      diffVal: item.sebenarKosJumlah - item.stdKosMingguan,
+      diffVal: decSub(item.sebenarKosJumlah, item.stdKosMingguan),
       isPositiveFavorable: false,
     })),
     {
       id: "fc-total",
       kind: "subtotal",
-      label: isEn ? "Total fixed costs" : "Jumlah kos tetap",
+      label: isEn ? "Total Operating Expenses" : "Jumlah Perbelanjaan Operasi",
       calcNote: isEn
-        ? "Calculation: Total weekly fixed costs"
-        : "Kiraan: Jumlah kos tetap mingguan",
-      stdVal: fcStd,
-      actVal: fcAct,
-      diffVal: fcDiff,
+        ? "Calculation: Sum of weekly operating & fixed expenses"
+        : "Kiraan: Jumlah perbelanjaan operasi & kos tetap mingguan",
+      stdVal: opExStd,
+      actVal: opExAct,
+      diffVal: opExDiff,
       isPositiveFavorable: false,
     },
     {
@@ -563,8 +580,8 @@ export default function StatementSheet({
       kind: "bar",
       label: isEn ? "NET OPERATING PROFIT" : "UNTUNG BERSIH OPERASI",
       calcNote: isEn
-        ? "Calculation: Contribution margin - Total fixed costs"
-        : "Kiraan: Margin caruman - Jumlah kos tetap",
+        ? "Calculation: Gross profit − Operating expenses (equals Contribution margin − Total fixed costs)"
+        : "Kiraan: Untung kasar − Perbelanjaan operasi (sama dengan Margin sumbangan − Kos tetap)",
       stdVal: profitStd,
       actVal: profitAct,
       diffVal: profitDiff,
@@ -1190,7 +1207,7 @@ export default function StatementSheet({
               </thead>
               <tbody>
                 {templates.map((tpl) => {
-                  const tplAct = kiraRingkasanKosSebenar(
+                  const tplStmt = kiraPenyataKewangan(
                     tpl.konfigurasi,
                     tpl.bahanMentah,
                     tpl.buruhLangsung,
@@ -1199,22 +1216,19 @@ export default function StatementSheet({
                   );
                   const pct =
                     Math.abs(profitAct) > 0.0001
-                      ? (tplAct.untungBersihMingguan / profitAct) * 100
+                      ? (tplStmt.actual.netProfit / profitAct) * 100
                       : 0;
-                  const tplRev =
-                    tpl.konfigurasi.hargaJualanSebenar *
-                    tpl.konfigurasi.kuantitiSebenarDijual;
-                  const profitClass = getVarianceClass(tplAct.untungBersihMingguan, true);
+                  const profitClass = getVarianceClass(tplStmt.actual.netProfit, true);
 
                   return (
                     <tr key={tpl.id} className="statement-row">
                       <td style={{ fontWeight: 600 }}>{tpl.namaProduk}</td>
                       <td className="statement-num">
-                        {formatUnits(tpl.konfigurasi.kuantitiSebenarDijual)}
+                        {formatUnits(tplStmt.actual.unitsSold)}
                       </td>
-                      <td className="statement-num">{f(tplRev)}</td>
+                      <td className="statement-num">{f(tplStmt.actual.revenue)}</td>
                       <td className={`statement-num ${profitClass}`}>
-                        {f(tplAct.untungBersihMingguan)}
+                        {f(tplStmt.actual.netProfit)}
                       </td>
                       <td className="statement-num">{pct.toFixed(1)}%</td>
                     </tr>
@@ -1226,7 +1240,7 @@ export default function StatementSheet({
             {/* Mobile Stacked Breakdown (< 640px) */}
             <div className="statement-breakdown-mobile">
               {templates.map((tpl) => {
-                const tplAct = kiraRingkasanKosSebenar(
+                const tplStmt = kiraPenyataKewangan(
                   tpl.konfigurasi,
                   tpl.bahanMentah,
                   tpl.buruhLangsung,
@@ -1235,12 +1249,9 @@ export default function StatementSheet({
                 );
                 const pct =
                   Math.abs(profitAct) > 0.0001
-                    ? (tplAct.untungBersihMingguan / profitAct) * 100
+                    ? (tplStmt.actual.netProfit / profitAct) * 100
                     : 0;
-                const tplRev =
-                  tpl.konfigurasi.hargaJualanSebenar *
-                  tpl.konfigurasi.kuantitiSebenarDijual;
-                const profitClass = getVarianceClass(tplAct.untungBersihMingguan, true);
+                const profitClass = getVarianceClass(tplStmt.actual.netProfit, true);
 
                 return (
                   <div key={`m-brk-${tpl.id}`} className="statement-mobile-block">
@@ -1256,7 +1267,7 @@ export default function StatementSheet({
                         {tpl.namaProduk}
                       </span>
                       <span style={{ fontSize: "11.5px", fontWeight: 600 }}>
-                        {formatUnits(tpl.konfigurasi.kuantitiSebenarDijual)} ({pct.toFixed(1)}%)
+                        {formatUnits(tplStmt.actual.unitsSold)} ({pct.toFixed(1)}%)
                       </span>
                     </div>
                     <div
@@ -1267,14 +1278,14 @@ export default function StatementSheet({
                         <span className="statement-mobile-val-label">
                           {copy.breakdownColRev}
                         </span>
-                        <span className="statement-mobile-val-num">{f(tplRev)}</span>
+                        <span className="statement-mobile-val-num">{f(tplStmt.actual.revenue)}</span>
                       </div>
                       <div className="statement-mobile-val-col" style={{ textAlign: "right" }}>
                         <span className="statement-mobile-val-label">
                           {copy.breakdownColProfit}
                         </span>
                         <span className={`statement-mobile-val-num ${profitClass}`}>
-                          {f(tplAct.untungBersihMingguan)}
+                          {f(tplStmt.actual.netProfit)}
                         </span>
                       </div>
                     </div>

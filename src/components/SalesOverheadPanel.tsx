@@ -215,7 +215,7 @@ export default function SalesOverheadPanel({
 
               <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#0f1c30] border border-slate-200/70 dark:border-slate-800 space-y-0.5">
                 <span className="text-[10px] font-bold uppercase text-slate-500 dark:text-slate-400 block">
-                  {lang === "en" ? "Full Unit Cost" : "Kos Seunit (Penuh)"}
+                  {lang === "en" ? "Full Cost per Unit" : "Kos Seunit (Penuh)"}
                 </span>
                 <div className="text-sm font-extrabold text-slate-900 dark:text-white tabular-nums">
                   {f(stdFullUnitCost)}
@@ -239,7 +239,7 @@ export default function SalesOverheadPanel({
                       : "text-rose-800 dark:text-rose-300"
                   }`}
                 >
-                  {lang === "en" ? "Est. Weekly Profit" : "Anggaran Untung"}
+                  {lang === "en" ? "Estimated Profit" : "Anggaran Untung"}
                 </span>
                 <div
                   className={`text-sm font-extrabold tabular-nums ${
@@ -358,7 +358,7 @@ export default function SalesOverheadPanel({
 
               <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#0f1c30] border border-slate-200/70 dark:border-slate-800 space-y-0.5">
                 <span className="text-[10px] font-bold uppercase text-slate-500 dark:text-slate-400 block">
-                  {lang === "en" ? "Full Unit Cost" : "Kos Seunit (Penuh)"}
+                  {lang === "en" ? "Full Cost per Unit" : "Kos Seunit (Penuh)"}
                 </span>
                 <div className="text-sm font-extrabold text-slate-900 dark:text-white tabular-nums">
                   {f(actFullUnitCost)}

@@ -304,7 +304,7 @@ export default function MrCostSheet({
         role: "model",
         text: lang === "en"
           ? `Anomaly resolved. The standard selling price for **${config.namaProduk}** is now updated to **${formatCurrencyRM(fixPrice, currency)}**, generating a positive contribution margin of **${formatCurrencyRM(contribution, currency)}** (${contributionPct}%) per unit over variable costs.`
-          : `Anomali berjaya dibaiki. Harga jualan standard untuk **${config.namaProduk}** kini dikemas kini kepada **${formatCurrencyRM(fixPrice, currency)}**, menghasilkan margin caruman positif sebanyak **${formatCurrencyRM(contribution, currency)}** (${contributionPct}%) seunit melebihi kos berubah.`,
+          : `Anomali berjaya dibaiki. Harga jualan piawai untuk **${config.namaProduk}** kini dikemas kini kepada **${formatCurrencyRM(fixPrice, currency)}**, menghasilkan margin sumbangan positif sebanyak **${formatCurrencyRM(contribution, currency)}** (${contributionPct}%) seunit melebihi kos berubah.`,
         timestamp: new Date(),
       };
       setMessages((prev) => [...prev, successNotice]);
@@ -399,7 +399,7 @@ export default function MrCostSheet({
       }
     }
 
-    const companyName = config.namaSyarikat || currentUser?.companyName || "SMARTCOST";
+    const companyName = config.namaSyarikat || currentUser?.companyName || "SmartCost";
     const productName = config.namaProduk || t.mrcostAi.defaultProduct;
     const formattedQty = formatLocalizedNumber(Number(config.sasaranKuantitiStandard || 0), lang);
     const localizedUnit = formatUnitLabel(config.unitProduk, lang);
@@ -409,8 +409,8 @@ export default function MrCostSheet({
       role: "model",
       databaseId: resolvedDbId,
       text: lang === "en"
-        ? `### Welcome to MR. COST AI 🤖\n\nI am your managerial cost accounting and pricing advisor for **${companyName}**.\n\n**Active Worksheet:** **${productName}**\n- Target Production: **${formattedQty} ${localizedUnit}**\n- Standard Selling Price: **${formatCurrencyRM(Number(config.hargaJualanStandard || 0), currency)}**\n- Current Data Health: **${detectedAnomalies.length === 0 ? "🟢 Clean (No anomalies detected)" : `⚠️ ${detectedAnomalies.length} issue(s) detected`}**\n\n**Key Intelligence Capabilities:**\n* **Deterministic Cost & Pricing**: Compute unit costs and target margin selling prices accurately.\n* **Proactive Anomaly Detection**: Identify unrealistic quantities, negative costs, or prices below cost.\n* **Unit Intelligence**: Auto-convert and reconcile units (kg to g, L to ml, hours to mins).\n* **Non-destructive Simulation**: Run what-if simulations without modifying your live database records.\n\nClick any quick prompt below or type your question below.`
-        : `### Selamat Datang ke MR COST AI 🤖\n\nSaya adalah penasihat perakaunan kos pengurusan, pengekosan standard, dan penetapan harga untuk **${companyName}**.\n\n**Lembaran Produk Semasa:** **${productName}**\n- Sasaran Pengeluaran: **${formattedQty} ${localizedUnit}**\n- Harga Jualan Standard: **${formatCurrencyRM(Number(config.hargaJualanStandard || 0), currency)}**\n- Status Kesihatan Data: **${detectedAnomalies.length === 0 ? "🟢 Bersih (Tiada anomali dikesan)" : `⚠️ ${detectedAnomalies.length} anomali dikesan`}**\n\n**Keupayaan Utama MR COST AI:**\n* **Ketepatan Matematik Penuh**: Pengiraan kos seunit dan formula margin keuntungan yang tepat.\n* **Pengesanan Anomali Proaktif**: Mengesan harga di bawah kos, kuantiti kosong, atau lonjakan harga bahan.\n* **Kecerdasan Unit & Sukatan**: Menukar kg ke g, liter ke ml, jam ke minit secara automatik.\n* **Simulasi Tanpa Merosakkan Rekod**: Hasil simulasi bersyarat disimpan sebagai cadangan berasingan tanpa mengubah rekod asal anda.\n\nSila pilih soalan pantas di bawah atau taip sebarang pertanyaan anda!`,
+        ? `### Welcome to Mr. Cost AI 🤖\n\nI am your managerial cost accounting and pricing advisor for **${companyName}**.\n\n**Active Worksheet:** **${productName}**\n- Target Production: **${formattedQty} ${localizedUnit}**\n- Standard Selling Price: **${formatCurrencyRM(Number(config.hargaJualanStandard || 0), currency)}**\n- Current Data Health: **${detectedAnomalies.length === 0 ? "🟢 Clean (No anomalies detected)" : `⚠️ ${detectedAnomalies.length} issue(s) detected`}**\n\n**Key Intelligence Capabilities:**\n* **Deterministic Cost & Pricing**: Compute unit costs and target margin selling prices accurately.\n* **Proactive Anomaly Detection**: Identify unrealistic quantities, negative costs, or prices below cost.\n* **Unit Intelligence**: Auto-convert and reconcile units (kg to g, L to ml, hours to mins).\n* **Non-destructive Simulation**: Run what-if simulations without modifying your live database records.\n\nClick any quick prompt below or type your question below.`
+        : `### Selamat Datang ke Mr. Cost AI 🤖\n\nSaya ialah penasihat perakaunan kos pengurusan, pengekosan piawai, dan penetapan harga untuk **${companyName}**.\n\n**Helaian Produk Semasa:** **${productName}**\n- Sasaran Pengeluaran: **${formattedQty} ${localizedUnit}**\n- Harga Jualan Piawai: **${formatCurrencyRM(Number(config.hargaJualanStandard || 0), currency)}**\n- Status Kesihatan Data: **${detectedAnomalies.length === 0 ? "🟢 Bersih (Tiada anomali dikesan)" : `⚠️ ${detectedAnomalies.length} anomali dikesan`}**\n\n**Keupayaan Utama Mr. Cost AI:**\n* **Ketepatan Matematik Penuh**: Pengiraan kos seunit dan formula margin keuntungan yang tepat.\n* **Pengesanan Anomali Proaktif**: Mengesan harga di bawah kos, kuantiti kosong, atau lonjakan harga bahan.\n* **Kecerdasan Unit & Sukatan**: Menukar kg ke g, liter ke ml, jam ke minit secara automatik.\n* **Simulasi Tanpa Merosakkan Rekod**: Hasil simulasi bersyarat disimpan sebagai cadangan berasingan tanpa mengubah rekod asal anda.\n\nSila pilih soalan pantas di bawah atau taip sebarang pertanyaan anda!`,
       timestamp: new Date(),
     };
     setMessages([defaultWelcome]);
@@ -430,10 +430,10 @@ export default function MrCostSheet({
   const clearChat = () => {
     const confirmPrompt = lang === "en"
       ? "Are you sure you want to clear your conversation history with Mr. Cost?"
-      : "Adakah anda pasti untuk mengosongkan perbualan dengan Mr Cost?";
+      : "Adakah anda pasti untuk mengosongkan perbualan dengan Mr. Cost?";
 
     if (window.confirm(confirmPrompt)) {
-      const companyName = config.namaSyarikat || "SMARTCOST";
+      const companyName = config.namaSyarikat || "SmartCost";
       const welcomeMsg: Message = {
         id: "welcome",
         role: "model",
@@ -618,7 +618,7 @@ export default function MrCostSheet({
               },
               body: JSON.stringify({
                 dbKey: requestDbId,
-                companyName: config.namaSyarikat || "SMARTCOST",
+                companyName: config.namaSyarikat || "SmartCost",
               }),
             });
             if (fbResp.ok) {
@@ -829,7 +829,7 @@ export default function MrCostSheet({
                   if (typeof rawErr === "string" && (rawErr.includes("Quota exceeded") || rawErr.includes("429") || rawErr.includes("RESOURCE_EXHAUSTED"))) {
                     rawErr = requestLang === "en"
                       ? "AI service quota temporarily reached. Please retry in a moment or reference the cost sheet directly."
-                      : "Had kuota perkhidmatan AI dicapai buat sementara waktu. Sila cuba sebentar lagi atau rujuk lembaran kos secara terus.";
+                      : "Had kuota perkhidmatan AI dicapai buat sementara waktu. Sila cuba sebentar lagi atau rujuk helaian kos secara terus.";
                   }
                   const sseErr: any = new Error(rawErr);
                   sseErr.httpStatus = errObjData.httpStatus;
@@ -956,7 +956,7 @@ export default function MrCostSheet({
         const fallbackMsg =
           requestLang === "en"
             ? "Mr. Cost is currently busy, please try again shortly."
-            : "Mr Cost sedang sibuk, sila cuba lagi sebentar.";
+            : "Mr. Cost sedang sibuk, sila cuba lagi sebentar.";
 
         let cleanErrorMsg = fallbackMsg;
         if (isKeyMissingOrRejected) {
@@ -1026,15 +1026,15 @@ export default function MrCostSheet({
     { label: "📊 What-If Simulator", query: "Can you help me simulate a 10% price hike and its effect on my weekly break-even volume?" },
     { label: "📝 B2B Bulk Quotation", query: "How should I price a bulk catering order of 300 units with custom packaging?" },
     { label: "🍰 Cost of Product", query: "Calculate the total cost and unit cost for my active product." },
-    { label: `💰 ${lang === "en" ? `If I sell at ${currency} 15?` : "Kalau saya jual RM15?"}`, query: `If I sell at ${currency} 15.00, what is my net profit and margin?` },
+    { label: `💰 If I sell at ${currency} 15?`, query: `If I sell at ${currency} 15.00, what is my net profit and margin?` },
     { label: "📉 Why is my margin low?", query: "Why is my profit margin low, and where are the cost leakages?" },
     { label: "✂️ Reduce Production Cost", query: "How can I reduce production costs based on my current data?" },
     { label: "🌾 If flour rises 15%?", query: "If the price of raw flour rises by 15%, what is the impact on my unit cost and profit?" },
     { label: "🎯 Price for 35% margin", query: "What is the recommended selling price for a target profit margin of 35%?" },
     { label: "⚖️ Compare two products", query: "Compare the costs and profitability between two of my business products." },
   ] : [
-    { label: "📚 Tempahan Kerja vs Kos Proses", query: "Apakah perbezaan antara Kos Pesanan Kerja dengan Kos Proses?" },
-    { label: "📋 Kewangan vs Kos", query: "Apakah perbezaan utama antara Perakaunan Kewangan dan Perakaunan Kos?" },
+    { label: "📚 Tempahan Kerja lwn. Kos Proses", query: "Apakah perbezaan antara Kos Pesanan Kerja dengan Kos Proses?" },
+    { label: "📋 Kewangan lwn. Kos", query: "Apakah perbezaan utama antara Perakaunan Kewangan dengan Perakaunan Kos?" },
     { label: "🏭 3 Elemen Kos Pengeluaran", query: "Apakah 3 elemen utama kos pengeluaran?" },
     { label: "📊 Simulasi Senario", query: "Boleh bantu saya uji simulasi kenaikan harga jualan 10% dan kesannya kepada sasaran titik pulang modal?" },
     { label: "📝 Sebut Harga Tempahan 300 Unit", query: "Bagaimana cara meletakkan harga sebut harga bagi tempahan katering 300 unit berserta pembungkusan khas?" },
@@ -1055,7 +1055,7 @@ export default function MrCostSheet({
 
     const confirmMsg = lang === "en"
       ? `Do you want to update your active worksheet's standard selling price to ${formatCurrencyRM(proposal.dataSimulasi.hargaJualan, currency)}? (Original data was untouched during simulation).`
-      : `Adakah anda ingin mengemaskini harga jualan standard lembaran aktif kepada ${formatCurrencyRM(proposal.dataSimulasi.hargaJualan, currency)}? (Rekod asal TIDAK diubah sepanjang simulasi dijalankan).`;
+      : `Adakah anda ingin mengemas kini harga jualan piawai helaian aktif kepada ${formatCurrencyRM(proposal.dataSimulasi.hargaJualan, currency)}? (Rekod asal TIDAK diubah sepanjang simulasi dijalankan).`;
 
     if (window.confirm(confirmMsg)) {
       onApplySimulation({
@@ -1085,7 +1085,7 @@ export default function MrCostSheet({
               </span>
             </div>
             <p className="text-[11px] text-slate-400 font-medium">
-              {config.namaSyarikat || "SMARTCOST"} · {config.namaProduk}
+              {config.namaSyarikat || "SmartCost"} · {config.namaProduk}
             </p>
           </div>
         </div>
@@ -1153,7 +1153,7 @@ export default function MrCostSheet({
           <button
             onClick={() => setShowQuotationModal(true)}
             className="p-1.5 sm:px-2.5 sm:py-1 bg-sky-950/60 hover:bg-sky-900 text-sky-300 rounded-md text-xs font-medium border border-sky-700 flex items-center gap-1.5 transition-colors cursor-pointer"
-            title={lang === "en" ? "B2B Bulk Quotation & Wholesale Tier Pricing" : "Penjana Sebut Harga Tempahan Pukal & Diskaun Volum"}
+            title={lang === "en" ? "B2B Bulk Quotation & Wholesale Tier Pricing" : "Penjana Sebut Harga Tempahan Pukal & Diskaun Kuantiti"}
           >
             <FileText className="w-3.5 h-3.5 text-sky-400" />
             <span className="hidden md:inline">{lang === "en" ? "Bulk Quotation" : "Sebut Harga"}</span>
@@ -1245,7 +1245,7 @@ export default function MrCostSheet({
                             <span className="w-1.5 h-1.5 rounded-full bg-blue-600 animate-bounce" style={{ animationDelay: "300ms" }}></span>
                           </span>
                           <span className="text-slate-700 font-semibold">
-                            {lang === "en" ? "Mr. Cost is typing..." : "Mr Cost sedang menaip..."}
+                            {lang === "en" ? "Mr. Cost is typing..." : "Mr. Cost sedang menaip..."}
                           </span>
                         </div>
                       )}
@@ -1370,7 +1370,7 @@ export default function MrCostSheet({
                       <span className="w-1.5 h-1.5 rounded-full bg-blue-600 animate-bounce" style={{ animationDelay: "150ms" }}></span>
                       <span className="w-1.5 h-1.5 rounded-full bg-blue-600 animate-bounce" style={{ animationDelay: "300ms" }}></span>
                     </span>
-                    <span>{lang === "en" ? "Mr. Cost is typing..." : "Mr Cost sedang menaip..."}</span>
+                    <span>{lang === "en" ? "Mr. Cost is typing..." : "Mr. Cost sedang menaip..."}</span>
                   </div>
                   <div className="text-[11px] text-slate-500">
                     {lang === "en"
@@ -1447,7 +1447,7 @@ export default function MrCostSheet({
           placeholder={
             lang === "en"
               ? `Ask Mr. Cost about ${config.namaProduk} (e.g., 'What if price is ${currency} 15?', 'Target margin 35%')...`
-              : `Tanya Mr Cost tentang ${config.namaProduk} (cth: 'Kira kos kek coklat', 'Kalau harga ${currency} 15, berapa untung?')...`
+              : `Tanya Mr. Cost tentang ${config.namaProduk} (cth: 'Kira kos kek coklat', 'Kalau harga ${currency} 15, berapa untung?')...`
           }
           className="flex-1 px-3.5 py-2.5 bg-slate-50 hover:bg-slate-100/70 focus:bg-white border border-slate-200 focus:border-blue-600 disabled:bg-slate-100 rounded-lg text-xs outline-hidden transition-all text-slate-800 placeholder-slate-400"
         />
@@ -1475,7 +1475,7 @@ export default function MrCostSheet({
                     {lang === "en" ? "Proactive Data Anomaly & Error Audit" : "Pengesanan Kesilapan & Anomali Data Proaktif"}
                   </h3>
                   <p className="text-[11px] text-slate-400">
-                    {lang === "en" ? "Auditing active product: " : "Audit lembaran aktif: "}
+                    {lang === "en" ? "Auditing active product: " : "Audit helaian aktif: "}
                     {config.namaProduk}
                   </p>
                 </div>
@@ -1493,7 +1493,7 @@ export default function MrCostSheet({
                 <strong>{lang === "en" ? "Policy:" : "Prinsip Keselamatan Data:"}</strong>{" "}
                 {lang === "en"
                   ? "Mr. Cost AI actively flags anomalies and provides reasons and recommended corrections. It NEVER automatically deletes or alters your user records."
-                  : "MR COST AI secara proaktif mengenal pasti anomali dan memberi sebab serta cadangan pembetulan. AI TIDAK AKAN sesekali mengubah atau memadam rekod data anda secara automatik."}
+                  : "Mr. Cost AI secara proaktif mengenal pasti anomali dan memberi sebab serta cadangan pembetulan. AI TIDAK AKAN sesekali mengubah atau memadam rekod data anda secara automatik."}
               </div>
 
               {detectedAnomalies.length === 0 ? (
@@ -1503,7 +1503,7 @@ export default function MrCostSheet({
                   <p className="text-xs text-emerald-700 mt-1">
                     {lang === "en"
                       ? "All quantities, unit costs, selling prices, and margins in this worksheet are mathematically sound."
-                      : "Semua kuantiti, kos bahan, harga jualan dan margin keuntungan dalam lembaran ini berada dalam julat munasabah."}
+                      : "Semua kuantiti, kos bahan, harga jualan dan margin keuntungan dalam helaian ini berada dalam julat munasabah."}
                   </p>
                 </div>
               ) : (
@@ -1603,7 +1603,7 @@ export default function MrCostSheet({
                     {lang === "en" ? "Unit Intelligence & Conversion Tool" : "Kecerdasan Unit & Penukaran Sukatan"}
                   </h3>
                   <p className="text-[11px] text-slate-400">
-                    {lang === "en" ? "Understands purchase unit vs. recipe usage unit" : "Membezakan unit pembelian vs unit penggunaan"}
+                    {lang === "en" ? "Understands purchase unit vs. recipe usage unit" : "Membezakan unit pembelian lwn. unit penggunaan"}
                   </p>
                 </div>
               </div>
@@ -1665,8 +1665,8 @@ export default function MrCostSheet({
                       >
                         <option value="kg">kg (Kilogram)</option>
                         <option value="g">g (Gram)</option>
-                        <option value="L">L ({lang === "en" ? "Liter" : "Liter"})</option>
-                        <option value="ml">ml ({lang === "en" ? "Milliliter" : "Mililiter"})</option>
+                        <option value="L">L ({lang === "en" ? "Litre" : "Liter"})</option>
+                        <option value="ml">ml ({lang === "en" ? "Millilitre" : "Mililiter"})</option>
                         <option value="jam">{t.mrcostAi.unitHour} {t.mrcostAi.unitHourBracket}</option>
                         <option value="dozen">dozen (12 {t.common.unitsDefault})</option>
                         <option value="unit">{t.common.unitsDefault}</option>
@@ -1699,8 +1699,8 @@ export default function MrCostSheet({
                     >
                       <option value="g">g (Gram)</option>
                       <option value="kg">kg (Kilogram)</option>
-                      <option value="ml">ml ({lang === "en" ? "Milliliter" : "Mililiter"})</option>
-                      <option value="L">L (Liter)</option>
+                      <option value="ml">ml ({lang === "en" ? "Millilitre" : "Mililiter"})</option>
+                      <option value="L">L ({lang === "en" ? "Litre" : "Liter"})</option>
                       <option value="minit">{t.mrcostAi.unitMinute}</option>
                       <option value="jam">{t.mrcostAi.unitHour}</option>
                       <option value="unit">{t.common.unitsDefault}</option>
@@ -1887,7 +1887,7 @@ export default function MrCostSheet({
       <ModalPortal
         isOpen={showScenarioModal}
         onClose={() => setShowScenarioModal(false)}
-        title={lang === "en" ? "Interactive What-If Simulation Studio" : "Studio Simulasi Senario What-If Interaktif"}
+        title={lang === "en" ? "Interactive What-If Simulation Studio" : "Studio Simulasi Senario Apa-Jika Interaktif"}
         icon={<Sliders className="w-4 h-4 text-blue-600 dark:text-blue-400" />}
         closeAriaLabel={lang === "en" ? "Close" : "Tutup"}
       >

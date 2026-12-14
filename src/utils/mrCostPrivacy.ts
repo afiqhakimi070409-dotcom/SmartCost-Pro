@@ -8,9 +8,17 @@
 import crypto from "crypto";
 
 export type MrCostQuestionType = "theory" | "data";
+export type MrCostLanguage = "ms" | "en";
 
 export const OUTPUT_BOUNDARY_REPLACEMENT_TEXT =
   "Saya hanya boleh melihat data perniagaan yang sedang dipilih.";
+
+export const OUTPUT_BOUNDARY_REPLACEMENT_TEXT_EN =
+  "I can only view data for the currently selected business.";
+
+export function getOutputBoundaryReplacementText(lang: MrCostLanguage = "ms"): string {
+  return lang === "en" ? OUTPUT_BOUNDARY_REPLACEMENT_TEXT_EN : OUTPUT_BOUNDARY_REPLACEMENT_TEXT;
+}
 
 export const DATABASE_ACCESS_DENIED_MESSAGE = "Tidak dapat mengakses data ini";
 
@@ -93,6 +101,9 @@ export function classifyMrCostQuestion(
     "lembaran saya",
     "lembaran aktif",
     "lembaran kerja",
+    "helaian saya",
+    "helaian aktif",
+    "helaian kerja",
     "untung saya",
     "kos saya",
     "jualan saya",
@@ -166,6 +177,7 @@ export function classifyMrCostQuestion(
 }
 
 export interface SafeBusinessContextInput {
+  language?: MrCostLanguage;
   message: string;
   currency: string;
   productName: string;
@@ -209,9 +221,10 @@ export function buildSafeBusinessContextBlock(input: SafeBusinessContextInput): 
   contextBlock: string;
   includedRecordCount: number;
 } {
+  const isEn = input.language === "en";
   const lowerMsg = (input.message || "").toLowerCase();
   const safeCurrency = sanitizeDelimiterText(input.currency || "RM") || "RM";
-  const safeProductName = sanitizeDelimiterText(input.productName || "Produk") || "Produk";
+  const safeProductName = sanitizeDelimiterText(input.productName || (isEn ? "Product" : "Produk")) || (isEn ? "Product" : "Produk");
   const safeUnitLabel = sanitizeDelimiterText(input.unitLabel || "unit") || "unit";
 
   const fmtDec = (val: number) => {
@@ -223,15 +236,25 @@ export function buildSafeBusinessContextBlock(input: SafeBusinessContextInput): 
   };
 
   let recordCount = 1; // Active product record
-  const lines: string[] = [
-    `<data_perniagaan>`,
-    `Produk Aktif: ${safeProductName} (${safeUnitLabel})`,
-    `Kuantiti Standard: ${input.Q_std} | Harga Jualan Standard: ${safeCurrency} ${fmtDec(input.P_std)}`,
-    `Kuantiti Sebenar: ${input.Q_act} | Harga Jualan Sebenar: ${safeCurrency} ${fmtDec(input.P_act)}`,
-    `Kos Bahan/Unit: ${safeCurrency} ${fmtDec(input.dmPerUnitStd)} | Kos Buruh/Unit: ${safeCurrency} ${fmtDec(input.dlPerUnitStd)} | Overhead Berubah/Unit: ${safeCurrency} ${fmtDec(input.vohPerUnitStd)}`,
-    `Kos Berubah/Unit: ${safeCurrency} ${fmtDec(input.varCostPerUnitStd)} | Overhead Tetap Mingguan: ${safeCurrency} ${fmtDec(input.totalFohStd)} | Kos Penuh/Unit: ${safeCurrency} ${fmtDec(input.fullCostPerUnitStd)}`,
-    `Margin Caruman/Unit: ${safeCurrency} ${fmtDec(input.cmPerUnitStd)} (${input.cmRatioStd.toFixed(1)}%) | BEP: ${input.bepUnitsStd !== null ? Math.ceil(input.bepUnitsStd) : "N/A"} ${safeUnitLabel}${input.bepRevenueStd !== null ? ` (${safeCurrency} ${fmtDec(input.bepRevenueStd)})` : ""}`,
-  ];
+  const lines: string[] = isEn
+    ? [
+        `<data_perniagaan>`,
+        `Active Product: ${safeProductName} (${safeUnitLabel})`,
+        `Standard Quantity: ${input.Q_std} | Standard Selling Price: ${safeCurrency} ${fmtDec(input.P_std)}`,
+        `Actual Quantity: ${input.Q_act} | Actual Selling Price: ${safeCurrency} ${fmtDec(input.P_act)}`,
+        `Direct Material/Unit: ${safeCurrency} ${fmtDec(input.dmPerUnitStd)} | Direct Labour/Unit: ${safeCurrency} ${fmtDec(input.dlPerUnitStd)} | Variable Overhead/Unit: ${safeCurrency} ${fmtDec(input.vohPerUnitStd)}`,
+        `Variable Cost/Unit: ${safeCurrency} ${fmtDec(input.varCostPerUnitStd)} | Weekly Fixed Cost: ${safeCurrency} ${fmtDec(input.totalFohStd)} | Full Cost/Unit: ${safeCurrency} ${fmtDec(input.fullCostPerUnitStd)}`,
+        `Contribution Margin/Unit: ${safeCurrency} ${fmtDec(input.cmPerUnitStd)} (${input.cmRatioStd.toFixed(1)}%) | BEP: ${input.bepUnitsStd !== null ? Math.ceil(input.bepUnitsStd) : "N/A"} ${safeUnitLabel}${input.bepRevenueStd !== null ? ` (${safeCurrency} ${fmtDec(input.bepRevenueStd)})` : ""}`,
+      ]
+    : [
+        `<data_perniagaan>`,
+        `Produk Aktif: ${safeProductName} (${safeUnitLabel})`,
+        `Kuantiti Piawai: ${input.Q_std} | Harga Jualan Piawai: ${safeCurrency} ${fmtDec(input.P_std)}`,
+        `Kuantiti Sebenar: ${input.Q_act} | Harga Jualan Sebenar: ${safeCurrency} ${fmtDec(input.P_act)}`,
+        `Kos Bahan/Unit: ${safeCurrency} ${fmtDec(input.dmPerUnitStd)} | Kos Buruh/Unit: ${safeCurrency} ${fmtDec(input.dlPerUnitStd)} | Overhed Berubah/Unit: ${safeCurrency} ${fmtDec(input.vohPerUnitStd)}`,
+        `Kos Berubah/Unit: ${safeCurrency} ${fmtDec(input.varCostPerUnitStd)} | Kos Tetap Mingguan: ${safeCurrency} ${fmtDec(input.totalFohStd)} | Kos Penuh/Unit: ${safeCurrency} ${fmtDec(input.fullCostPerUnitStd)}`,
+        `Margin Sumbangan/Unit: ${safeCurrency} ${fmtDec(input.cmPerUnitStd)} (${input.cmRatioStd.toFixed(1)}%) | BEP: ${input.bepUnitsStd !== null ? Math.ceil(input.bepUnitsStd) : "T/B"} ${safeUnitLabel}${input.bepRevenueStd !== null ? ` (${safeCurrency} ${fmtDec(input.bepRevenueStd)})` : ""}`,
+      ];
 
   // Include margin target prices only when question involves pricing/margin/profit
   const asksPricing =
@@ -244,7 +267,9 @@ export function buildSafeBusinessContextBlock(input: SafeBusinessContextInput): 
     lowerMsg.includes("quotation");
   if (asksPricing) {
     lines.push(
-      `Sasaran Harga Margin (30%/35%/40%): ${safeCurrency} ${fmtDec(input.pricing30)} / ${safeCurrency} ${fmtDec(input.pricing35)} / ${safeCurrency} ${fmtDec(input.pricing40)}`
+      isEn
+        ? `Target Margin Prices (30%/35%/40%): ${safeCurrency} ${fmtDec(input.pricing30)} / ${safeCurrency} ${fmtDec(input.pricing35)} / ${safeCurrency} ${fmtDec(input.pricing40)}`
+        : `Sasaran Harga Margin (30%/35%/40%): ${safeCurrency} ${fmtDec(input.pricing30)} / ${safeCurrency} ${fmtDec(input.pricing35)} / ${safeCurrency} ${fmtDec(input.pricing40)}`
     );
   }
 
@@ -260,14 +285,14 @@ export function buildSafeBusinessContextBlock(input: SafeBusinessContextInput): 
     lowerMsg.includes("kos produk");
   if (asksMaterials && Array.isArray(input.bahanMentah) && input.bahanMentah.length > 0) {
     const mats = input.bahanMentah.slice(0, 12).map((b, idx) => {
-      const mName = sanitizeDelimiterText(b.nama || `Bahan ${idx + 1}`);
+      const mName = sanitizeDelimiterText(b.nama || `${isEn ? "Material" : "Bahan"} ${idx + 1}`);
       const q = Number(b.stdKuantitiPerUnit || 0);
       const u = sanitizeDelimiterText(b.unit || "unit");
       const p = Number(b.stdHargaPerUnit || 0);
       return `${mName} (${q} ${u} @ ${safeCurrency} ${fmtDec(p)})`;
     });
     recordCount += mats.length;
-    lines.push(`Komponen Bahan Utama: ${mats.join("; ")}`);
+    lines.push(`${isEn ? "Key Material Components" : "Komponen Bahan Utama"}: ${mats.join("; ")}`);
   }
 
   // Include anomalies / savings ONLY if relevant to question
@@ -286,7 +311,7 @@ export function buildSafeBusinessContextBlock(input: SafeBusinessContextInput): 
       `[${sanitizeDelimiterText(a.tahap || "INFO").toUpperCase()}] ${sanitizeDelimiterText(a.item)}: ${sanitizeDelimiterText(a.sebab)}`
     );
     recordCount += anomItems.length;
-    lines.push(`Anomali (${input.detectedAnomalies.length}): ${anomItems.join("; ")}`);
+    lines.push(`${isEn ? "Anomalies" : "Anomali"} (${input.detectedAnomalies.length}): ${anomItems.join("; ")}`);
   }
 
   if (asksAnomaliesOrSavings && Array.isArray(input.savingsOpportunities) && input.savingsOpportunities.length > 0) {
@@ -294,7 +319,7 @@ export function buildSafeBusinessContextBlock(input: SafeBusinessContextInput): 
       `${sanitizeDelimiterText(s.kategori)}: ${sanitizeDelimiterText(s.masalah)} (${sanitizeDelimiterText(s.anggaranPenjimatan)})`
     );
     recordCount += savItems.length;
-    lines.push(`Peluang Penjimatan (${input.savingsOpportunities.length}): ${savItems.join("; ")}`);
+    lines.push(`${isEn ? "Savings Opportunities" : "Peluang Penjimatan"} (${input.savingsOpportunities.length}): ${savItems.join("; ")}`);
   }
 
   // Include other products ONLY within the SAME active database and ONLY if comparing/listing products
@@ -312,10 +337,12 @@ export function buildSafeBusinessContextBlock(input: SafeBusinessContextInput): 
 
   if (asksMultiProduct && otherProds.length > 1) {
     const prodLines = otherProds.slice(0, 10).map((p) =>
-      `${sanitizeDelimiterText(p.namaProduk)} (Harga ${safeCurrency} ${fmtDec(p.hargaJualan)}, Kos Penuh ${safeCurrency} ${fmtDec(p.kosPenuhSeunit)}, Margin ${p.marginCarumanPercent.toFixed(1)}%)`
+      isEn
+        ? `${sanitizeDelimiterText(p.namaProduk)} (Price ${safeCurrency} ${fmtDec(p.hargaJualan)}, Full Cost ${safeCurrency} ${fmtDec(p.kosPenuhSeunit)}, Margin ${p.marginCarumanPercent.toFixed(1)}%)`
+        : `${sanitizeDelimiterText(p.namaProduk)} (Harga ${safeCurrency} ${fmtDec(p.hargaJualan)}, Kos Penuh ${safeCurrency} ${fmtDec(p.kosPenuhSeunit)}, Margin ${p.marginCarumanPercent.toFixed(1)}%)`
     );
     recordCount += prodLines.length - 1;
-    lines.push(`Produk Lain Dalam Perniagaan Aktif: ${prodLines.join("; ")}`);
+    lines.push(`${isEn ? "Other Products in Active Business" : "Produk Lain dalam Perniagaan Aktif"}: ${prodLines.join("; ")}`);
   }
 
   lines.push(`</data_perniagaan>`);
@@ -347,7 +374,8 @@ export function sanitizeXssText(input: string): string {
 export function validateMrCostOutput(
   responseText: string,
   forbiddenEntries: Array<{ databaseId: string; companyName: string }>,
-  activeAllowedNames: string[] = []
+  activeAllowedNames: string[] = [],
+  language: MrCostLanguage = "ms"
 ): { blocked: boolean; safeText: string } {
   const text = sanitizeXssText(responseText || "");
   if (!text.trim() || !Array.isArray(forbiddenEntries) || forbiddenEntries.length === 0) {
@@ -376,7 +404,7 @@ export function validateMrCostOutput(
       if (pattern.test(text)) {
         return {
           blocked: true,
-          safeText: OUTPUT_BOUNDARY_REPLACEMENT_TEXT,
+          safeText: getOutputBoundaryReplacementText(language),
         };
       }
     }

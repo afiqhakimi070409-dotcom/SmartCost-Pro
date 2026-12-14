@@ -98,8 +98,8 @@ export function getVarianceStatus(actualCost: number, standardCost: number): Fin
       borderColorClass: "border-[#16A34A]/30",
       badgeBgClass: "bg-emerald-50 dark:bg-emerald-950/40",
       badgeTextClass: "text-[#16A34A] dark:text-emerald-400",
-      labelEn: "Favorable Variance",
-      labelMs: "Menguntungkan",
+      labelEn: "Favourable Variance",
+      labelMs: "Varians Menguntungkan",
     };
   } else if (Math.abs(diff) <= 0.00001) {
     return {
@@ -123,7 +123,53 @@ export function getVarianceStatus(actualCost: number, standardCost: number): Fin
       borderColorClass: "border-[#DC2626]/30",
       badgeBgClass: "bg-rose-50 dark:bg-rose-950/40",
       badgeTextClass: "text-[#DC2626] dark:text-rose-400",
-      labelEn: "Unfavorable Variance",
+      labelEn: "Unfavourable Variance",
+      labelMs: "Varians Tidak Menguntungkan",
+    };
+  }
+}
+
+/**
+ * Evaluates a signed cost variance where Variance = Standard Cost - Actual Cost:
+ * - > 0: Favourable (Green #16A34A)
+ * - = 0: No variance / Neutral (Amber #D97706)
+ * - < 0: Unfavourable (Red #DC2626)
+ */
+export function getVarianceByAmountStatus(varianceAmount: number): FinancialStatus {
+  if (varianceAmount > 0.00001) {
+    return {
+      status: "profit",
+      colorHex: FINANCIAL_COLORS.GREEN,
+      textColorClass: "text-[#16A34A] dark:text-[#16A34A]",
+      bgColorClass: "bg-[#16A34A]/10",
+      borderColorClass: "border-[#16A34A]/30",
+      badgeBgClass: "bg-emerald-50 dark:bg-emerald-950/40",
+      badgeTextClass: "text-[#16A34A] dark:text-emerald-400",
+      labelEn: "Favourable",
+      labelMs: "Menguntungkan",
+    };
+  } else if (Math.abs(varianceAmount) <= 0.00001) {
+    return {
+      status: "moderate",
+      colorHex: FINANCIAL_COLORS.AMBER,
+      textColorClass: "text-[#D97706] dark:text-[#D97706]",
+      bgColorClass: "bg-[#D97706]/10",
+      borderColorClass: "border-[#D97706]/30",
+      badgeBgClass: "bg-amber-50 dark:bg-amber-950/40",
+      badgeTextClass: "text-[#D97706] dark:text-amber-400",
+      labelEn: "No Variance",
+      labelMs: "Tiada Varians",
+    };
+  } else {
+    return {
+      status: "loss",
+      colorHex: FINANCIAL_COLORS.RED,
+      textColorClass: "text-[#DC2626] dark:text-[#DC2626]",
+      bgColorClass: "bg-[#DC2626]/10",
+      borderColorClass: "border-[#DC2626]/30",
+      badgeBgClass: "bg-rose-50 dark:bg-rose-950/40",
+      badgeTextClass: "text-[#DC2626] dark:text-rose-400",
+      labelEn: "Unfavourable",
       labelMs: "Tidak Menguntungkan",
     };
   }

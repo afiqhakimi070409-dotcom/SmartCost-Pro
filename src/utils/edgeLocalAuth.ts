@@ -255,14 +255,14 @@ export async function edgeRegisterManual(params: {
       status: 400,
       error: isEn
         ? "Username must be 3–64 characters and contain only letters, numbers, single spaces, dots (.), underscores (_), or hyphens (-)."
-        : "Nama pengguna mestilah 3–64 aksara dan hanya huruf, nombor, ruang tunggal, titik (.), garis bawah (_), atau sempang (-).",
+        : "Nama pengguna mestilah 3–64 aksara dan hanya boleh mengandungi huruf, nombor, jarak tunggal, titik (.), garis bawah (_) atau sempang (-).",
     };
   }
   if (cleanLower === "admin" || cleanLower === "afiqhakimi070409" || cleanLower === "developer") {
     return {
       success: false,
       status: 400,
-      error: isEn ? "This username is reserved by the system." : "Nama pengguna ini terpelihara oleh sistem.",
+      error: isEn ? "This username is reserved by the system." : "Nama pengguna ini dikhaskan oleh sistem.",
     };
   }
   if (!params.password || params.password.length < 10) {
@@ -513,7 +513,7 @@ export async function edgeChangePassword(params: {
         code: "INVALID_NEW_PASSWORD",
         error: isEn
           ? "New password must be at least 8 characters and different from the current password."
-          : "Kata laluan baharu mesti sekurang-kurangnya 8 aksara dan berbeza daripada yang semasa.",
+          : "Kata laluan baharu mestilah sekurang-kurangnya 8 aksara dan berbeza daripada kata laluan semasa.",
       };
     }
     const { salt, hash } = await hashEdgePassword(cleanNewPass);
@@ -560,7 +560,7 @@ export async function edgeLinkManual(params: {
       success: false,
       status: 400,
       code: "USERNAME_RESERVED",
-      error: isEn ? "This username is reserved by the system." : "Nama pengguna ini terpelihara oleh sistem.",
+      error: isEn ? "This username is reserved by the system." : "Nama pengguna ini dikhaskan oleh sistem.",
     };
   }
   if (!params.password || params.password.length < 8) {

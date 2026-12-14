@@ -475,7 +475,7 @@ export default function DeveloperAuthModal({
         (data?.code === "TWO_FACTOR_REQUIRED" || data?.code === "INVALID_TWO_FACTOR_CODE")
       ) {
         setRequires2FA(true);
-        setError(data?.error || (lang === "en" ? "Enter your 6-digit 2FA code." : "Masukkan kod pengesahan 2FA 6-digit."));
+        setError(data?.error || (lang === "en" ? "Enter your 6-digit 2FA code." : "Masukkan kod pengesahan 2FA 6 digit."));
         return;
       }
 

@@ -12,7 +12,7 @@ import {
   StoreComparisonConfig,
   StoreLocation,
 } from "../types";
-import { getTranslation, formatLocalizedNumber, formatUnitLabel } from "../utils/i18n";
+import { getTranslation, formatLocalizedDate, formatLocalizedNumber, formatUnitLabel } from "../utils/i18n";
 import { formatCurrencyRM, roundToPrecision } from "../utils/financialColors";
 import DecimalNumberInput from "./DecimalNumberInput";
 import {
@@ -71,6 +71,43 @@ interface SupplierQuote {
   bulkMinQty: number;
   notes: string;
 }
+
+const DEFAULT_SUPPLIER_TEXTS = {
+  en: {
+    current: {
+      supplierName: "Current Primary Supplier",
+      paymentTerm: "COD / 7 Days",
+      notes: "Reliable delivery, standard retail pricing",
+    },
+    supplierB: {
+      supplierName: "Regional Wholesaler (Supplier B)",
+      paymentTerm: "Net 14 Days",
+      notes: "Requires larger storage space, bulk savings",
+    },
+    supplierC: {
+      supplierName: "Direct Manufacturer / Mill (Supplier C)",
+      paymentTerm: "Net 30 Days",
+      notes: "Direct factory contract, lowest unit cost",
+    },
+  },
+  ms: {
+    current: {
+      supplierName: "Pembekal Utama Semasa",
+      paymentTerm: "Tunai / 7 Hari",
+      notes: "Penghantaran pantas, harga runcit biasa",
+    },
+    supplierB: {
+      supplierName: "Pemborong Negeri (Pembekal B)",
+      paymentTerm: "Kredit 14 Hari",
+      notes: "Perlukan ruang simpanan lebih besar",
+    },
+    supplierC: {
+      supplierName: "Pengilang / Kilang Terus (Pembekal C)",
+      paymentTerm: "Kredit 30 Hari",
+      notes: "Kontrak terus kilang, kos paling rendah",
+    },
+  },
+} as const;
 
 type ItemFilterMode = "all" | "diff" | "big_savings" | "tie";
 
@@ -446,11 +483,7 @@ export const ProcurementSheet: React.FC<ProcurementSheetProps> = ({
 
     const companyName = config.namaSyarikat || "Sabaidee Siah";
     const productName = config.namaProduk || "Mee Celup";
-    const generatedAt = new Date().toLocaleDateString(isEn ? "en-MY" : "ms-MY", {
-      year: "numeric",
-      month: "short",
-      day: "numeric",
-    });
+    const generatedAt = formatLocalizedDate(new Date(), systemLang);
 
     const storeHeaders = comparisonData.stores
       .map((store) => {
@@ -601,7 +634,7 @@ export const ProcurementSheet: React.FC<ProcurementSheetProps> = ({
         <th>${esc(isEn ? "Quantity" : "Kuantiti")}</th>
         ${
           comparisonData.pricingMode === "unit_times_qty"
-            ? `<th class="num">${esc(isEn ? "Qty (×)" : "Bil (×)")}</th>`
+            ? `<th class="num">${esc(isEn ? "Qty (×)" : "Bil. (×)")}</th>`
             : ""
         }
         ${storeHeaders}
@@ -728,41 +761,97 @@ export const ProcurementSheet: React.FC<ProcurementSheetProps> = ({
   const selectedMaterial =
     bahanMentah.find((m) => m.id === selectedMaterialId) || bahanMentah[0];
 
-  const [suppliers, setSuppliers] = useState<Record<string, SupplierQuote>>({
-    current: {
-      supplierName: isEn ? "Current Primary Supplier" : "Pembekal Utama Semasa",
-      pricePerUnit: selectedMaterial?.stdHargaPerUnit || 1.0,
-      moq: 10,
-      deliveryFee: 15,
-      leadTimeDays: 2,
-      paymentTerm: isEn ? "COD / 7 Days" : "Tunai / 7 Hari",
-      bulkDiscountPercent: 0,
-      bulkMinQty: 0,
-      notes: isEn ? "Reliable delivery, standard retail pricing" : "Penghantaran pantas, harga runcit biasa",
-    },
-    supplierB: {
-      supplierName: isEn ? "Regional Wholesaler (Supplier B)" : "Pemborong Negeri (Pembekal B)",
-      pricePerUnit: Math.max(0.0001, roundToPrecision((selectedMaterial?.stdHargaPerUnit || 1.0) * 0.88, 4)),
-      moq: 100,
-      deliveryFee: 30,
-      leadTimeDays: 4,
-      paymentTerm: isEn ? "Net 14 Days" : "Kredit 14 Hari",
-      bulkDiscountPercent: 5,
-      bulkMinQty: 250,
-      notes: isEn ? "Requires larger storage space, bulk savings" : "Perlukan ruang simpanan lebih besar",
-    },
-    supplierC: {
-      supplierName: isEn ? "Direct Manufacturer / Mill (Supplier C)" : "Pengilang / Kilang Terus (Pembekal C)",
-      pricePerUnit: Math.max(0.0001, roundToPrecision((selectedMaterial?.stdHargaPerUnit || 1.0) * 0.75, 4)),
-      moq: 500,
-      deliveryFee: 80,
-      leadTimeDays: 7,
-      paymentTerm: isEn ? "Net 30 Days" : "Kredit 30 Hari",
-      bulkDiscountPercent: 8,
-      bulkMinQty: 1000,
-      notes: isEn ? "Direct factory contract, lowest unit cost" : "Kontrak terus kilang, kos paling rendah",
-    },
+  const [suppliers, setSuppliers] = useState<Record<string, SupplierQuote>>(() => {
+    const loc = isEn ? DEFAULT_SUPPLIER_TEXTS.en : DEFAULT_SUPPLIER_TEXTS.ms;
+    return {
+      current: {
+        supplierName: loc.current.supplierName,
+        pricePerUnit: selectedMaterial?.stdHargaPerUnit || 1.0,
+        moq: 10,
+        deliveryFee: 15,
+        leadTimeDays: 2,
+        paymentTerm: loc.current.paymentTerm,
+        bulkDiscountPercent: 0,
+        bulkMinQty: 0,
+        notes: loc.current.notes,
+      },
+      supplierB: {
+        supplierName: loc.supplierB.supplierName,
+        pricePerUnit: Math.max(0.0001, roundToPrecision((selectedMaterial?.stdHargaPerUnit || 1.0) * 0.88, 4)),
+        moq: 100,
+        deliveryFee: 30,
+        leadTimeDays: 4,
+        paymentTerm: loc.supplierB.paymentTerm,
+        bulkDiscountPercent: 5,
+        bulkMinQty: 250,
+        notes: loc.supplierB.notes,
+      },
+      supplierC: {
+        supplierName: loc.supplierC.supplierName,
+        pricePerUnit: Math.max(0.0001, roundToPrecision((selectedMaterial?.stdHargaPerUnit || 1.0) * 0.75, 4)),
+        moq: 500,
+        deliveryFee: 80,
+        leadTimeDays: 7,
+        paymentTerm: loc.supplierC.paymentTerm,
+        bulkDiscountPercent: 8,
+        bulkMinQty: 1000,
+        notes: loc.supplierC.notes,
+      },
+    };
   });
+
+  // Sync untouched supplier default strings when switching language live
+  useEffect(() => {
+    const targetLoc = isEn ? DEFAULT_SUPPLIER_TEXTS.en : DEFAULT_SUPPLIER_TEXTS.ms;
+    const prevLoc = isEn ? DEFAULT_SUPPLIER_TEXTS.ms : DEFAULT_SUPPLIER_TEXTS.en;
+    setSuppliers((prev) => ({
+      current: {
+        ...prev.current,
+        supplierName:
+          prev.current.supplierName === prevLoc.current.supplierName
+            ? targetLoc.current.supplierName
+            : prev.current.supplierName,
+        paymentTerm:
+          prev.current.paymentTerm === prevLoc.current.paymentTerm
+            ? targetLoc.current.paymentTerm
+            : prev.current.paymentTerm,
+        notes:
+          prev.current.notes === prevLoc.current.notes
+            ? targetLoc.current.notes
+            : prev.current.notes,
+      },
+      supplierB: {
+        ...prev.supplierB,
+        supplierName:
+          prev.supplierB.supplierName === prevLoc.supplierB.supplierName
+            ? targetLoc.supplierB.supplierName
+            : prev.supplierB.supplierName,
+        paymentTerm:
+          prev.supplierB.paymentTerm === prevLoc.supplierB.paymentTerm
+            ? targetLoc.supplierB.paymentTerm
+            : prev.supplierB.paymentTerm,
+        notes:
+          prev.supplierB.notes === prevLoc.supplierB.notes
+            ? targetLoc.supplierB.notes
+            : prev.supplierB.notes,
+      },
+      supplierC: {
+        ...prev.supplierC,
+        supplierName:
+          prev.supplierC.supplierName === prevLoc.supplierC.supplierName
+            ? targetLoc.supplierC.supplierName
+            : prev.supplierC.supplierName,
+        paymentTerm:
+          prev.supplierC.paymentTerm === prevLoc.supplierC.paymentTerm
+            ? targetLoc.supplierC.paymentTerm
+            : prev.supplierC.paymentTerm,
+        notes:
+          prev.supplierC.notes === prevLoc.supplierC.notes
+            ? targetLoc.supplierC.notes
+            : prev.supplierC.notes,
+      },
+    }));
+  }, [isEn]);
 
   const [appliedSuccess, setAppliedSuccess] = useState<boolean>(false);
 
@@ -898,7 +987,7 @@ export const ProcurementSheet: React.FC<ProcurementSheetProps> = ({
               {statusNotice ||
                 (isEn
                   ? "Rate Applied to Standard Cost"
-                  : "Harga Dikemas Kini ke Kos Standard")}
+                  : "Harga Dikemas Kini ke Kos Piawai")}
             </span>
           </div>
         )}
@@ -1352,7 +1441,7 @@ export const ProcurementSheet: React.FC<ProcurementSheetProps> = ({
                     </th>
                     {comparisonData.pricingMode === "unit_times_qty" && (
                       <th className="py-3 px-2.5 w-20 text-right border-r border-white/10">
-                        {isEn ? "Qty (×)" : "Bil (×)"}
+                        {isEn ? "Qty (×)" : "Bil. (×)"}
                       </th>
                     )}
                     {comparisonData.stores.map((store) => {
@@ -1946,7 +2035,7 @@ export const ProcurementSheet: React.FC<ProcurementSheetProps> = ({
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                   {isEn
                     ? "Total outlay including items and transport costs across each option."
-                    : "Perbandingan jumlah kos barangan dan pengangkutan bagi setiap pilihan kedai vs belian campuran."}
+                    : "Perbandingan jumlah kos barangan dan pengangkutan bagi setiap pilihan kedai lwn. belian campuran."}
                 </p>
               </div>
 
@@ -2062,7 +2151,7 @@ export const ProcurementSheet: React.FC<ProcurementSheetProps> = ({
                             </strong>
                           </span>
                           <span className="font-mono tabular-nums">
-                            {f(row.minPrice || 0)} vs {f(row.maxPrice || 0)}
+                            {f(row.minPrice || 0)} {isEn ? "vs" : "lwn."} {f(row.maxPrice || 0)}
                           </span>
                         </div>
                       </div>
@@ -2374,7 +2463,7 @@ export const ProcurementSheet: React.FC<ProcurementSheetProps> = ({
                   className="w-full py-2 px-3 rounded-lg bg-[#0b3c7a] hover:bg-[#082d5c] text-white font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer mt-2 min-h-[40px]"
                 >
                   <Check className="w-3.5 h-3.5" />
-                  <span>{isEn ? "Apply Rate to Standard" : "Guna Harga Dalam Kos Standard"}</span>
+                  <span>{isEn ? "Apply Rate to Standard" : "Guna Harga dalam Kos Piawai"}</span>
                 </button>
               )}
             </div>
@@ -2518,7 +2607,7 @@ export const ProcurementSheet: React.FC<ProcurementSheetProps> = ({
                   className="w-full py-2 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer mt-2 min-h-[40px]"
                 >
                   <Check className="w-3.5 h-3.5" />
-                  <span>{isEn ? "Apply Rate to Standard" : "Guna Harga Dalam Kos Standard"}</span>
+                  <span>{isEn ? "Apply Rate to Standard" : "Guna Harga dalam Kos Piawai"}</span>
                 </button>
               )}
             </div>

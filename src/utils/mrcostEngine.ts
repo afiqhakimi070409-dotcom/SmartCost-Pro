@@ -295,10 +295,10 @@ export function auditDataPerniagaan({
       id: "qty-std-zero",
       tahap: "kritikal",
       kategori: isEn ? "Target Volume" : "Kuantiti Sasaran",
-      item: isEn ? "Standard Target Volume" : "Sasaran Kuantiti Standard",
+      item: isEn ? "Standard Target Volume" : "Sasaran Kuantiti Piawai",
       sebab: isEn 
         ? "Standard target volume is 0 or negative, preventing unit cost and break-even calculations." 
-        : "Sasaran kuantiti standard bernilai 0 atau negatif, menyebabkan pengiraan kos seunit dan BEP tidak dapat dijana.",
+        : "Sasaran kuantiti piawai bernilai 0 atau negatif, menyebabkan pengiraan kos seunit dan BEP tidak dapat dijana.",
       cadangan: isEn
         ? "Enter a realistic weekly production target (e.g., 500 or 1,000 units)."
         : "Masukkan sasaran kuantiti pengeluaran mingguan yang realistik (cth: 500 atau 1,000 unit).",
@@ -323,10 +323,10 @@ export function auditDataPerniagaan({
       id: "price-std-zero",
       tahap: "kritikal",
       kategori: isEn ? "Selling Price" : "Harga Jualan",
-      item: isEn ? "Standard Selling Price" : "Harga Jualan Standard",
-      sebab: isEn ? "Standard selling price is 0 or negative." : "Harga jualan standard adalah RM0.00 atau negatif.",
+      item: isEn ? "Standard Selling Price" : "Harga Jualan Piawai",
+      sebab: isEn ? "Standard selling price is 0 or negative." : "Harga jualan piawai ialah RM 0.00 atau negatif.",
       cadangan: isEn
-        ? "Set a profitable selling price that recovers raw materials, labor, overhead, and provides target margin."
+        ? "Set a profitable selling price that recovers raw materials, labour, overhead, and provides target margin."
         : "Tetapkan harga jualan yang menampung kos bahan, buruh, dan margin keuntungan yang disasarkan.",
       suggestedFixValue: { hargaJualanStandard: 4.49 },
     });
@@ -353,10 +353,10 @@ export function auditDataPerniagaan({
       id: "price-below-variable-cost",
       tahap: "kritikal",
       kategori: isEn ? "Margin Deficit" : "Ketirisan Margin",
-      item: isEn ? "Standard Selling Price" : "Harga Jualan Standard",
+      item: isEn ? "Standard Selling Price" : "Harga Jualan Piawai",
       sebab: isEn
         ? `Selling price (${currency}${fmtAmt(P_std)}) is LOWER than variable cost per unit (${currency}${fmtAmt(jumlahKosBerubahSeunitStd)}). This yields a negative contribution margin (-${currency}${fmtAmt(jumlahKosBerubahSeunitStd - P_std)}/unit). Every unit sold incurs a direct loss.`
-        : `Harga jualan (${currency}${fmtAmt(P_std)}) adalah LEBIH RENDAH daripada kos berubah seunit (${currency}${fmtAmt(jumlahKosBerubahSeunitStd)}). Ini menghasilkan margin caruman negatif (-${currency}${fmtAmt(jumlahKosBerubahSeunitStd - P_std)}/unit). Setiap unit yang dijual mengalami kerugian langsung.`,
+        : `Harga jualan (${currency}${fmtAmt(P_std)}) adalah LEBIH RENDAH daripada kos berubah seunit (${currency}${fmtAmt(jumlahKosBerubahSeunitStd)}). Ini menghasilkan margin sumbangan negatif (-${currency}${fmtAmt(jumlahKosBerubahSeunitStd - P_std)}/unit). Setiap unit yang dijual mengalami kerugian langsung.`,
       cadangan: isEn
         ? `Increase selling price to at least ${currency}${fmtAmt(jumlahKosBerubahSeunitStd)}, or recommended ${currency}${fmtAmt(roundedRecommended)} for a healthy ~35% margin.`
         : `Naikkan harga jualan sekurang-kurangnya ke atas ${currency}${fmtAmt(jumlahKosBerubahSeunitStd)}, atau disyorkan ${currency}${fmtAmt(roundedRecommended)} untuk sasaran margin ~35%.`,
@@ -370,13 +370,13 @@ export function auditDataPerniagaan({
       id: "price-below-full-cost",
       tahap: "amaran",
       kategori: isEn ? "Net Operating Loss" : "Kerugian Bersih",
-      item: isEn ? "Standard Selling Price" : "Harga Jualan Standard",
+      item: isEn ? "Standard Selling Price" : "Harga Jualan Piawai",
       sebab: isEn
         ? `Selling price (${currency}${fmtAmt(P_std)}) covers variable costs but fails to absorb fixed overhead (total full cost per unit is ${currency}${fmtAmt(jumlahKosPenuhSeunitStd)}).`
         : `Harga jualan (${currency}${fmtAmt(P_std)}) menampung kos berubah tetapi tidak mencukupi untuk menampung kos tetap (jumlah kos penuh seunit ${currency}${fmtAmt(jumlahKosPenuhSeunitStd)}).`,
       cadangan: isEn
         ? `Consider adjusting selling price to at least ${currency}${fmtAmt(targetHealthyPrice)} or expanding sales volume beyond break-even.`
-        : `Pertimbangkan menaikkan harga jualan kepada sekurang-kurangnya ${currency}${fmtAmt(targetHealthyPrice)} atau meningkatkan volum jualan melepasi Titik Pulang Modal.`,
+        : `Pertimbangkan menaikkan harga jualan kepada sekurang-kurangnya ${currency}${fmtAmt(targetHealthyPrice)} atau meningkatkan kuantiti jualan melepasi Titik Pulang Modal.`,
       suggestedFixValue: { hargaJualanStandard: targetHealthyPrice },
     });
   }
@@ -389,13 +389,13 @@ export function auditDataPerniagaan({
         id: "margin-unusually-high",
         tahap: "maklumat",
         kategori: isEn ? "Unusual Margin" : "Margin Luar Biasa",
-        item: isEn ? "Contribution Margin" : "Margin Caruman Standard",
+        item: isEn ? "Contribution Margin" : "Margin Sumbangan Piawai",
         sebab: isEn
-          ? `Contribution margin is unusually high (${marginStdPercent.toFixed(1)}%). Please check whether any raw materials or labor expenses were omitted.`
-          : `Margin caruman adalah sangat tinggi (${marginStdPercent.toFixed(1)}%). Sila sahkan sama ada ada kos bahan mentah atau buruh yang tertinggal dalam lembaran.`,
+          ? `Contribution margin is unusually high (${marginStdPercent.toFixed(1)}%). Please check whether any raw materials or labour expenses were omitted.`
+          : `Margin sumbangan adalah sangat tinggi (${marginStdPercent.toFixed(1)}%). Sila sahkan sama ada terdapat kos bahan langsung atau buruh yang tertinggal dalam helaian.`,
         cadangan: isEn
-          ? "Verify that all packaging, direct labor, and utility costs are registered."
-          : "Semak semula senarai bahan dan overhead untuk memastikan tiada komponen kos yang tercicir.",
+          ? "Verify that all packaging, direct labour, and utility costs are registered."
+          : "Semak semula senarai bahan dan overhed untuk memastikan tiada komponen kos yang tercicir.",
       });
     }
   }
@@ -424,10 +424,10 @@ export function auditDataPerniagaan({
           item: `${isEn ? "Material: " : "Bahan: "}${b.nama}`,
           sebab: isEn
             ? `Actual price (${currency}${fmtAmt(b.sebenarHargaPerUnit)}) surged by ${lonjakan.toFixed(1)}% compared to standard (${currency}${fmtAmt(b.stdHargaPerUnit)}).`
-            : `Harga sebenar (${currency}${fmtAmt(b.sebenarHargaPerUnit)}) melonjak sebanyak ${lonjakan.toFixed(1)}% berbanding harga standard (${currency}${fmtAmt(b.stdHargaPerUnit)}).`,
+            : `Harga sebenar (${currency}${fmtAmt(b.sebenarHargaPerUnit)}) melonjak sebanyak ${lonjakan.toFixed(1)}% berbanding harga piawai (${currency}${fmtAmt(b.stdHargaPerUnit)}).`,
           cadangan: isEn
             ? "Renegotiate volume discounts with vendor or evaluate alternative suppliers."
-            : "Runding semula harga pukal dengan pembekal atau teroka pembekal alternatif bagi membendung varians harga buruk.",
+            : "Runding semula harga pukal dengan pembekal atau teroka pembekal alternatif bagi membendung varians harga tidak menguntungkan.",
         });
       }
     }
@@ -451,8 +451,8 @@ export function auditDataPerniagaan({
         id: `bl-negative-${bl.id || idx}`,
         tahap: "kritikal",
         kategori: isEn ? "Negative Rate" : "Kos Negatif",
-        item: `${isEn ? "Labor: " : "Buruh: "}${bl.nama}`,
-        sebab: isEn ? "Labor rate or hours contain negative values." : "Kadar jam atau bilangan jam buruh mengandungi nilai negatif.",
+        item: `${isEn ? "Labour: " : "Buruh: "}${bl.nama}`,
+        sebab: isEn ? "Labour rate or hours contain negative values." : "Kadar jam atau bilangan jam buruh mengandungi nilai negatif.",
         cadangan: isEn ? "Correct values to positive numbers." : "Betulkan nilai kepada angka positif.",
       });
     }
@@ -464,9 +464,9 @@ export function auditDataPerniagaan({
       id: "empty-raw-materials",
       tahap: "amaran",
       kategori: isEn ? "Incomplete Data" : "Data Tidak Lengkap",
-      item: isEn ? "Raw Materials List" : "Senarai Bahan Mentah",
-      sebab: isEn ? "No direct raw materials entered in worksheet." : "Tiada sebarang bahan mentah didaftarkan dalam lembaran produk.",
-      cadangan: isEn ? "Add key ingredients or materials to calculate production cost." : "Tambah sekurang-kurangnya satu bahan mentah utama untuk mengira kos pengeluaran yang tepat.",
+      item: isEn ? "Direct Materials List" : "Senarai Bahan Langsung",
+      sebab: isEn ? "No direct raw materials entered in worksheet." : "Tiada sebarang bahan langsung didaftarkan dalam helaian produk.",
+      cadangan: isEn ? "Add key ingredients or materials to calculate production cost." : "Tambah sekurang-kurangnya satu bahan utama untuk mengira kos pengeluaran yang tepat.",
     });
   }
 
@@ -837,8 +837,8 @@ export function kenalPastiPeluangPenjimatan({
             ? `Usage of '${b.nama}' exceeded standard recipe by ${lebihanKuantiti.toFixed(2)} ${b.unit}.`
             : `Penggunaan bahan '${b.nama}' melebihi formula piawai sebanyak ${lebihanKuantiti.toFixed(2)} ${b.unit}.`,
           buktiNilai: isEn
-            ? `Standard allowed: ${stdBenar.toFixed(2)} ${b.unit} vs Actual used: ${b.sebenarKuantitiJumlah.toFixed(2)} ${b.unit} (Unfavorable variance: ${currency}${kosLebihan.toFixed(2)}).`
-            : `Kuantiti dibenarkan piawai: ${stdBenar.toFixed(2)} ${b.unit} vs Kuantiti sebenar: ${b.sebenarKuantitiJumlah.toFixed(2)} ${b.unit} (Perbezaan merugikan: ${currency}${kosLebihan.toFixed(2)}).`,
+            ? `Standard allowed: ${stdBenar.toFixed(2)} ${b.unit} vs Actual used: ${b.sebenarKuantitiJumlah.toFixed(2)} ${b.unit} (Unfavourable variance: ${currency}${kosLebihan.toFixed(2)}).`
+            : `Kuantiti dibenarkan piawai: ${stdBenar.toFixed(2)} ${b.unit} lwn. Kuantiti sebenar: ${b.sebenarKuantitiJumlah.toFixed(2)} ${b.unit} (Varians tidak menguntungkan: ${currency}${kosLebihan.toFixed(2)}).`,
           tindakan: isEn
             ? "Enforce strict portion control (measuring scoops/scales) and audit workstation waste."
             : "Laksanakan kawalan porsi yang ketat (sudu penyukat/penimbang) dan periksa kadar sisa buangan di stesen kerja.",
@@ -865,7 +865,7 @@ export function kenalPastiPeluangPenjimatan({
             : `Harga belian seunit '${b.nama}' meningkat sebanyak ${currency}${fmtAmt(bezaHarga)}/${b.unit}.`,
           buktiNilai: isEn
             ? `Standard price ${currency}${fmtAmt(b.stdHargaPerUnit)} vs Actual price ${currency}${fmtAmt(b.sebenarHargaPerUnit)} (Extra cost impact: ${currency}${fmtAmt(jumlahKerugianHarga)}).`
-            : `Harga piawai ${currency}${fmtAmt(b.stdHargaPerUnit)} vs Harga belian sebenar ${currency}${fmtAmt(b.sebenarHargaPerUnit)} (Kesan kos tambahan: ${currency}${fmtAmt(jumlahKerugianHarga)}).`,
+            : `Harga piawai ${currency}${fmtAmt(b.stdHargaPerUnit)} lwn. Harga belian sebenar ${currency}${fmtAmt(b.sebenarHargaPerUnit)} (Kesan kos tambahan: ${currency}${fmtAmt(jumlahKerugianHarga)}).`,
           tindakan: isEn
             ? "Negotiate bulk purchasing discounts, request quotes from 2 alternative suppliers, or establish fixed-price contracts."
             : "Runding diskaun pembelian pukal, dapatkan sebut harga daripada 2 pembekal alternatif, atau buat kontrak harga tetap.",
@@ -892,12 +892,12 @@ export function kenalPastiPeluangPenjimatan({
           : `Masa operasi untuk '${bl.nama}' mengambil ${lebihanJam.toFixed(1)} jam lebih daripada piawaian.`,
         buktiNilai: isEn
           ? `Standard allowed: ${stdJamDibenarkan.toFixed(1)} hrs vs Actual time: ${bl.sebenarJamJumlah.toFixed(1)} hrs (Excess time cost: ${currency}${fmtAmt(kosLebihanJam)}).`
-          : `Piawai dibenarkan: ${stdJamDibenarkan.toFixed(1)} jam vs Masa sebenar: ${bl.sebenarJamJumlah.toFixed(1)} jam (Kos masa tambahan: ${currency}${fmtAmt(kosLebihanJam)}).`,
+          : `Piawai dibenarkan: ${stdJamDibenarkan.toFixed(1)} jam lwn. Masa sebenar: ${bl.sebenarJamJumlah.toFixed(1)} jam (Kos masa tambahan: ${currency}${fmtAmt(kosLebihanJam)}).`,
         tindakan: isEn
           ? "Rebalance task schedules (line balancing), set up early prep stations, and train staff on standardized workflows."
           : "Susun semula jadual giliran tugas, sediakan stesen persediaan awal, dan latih staf mengikut teknik kerja pantas.",
         anggaranPenjimatan: isEn
-          ? `Estimated savings of ${currency}${fmtAmt(kosLebihanJam)}/week by eliminating excess labor hours.`
+          ? `Estimated savings of ${currency}${fmtAmt(kosLebihanJam)}/week by eliminating excess labour hours.`
           : `Penjimatan anggaran ${currency}${fmtAmt(kosLebihanJam)}/minggu daripada pengurangan jam kerja berlebihan.`,
         andaian: isEn
           ? "Hourly rates are not inflated by overtime charges."

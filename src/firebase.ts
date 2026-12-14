@@ -105,8 +105,8 @@ export function formatAuthErrorMessage(error: any, lang: "en" | "ms" = "en"): st
           ? window.location.hostname
           : lang === "en" ? "(current domain)" : "(domain semasa)";
       return lang === "en"
-        ? `Google sign-in failed because the current domain "${currentDomain}" is not authorized yet. Developer: add "${currentDomain}" in Firebase > Authentication > Settings > Authorized domains.`
-        : `Log masuk Google gagal kerana domain semasa "${currentDomain}" belum dibenarkan. Sila tambah "${currentDomain}" di Firebase > Authentication > Settings > Authorized domains.`;
+        ? `Google sign-in failed because the current domain "${currentDomain}" is not authorized yet. Developer: add "${currentDomain}" in Firebase > Authentication > Settings > Authorized Domains.`
+        : `Log masuk Google gagal kerana domain semasa "${currentDomain}" belum dibenarkan. Sila tambah "${currentDomain}" di Firebase > Authentication > Settings > Authorized Domains.`;
     }
     case "auth/network-request-failed":
       return lang === "en"
@@ -115,7 +115,7 @@ export function formatAuthErrorMessage(error: any, lang: "en" | "ms" = "en"): st
     case "auth/account-exists-with-different-credential":
       return lang === "en"
         ? "An account with this email already exists using a different sign-in method."
-        : "Akaun dengan alamat emel ini telah wujud menggunakan kaedah log masuk yang berbeza.";
+        : "Akaun dengan alamat e-mel ini telah wujud menggunakan kaedah log masuk yang berbeza.";
     case "auth/operation-not-allowed":
       return lang === "en"
         ? "This sign-in provider is not enabled in Firebase Authentication console. Please enable it in Firebase Console or sign in with Google."
@@ -133,7 +133,7 @@ export function formatAuthErrorMessage(error: any, lang: "en" | "ms" = "en"): st
     case "auth/user-not-found":
       return lang === "en"
         ? "Invalid email or password. Please verify your credentials."
-        : "Emel atau kata laluan tidak sah. Sila semak semula kredensial anda.";
+        : "E-mel atau kata laluan tidak sah. Sila semak semula kredensial anda.";
     default:
       if (rawMsg.includes("popup-blocked")) {
         return lang === "en"

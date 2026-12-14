@@ -4,7 +4,18 @@
  */
 
 import React, { useState, useEffect, useRef } from "react";
-import { BahanMentah, BuruhLangsung, OverheadBerubah, OverheadTetap, KonfigurasiSistem, UserRole, ROLE_DEFINITIONS } from "../types";
+import {
+  BahanMentah,
+  BuruhLangsung,
+  OverheadBerubah,
+  OverheadTetap,
+  KonfigurasiSistem,
+  UserRole,
+  ROLE_DEFINITIONS,
+  OverheadCategory,
+  OverheadAllocationBasis,
+  ExpenseClassification,
+} from "../types";
 import { 
   Plus, 
   Trash2, 
@@ -30,7 +41,8 @@ import {
   FileText,
   Sliders,
   X,
-  Loader2
+  Loader2,
+  Zap
 } from "lucide-react";
 import {
   Language,
@@ -42,7 +54,23 @@ import {
   getLocalizedRoleDef,
 } from "../utils/i18n";
 import { handleInputEnterKey } from "../utils/inputNavigation";
-import { formatCurrencyRM, kiraRingkasanKosStandard, kiraRingkasanKosSebenar, calculateMaterialCost, calculateLaborCost, roundToPrecision } from "../utils/costCalculations";
+import {
+  formatCurrencyRM,
+  kiraRingkasanKosStandard,
+  kiraRingkasanKosSebenar,
+  calculateMaterialCost,
+  calculateLaborCost,
+  calculateBatchMaterialUnitCost,
+  calculateCrewLaborCost,
+  resolveStandardMaterialBatchCost,
+  resolveStandardLaborEntry,
+  resolveStandardOverheadBatchCost,
+  decAdd,
+  decSub,
+  decMul,
+  decDiv,
+  roundToPrecision,
+} from "../utils/costCalculations";
 import DecimalNumberInput from "./DecimalNumberInput";
 import ScenarioSimulatorSheet from "./ScenarioSimulatorSheet";
 import BatchQuotationSheet from "./BatchQuotationSheet";
@@ -88,6 +116,20 @@ const presetsOHTMs = [
   { nama: "Pemasaran / Iklan Mingguan", stdKosMingguan: 25.00 }
 ];
 
+const presetsOHBEn: Array<{ nama: string; kategori: OverheadCategory; asasAgihan: OverheadAllocationBasis; stdKosPerUnit: number }> = [
+  { nama: "Cooking Gas (LPG)", kategori: "gas", asasAgihan: "per_batch", stdKosPerUnit: 15.00 },
+  { nama: "Kitchen Electricity", kategori: "electricity", asasAgihan: "per_batch", stdKosPerUnit: 10.00 },
+  { nama: "Water Usage", kategori: "water", asasAgihan: "per_batch", stdKosPerUnit: 5.00 },
+  { nama: "Equipment Depreciation", kategori: "depreciation", asasAgihan: "per_batch", stdKosPerUnit: 8.00 },
+];
+
+const presetsOHBMs: Array<{ nama: string; kategori: OverheadCategory; asasAgihan: OverheadAllocationBasis; stdKosPerUnit: number }> = [
+  { nama: "Gas Memasak (LPG)", kategori: "gas", asasAgihan: "per_batch", stdKosPerUnit: 15.00 },
+  { nama: "Elektrik Dapur", kategori: "electricity", asasAgihan: "per_batch", stdKosPerUnit: 10.00 },
+  { nama: "Bil Air Pengeluaran", kategori: "water", asasAgihan: "per_batch", stdKosPerUnit: 5.00 },
+  { nama: "Susut Nilai Peralatan", kategori: "depreciation", asasAgihan: "per_batch", stdKosPerUnit: 8.00 },
+];
+
 interface StandardSheetProps {
   config: KonfigurasiSistem;
   bahanMentah: BahanMentah[];
@@ -106,6 +148,8 @@ interface StandardSheetProps {
         | "kuantitiSebenarDijual"
         | "hargaJualanStandard"
         | "hargaJualanSebenar"
+        | "kuantitiPengeluaranPiawai"
+        | "kuantitiPengeluaranSebenar"
       >
     >
   ) => void;
@@ -124,6 +168,7 @@ export default function StandardSheet({
   overheadTetap,
   onUpdateBahanMentah,
   onUpdateBuruhLangsung,
+  onUpdateOverheadBerubah,
   onUpdateOverheadTetap,
   onUpdateSalesConfig,
   onUpdateBatchSize,
@@ -139,25 +184,100 @@ export default function StandardSheet({
   const presetsBahan = lang === "en" ? presetsBahanEn : presetsBahanMs;
   const presetsBuruh = lang === "en" ? presetsBuruhEn : presetsBuruhMs;
   const presetsOHT = lang === "en" ? presetsOHTEn : presetsOHTMs;
+  const presetsOHB = lang === "en" ? presetsOHBEn : presetsOHBMs;
   const roleDef = getLocalizedRoleDef(userRole, ROLE_DEFINITIONS[userRole] || ROLE_DEFINITIONS.admin, lang);
   const isReadOnly = readOnly || !roleDef.canEditDailyData;
   const [approvedStatus, setApprovedStatus] = useState<boolean>(false);
   const [activeToolModal, setActiveToolModal] = useState<"none" | "quotation" | "simulator">("none");
 
-  // Summary calculations for simulator and quotation modals
+  // Summary calculations for simulator, quotation modals, and unified display
   const stdSummary = kiraRingkasanKosStandard(config, bahanMentah, buruhLangsung, overheadBerubah, overheadTetap);
   const actSummary = kiraRingkasanKosSebenar(config, bahanMentah, buruhLangsung, overheadBerubah, overheadTetap);
 
   // State to add new items easily
-  const [newBahan, setNewBahan] = useState({ nama: "", unit: "kg", stdKuantitiPerUnit: 0, stdHargaPerUnit: 0 });
-  const [newBuruh, setNewBuruh] = useState({ nama: "", stdJamPerUnit: 0, stdKadarPerJam: 0 });
-  const [newOHT, setNewOHT] = useState({ nama: "", stdKosMingguan: 0 });
+  const [newBahan, setNewBahan] = useState<{
+    nama: string;
+    unit: string;
+    entryMode: "unit_rate" | "batch_total";
+    stdKuantitiPerUnit: number;
+    stdHargaPerUnit: number;
+    stdBelianKuantiti: number;
+    stdJumlahHarga: number;
+  }>({
+    nama: "",
+    unit: "kg",
+    entryMode: "unit_rate",
+    stdKuantitiPerUnit: 0,
+    stdHargaPerUnit: 0,
+    stdBelianKuantiti: 0,
+    stdJumlahHarga: 0,
+  });
 
-  // Handle updates directly on input change with non-negative validation
+  const [newBuruh, setNewBuruh] = useState<{
+    nama: string;
+    modKira: "jam" | "pekerja_harian";
+    stdJamPerUnit: number;
+    stdKadarPerJam: number;
+    stdBilanganPekerja: number;
+    stdUpahHarian: number;
+    stdJamSehari: number;
+    stdBilanganHari: number;
+  }>({
+    nama: "",
+    modKira: "jam",
+    stdJamPerUnit: 0,
+    stdKadarPerJam: 0,
+    stdBilanganPekerja: 1,
+    stdUpahHarian: 70,
+    stdJamSehari: 8,
+    stdBilanganHari: 1,
+  });
+
+  const [newOHB, setNewOHB] = useState<{
+    nama: string;
+    kategori: OverheadCategory;
+    asasAgihan: OverheadAllocationBasis;
+    stdKosPerUnit: number;
+  }>({
+    nama: "",
+    kategori: "electricity",
+    asasAgihan: "per_batch",
+    stdKosPerUnit: 0,
+  });
+
+  const [newOHT, setNewOHT] = useState<{
+    nama: string;
+    kategori: OverheadCategory;
+    pengelasan: ExpenseClassification;
+    stdKosMingguan: number;
+  }>({ nama: "", kategori: "rental", pengelasan: "operating", stdKosMingguan: 0 });
+
+  // Handle updates directly on input change with non-negative validation & batch sync
   const updateBahan = (index: number, field: keyof BahanMentah, value: any) => {
     const sanitized = typeof value === "number" ? Math.max(0, isNaN(value) ? 0 : value) : value;
     const updated = [...bahanMentah];
-    updated[index] = { ...updated[index], [field]: sanitized };
+    const current = { ...updated[index], [field]: sanitized };
+
+    if (field === "entryMode") {
+      if (sanitized === "batch_total") {
+        const q = current.stdBelianKuantiti ?? current.stdKuantitiPerUnit ?? 0;
+        const tot = current.stdJumlahHarga ?? calculateMaterialCost(q, current.unit, current.stdHargaPerUnit, current.hargaUnit);
+        current.stdBelianKuantiti = q;
+        current.stdJumlahHarga = tot;
+        current.sebenarBelianKuantiti = current.sebenarBelianKuantiti ?? current.sebenarKuantitiJumlah ?? q;
+        current.sebenarJumlahHarga = current.sebenarJumlahHarga ?? calculateMaterialCost(current.sebenarKuantitiJumlah, current.sebenarUnit || current.unit, current.sebenarHargaPerUnit, current.sebenarHargaUnit || current.hargaUnit);
+      }
+    }
+
+    if (current.entryMode === "batch_total") {
+      const pQty = Math.max(0, current.stdBelianKuantiti ?? current.stdKuantitiPerUnit ?? 0);
+      const pTot = Math.max(0, current.stdJumlahHarga ?? 0);
+      const calc = calculateBatchMaterialUnitCost(pQty, pTot, config.kuantitiPengeluaranPiawai || 1);
+      current.stdKuantitiPerUnit = pQty;
+      current.stdHargaPerUnit = calc.costPerPurchaseUnit;
+    }
+
+    updated[index] = current;
     onUpdateBahanMentah(updated);
   };
 
@@ -167,26 +287,77 @@ export default function StandardSheet({
 
   const addBahan = () => {
     if (!newBahan.nama) return;
-    const qty = Math.max(0, newBahan.stdKuantitiPerUnit || 0);
-    const price = Math.max(0, newBahan.stdHargaPerUnit || 0);
-    const newItem: BahanMentah = {
-      id: "bm-" + Date.now(),
-      nama: newBahan.nama,
-      unit: newBahan.unit,
-      stdKuantitiPerUnit: qty,
-      stdHargaPerUnit: price,
-      sebenarKuantitiJumlah: qty, // 1:1 parity with standard input, never multiply by 1,000
-      sebenarHargaPerUnit: price,
-    };
-    onUpdateBahanMentah([...bahanMentah, newItem]);
-    setNewBahan({ nama: "", unit: "kg", stdKuantitiPerUnit: 0, stdHargaPerUnit: 0 });
+    if (newBahan.entryMode === "batch_total") {
+      const pQty = Math.max(0, newBahan.stdBelianKuantiti || 0);
+      const pTot = Math.max(0, newBahan.stdJumlahHarga || 0);
+      const calc = calculateBatchMaterialUnitCost(pQty, pTot, config.kuantitiPengeluaranPiawai || 1);
+      const newItem: BahanMentah = {
+        id: "bm-" + Date.now(),
+        nama: newBahan.nama,
+        unit: newBahan.unit || "kg",
+        entryMode: "batch_total",
+        stdBelianKuantiti: pQty,
+        stdJumlahHarga: pTot,
+        stdKuantitiPerUnit: pQty,
+        stdHargaPerUnit: calc.costPerPurchaseUnit,
+        sebenarBelianKuantiti: pQty,
+        sebenarJumlahHarga: pTot,
+        sebenarKuantitiJumlah: pQty,
+        sebenarHargaPerUnit: calc.costPerPurchaseUnit,
+      };
+      onUpdateBahanMentah([...bahanMentah, newItem]);
+    } else {
+      const qty = Math.max(0, newBahan.stdKuantitiPerUnit || 0);
+      const price = Math.max(0, newBahan.stdHargaPerUnit || 0);
+      const newItem: BahanMentah = {
+        id: "bm-" + Date.now(),
+        nama: newBahan.nama,
+        unit: newBahan.unit,
+        entryMode: "unit_rate",
+        stdKuantitiPerUnit: qty,
+        stdHargaPerUnit: price,
+        sebenarKuantitiJumlah: qty,
+        sebenarHargaPerUnit: price,
+      };
+      onUpdateBahanMentah([...bahanMentah, newItem]);
+    }
+    setNewBahan({
+      nama: "",
+      unit: "kg",
+      entryMode: newBahan.entryMode,
+      stdKuantitiPerUnit: 0,
+      stdHargaPerUnit: 0,
+      stdBelianKuantiti: 0,
+      stdJumlahHarga: 0,
+    });
   };
 
   // Buruh Handlers
   const updateBuruh = (index: number, field: keyof BuruhLangsung, value: any) => {
     const sanitized = typeof value === "number" ? Math.max(0, isNaN(value) ? 0 : value) : value;
     const updated = [...buruhLangsung];
-    updated[index] = { ...updated[index], [field]: sanitized };
+    const current = { ...updated[index], [field]: sanitized };
+
+    if (field === "modKira" && sanitized === "pekerja_harian") {
+      current.stdBilanganPekerja = current.stdBilanganPekerja ?? 1;
+      current.stdUpahHarian = current.stdUpahHarian ?? 70;
+      current.stdJamSehari = current.stdJamSehari ?? 8;
+      current.stdBilanganHari = current.stdBilanganHari ?? 1;
+    }
+
+    if (current.modKira === "pekerja_harian") {
+      const crew = calculateCrewLaborCost(
+        current.stdBilanganPekerja ?? 1,
+        current.stdUpahHarian ?? 0,
+        current.stdJamSehari ?? 8,
+        current.stdBilanganHari ?? 1
+      );
+      current.unitMasa = "jam";
+      current.stdJamPerUnit = crew.totalHours;
+      current.stdKadarPerJam = crew.effectiveHourlyRate;
+    }
+
+    updated[index] = current;
     onUpdateBuruhLangsung(updated);
   };
 
@@ -196,18 +367,86 @@ export default function StandardSheet({
 
   const addBuruh = () => {
     if (!newBuruh.nama) return;
-    const hours = Math.max(0, newBuruh.stdJamPerUnit || 0);
-    const rate = Math.max(0, newBuruh.stdKadarPerJam || 0);
-    const newItem: BuruhLangsung = {
-      id: "bl-" + Date.now(),
-      nama: newBuruh.nama,
-      stdJamPerUnit: hours,
-      stdKadarPerJam: rate,
-      sebenarJamJumlah: hours, // 1:1 parity with standard input (e.g. 1 hour -> 1 hour)
-      sebenarKadarPerJam: rate,
+    if (newBuruh.modKira === "pekerja_harian") {
+      const crew = calculateCrewLaborCost(
+        newBuruh.stdBilanganPekerja,
+        newBuruh.stdUpahHarian,
+        newBuruh.stdJamSehari,
+        newBuruh.stdBilanganHari
+      );
+      const newItem: BuruhLangsung = {
+        id: "bl-" + Date.now(),
+        nama: newBuruh.nama,
+        modKira: "pekerja_harian",
+        unitMasa: "jam",
+        stdJamPerUnit: crew.totalHours,
+        stdKadarPerJam: crew.effectiveHourlyRate,
+        stdBilanganPekerja: crew.workers,
+        stdUpahHarian: crew.dailyWage,
+        stdJamSehari: crew.hoursPerDay,
+        stdBilanganHari: crew.workingDays,
+        sebenarUnitMasa: "jam",
+        sebenarJamJumlah: crew.totalHours,
+        sebenarKadarPerJam: crew.effectiveHourlyRate,
+        sebenarBilanganPekerja: crew.workers,
+        sebenarUpahHarian: crew.dailyWage,
+        sebenarJamSehari: crew.hoursPerDay,
+        sebenarBilanganHari: crew.workingDays,
+      };
+      onUpdateBuruhLangsung([...buruhLangsung, newItem]);
+    } else {
+      const hours = Math.max(0, newBuruh.stdJamPerUnit || 0);
+      const rate = Math.max(0, newBuruh.stdKadarPerJam || 0);
+      const newItem: BuruhLangsung = {
+        id: "bl-" + Date.now(),
+        nama: newBuruh.nama,
+        modKira: "jam",
+        unitMasa: "jam",
+        stdJamPerUnit: hours,
+        stdKadarPerJam: rate,
+        sebenarJamJumlah: hours,
+        sebenarKadarPerJam: rate,
+      };
+      onUpdateBuruhLangsung([...buruhLangsung, newItem]);
+    }
+    setNewBuruh({
+      nama: "",
+      modKira: newBuruh.modKira,
+      stdJamPerUnit: 0,
+      stdKadarPerJam: 0,
+      stdBilanganPekerja: 1,
+      stdUpahHarian: 70,
+      stdJamSehari: 8,
+      stdBilanganHari: 1,
+    });
+  };
+
+  // Variable Manufacturing Overhead (MOH) Handlers
+  const updateOHB = (index: number, field: keyof OverheadBerubah, value: any) => {
+    const sanitized = typeof value === "number" ? Math.max(0, isNaN(value) ? 0 : value) : value;
+    const updated = [...overheadBerubah];
+    updated[index] = { ...updated[index], [field]: sanitized };
+    onUpdateOverheadBerubah(updated);
+  };
+
+  const deleteOHB = (id: string) => {
+    onUpdateOverheadBerubah(overheadBerubah.filter((item) => item.id !== id));
+  };
+
+  const addOHB = () => {
+    if (!newOHB.nama) return;
+    const cost = Math.max(0, newOHB.stdKosPerUnit || 0);
+    const newItem: OverheadBerubah = {
+      id: "ob-" + Date.now(),
+      nama: newOHB.nama,
+      kategori: newOHB.kategori,
+      asasAgihan: newOHB.asasAgihan,
+      pengelasan: "manufacturing",
+      stdKosPerUnit: cost,
+      sebenarKosJumlah: cost,
     };
-    onUpdateBuruhLangsung([...buruhLangsung, newItem]);
-    setNewBuruh({ nama: "", stdJamPerUnit: 0, stdKadarPerJam: 0 });
+    onUpdateOverheadBerubah([...overheadBerubah, newItem]);
+    setNewOHB({ nama: "", kategori: "electricity", asasAgihan: "per_batch", stdKosPerUnit: 0 });
   };
 
   // Fixed Overhead Handlers
@@ -227,41 +466,39 @@ export default function StandardSheet({
     const newItem: OverheadTetap = {
       id: "ot-" + Date.now(),
       nama: newOHT.nama,
+      kategori: newOHT.kategori,
+      asasAgihan: "fixed_weekly",
+      pengelasan: newOHT.pengelasan,
       stdKosMingguan: Math.max(0, newOHT.stdKosMingguan || 0),
       sebenarKosJumlah: Math.max(0, newOHT.stdKosMingguan || 0),
     };
     onUpdateOverheadTetap([...overheadTetap, newItem]);
-    setNewOHT({ nama: "", stdKosMingguan: 0 });
+    setNewOHT({ nama: "", kategori: "rental", pengelasan: "operating", stdKosMingguan: 0 });
   };
 
-  // Batch & Production settings
-  const batchQty = Math.max(0.01, config.kuantitiPengeluaranPiawai || 1);
+  // Batch & Production settings derived from Single Source of Truth (stdSummary)
+  const batchQty = Math.max(0.01, stdSummary.kuantitiKelompok || 1);
   const batchUnit = formatUnitLabel(config.unitPengeluaran || config.unitProduk, lang);
-  const salesUnit = config.unitJualan || `1 ${batchUnit}`;
 
   // Totals calculations for the batch
-  const totalBahan = roundToPrecision(bahanMentah.reduce((sum, item) => sum + calculateMaterialCost(item.stdKuantitiPerUnit, item.unit, item.stdHargaPerUnit, item.hargaUnit), 0), 6);
-  const totalBuruh = roundToPrecision(buruhLangsung.reduce((sum, item) => sum + calculateLaborCost(item.stdJamPerUnit, item.unitMasa || "jam", item.stdKadarPerJam), 0), 6);
-  const totalOHB = roundToPrecision(overheadBerubah.reduce((sum, item) => sum + item.stdKosPerUnit, 0), 6);
-  const totalOHT = roundToPrecision(overheadTetap.reduce((sum, item) => sum + item.stdKosMingguan, 0), 6);
+  const totalBahan = stdSummary.kosBahanKelompok;
+  const totalBuruh = stdSummary.kosBuruhKelompok;
+  const totalOHB = stdSummary.kosOverheadBerubahKelompok;
+  const totalOHT = stdSummary.jumlahKosTetapMingguan;
 
   const estimatedSalesQty = Math.max(0, config.sasaranKuantitiStandard || 0);
-  const fixedOverheadPerBatch = roundToPrecision(estimatedSalesQty > 0 ? (totalOHT / estimatedSalesQty) * batchQty : 0, 6);
-  const jumlahKosPengeluaranKelompok = roundToPrecision(totalBahan + totalBuruh + totalOHB + fixedOverheadPerBatch, 6);
 
   // Unit costs derived from batch
-  const kosBahanSeunit = roundToPrecision(totalBahan / batchQty, 6);
-  const kosBuruhSeunit = roundToPrecision(totalBuruh / batchQty, 6);
-  const kosOHBSeunit = roundToPrecision(totalOHB / batchQty, 6);
-  const kosBerubahSeunit = roundToPrecision(kosBahanSeunit + kosBuruhSeunit + kosOHBSeunit, 6);
-  const kosTetapSeunit = estimatedSalesQty > 0 ? roundToPrecision(totalOHT / estimatedSalesQty, 6) : 0;
-  const hargaJualan = config.hargaJualanStandard || 0;
-  const marginCarumanSeunit = roundToPrecision(hargaJualan - kosBerubahSeunit, 6);
-  const marginPercent = hargaJualan > 0 ? roundToPrecision((marginCarumanSeunit / hargaJualan) * 100, 4) : 0;
-  const untungBersihMingguan = estimatedSalesQty > 0
-    ? roundToPrecision((marginCarumanSeunit * estimatedSalesQty) - totalOHT, 6)
-    : roundToPrecision(-totalOHT, 6);
-  const jumlahAnggaranHasil = roundToPrecision(hargaJualan * estimatedSalesQty, 6);
+  const kosBahanSeunit = stdSummary.bahanMentahSemangkuk;
+  const kosBuruhSeunit = stdSummary.buruhLangsungSemangkuk;
+  const kosOHBSeunit = stdSummary.overheadBerubahSemangkuk;
+  const kosBerubahSeunit = stdSummary.jumlahKosBerubahSemangkuk;
+  const kosTetapSeunit = estimatedSalesQty > 0 ? decDiv(totalOHT, estimatedSalesQty) : 0;
+  const hargaJualan = Math.max(0, config.hargaJualanStandard || 0);
+  const marginCarumanSeunit = decSub(hargaJualan, kosBerubahSeunit);
+  const marginPercent = hargaJualan > 0 ? decMul(decDiv(marginCarumanSeunit, hargaJualan), 100) : 0;
+  const untungBersihMingguan = stdSummary.untungBersihMingguan;
+  const jumlahAnggaranHasil = stdSummary.jumlahHasilMingguan;
 
   // Interactive Batch Recipe & Portion Scaler (persisted in config.saizBatchSimulasi)
   const resolveBatchYieldFromConfig = (cfg: KonfigurasiSistem): number => {
@@ -395,14 +632,17 @@ export default function StandardSheet({
   };
 
   const validBatchYield = Math.max(0.01, batchYield || 1);
-  const batchMatCost = roundToPrecision(totalBahan * validBatchYield, 6);
-  const batchLabCost = roundToPrecision(totalBuruh * validBatchYield, 6);
-  const batchOHBCost = roundToPrecision(totalOHB * validBatchYield, 6);
-  const batchTotalVarCost = roundToPrecision(batchMatCost + batchLabCost + batchOHBCost, 6);
-  const batchRetailRevenue = roundToPrecision(hargaJualan * validBatchYield, 6);
-  const batchGrossProfit = roundToPrecision(batchRetailRevenue - batchTotalVarCost, 6);
-  const batchProfitMargin = batchRetailRevenue > 0 ? roundToPrecision((batchGrossProfit / batchRetailRevenue) * 100, 4) : 0;
-  const totalBatchLaborHours = roundToPrecision(buruhLangsung.reduce((sum, item) => sum + (item.stdJamPerUnit * validBatchYield), 0), 6);
+  const batchMatCost = decMul(kosBahanSeunit, validBatchYield);
+  const batchLabCost = decMul(kosBuruhSeunit, validBatchYield);
+  const batchOHBCost = decMul(kosOHBSeunit, validBatchYield);
+  const batchTotalVarCost = decAdd(batchMatCost, batchLabCost, batchOHBCost);
+  const batchRetailRevenue = decMul(hargaJualan, validBatchYield);
+  const batchGrossProfit = decSub(batchRetailRevenue, batchTotalVarCost);
+  const batchProfitMargin = batchRetailRevenue > 0 ? decMul(decDiv(batchGrossProfit, batchRetailRevenue), 100) : 0;
+  const totalBatchLaborHours = buruhLangsung.reduce((sum, item) => {
+    const resolved = resolveStandardLaborEntry(item);
+    return decAdd(sum, decMul(decDiv(resolved.totalHours, batchQty), validBatchYield));
+  }, 0);
 
   const handleCopyKitchenPrepSheet = () => {
     const isEn = lang === "en";
@@ -412,20 +652,21 @@ export default function StandardSheet({
       `========================================`,
       t.standardSheet.kitchenPrepHeader,
       `${companyTitle} - ${config.namaProduk}`,
-      `${isEn ? "Batch Size" : "Saiz Kumpulan"}: ${formatLocalizedNumber(validBatchYield, lang)} ${unitLabel}`,
+      `${isEn ? "Batch Size" : "Saiz Batch"}: ${formatLocalizedNumber(validBatchYield, lang)} ${unitLabel}`,
       `${t.standardSheet.kitchenPrepDate}: ${formattedDate}`,
       `========================================`,
       `${t.standardSheet.kitchenPrepIngredients}:`,
       ...bahanMentah.map((item, idx) => {
-        const qty = roundToPrecision(item.stdKuantitiPerUnit * validBatchYield, 6);
-        const cost = calculateMaterialCost(qty, item.unit, item.stdHargaPerUnit, item.hargaUnit);
+        const stdMat = resolveStandardMaterialBatchCost(item);
+        const qty = decMul(decDiv(stdMat.batchQtyUsed, batchQty), validBatchYield);
+        const cost = decMul(decDiv(stdMat.batchCost, batchQty), validBatchYield);
         return `${idx + 1}. ${item.nama}: ${qty > 0 && qty < 0.01 ? roundToPrecision(qty, 4) : qty.toFixed(qty < 1 ? 3 : 2)} ${item.unit} (${f(cost)})`;
       }),
       `----------------------------------------`,
       `${t.standardSheet.kitchenPrepTotalCost.toUpperCase()}: ${f(batchMatCost)}`,
-      `${isEn ? "ESTIMATED LABOR TIME" : "ANGGARAN MASA BURUH"}: ${totalBatchLaborHours.toFixed(1)} ${t.common.hours} (${f(batchLabCost)})`,
+      `${isEn ? "ESTIMATED LABOUR TIME" : "ANGGARAN MASA BURUH"}: ${totalBatchLaborHours.toFixed(1)} ${t.common.hours} (${f(batchLabCost)})`,
       `${isEn ? "TOTAL VARIABLE COST" : "JUMLAH KOS BERUBAH"}: ${f(batchTotalVarCost)}`,
-      `${isEn ? "BATCH SALES VALUE" : "NILAI JUALAN KELOMPOK"}: ${f(batchRetailRevenue)}`,
+      `${isEn ? "BATCH SALES VALUE" : "NILAI JUALAN BATCH"}: ${f(batchRetailRevenue)}`,
       `${isEn ? "ESTIMATED GROSS PROFIT" : "ANGGARAN UNTUNG KASAR"}: ${f(batchGrossProfit)} (${batchProfitMargin.toFixed(1)}%)`,
       `========================================`,
     ];
@@ -485,10 +726,10 @@ export default function StandardSheet({
               {estimatedSalesQty > 0
                 ? (lang === "en"
                     ? `Standard budgeted costs based on standard recipe and weekly sales estimate (${formatLocalizedNumber(estimatedSalesQty, lang)} ${unitLabel}) for ${config.namaProduk}.`
-                    : `Kos piawai yang dianggarkan berdasarkan resipi standard dan anggaran jualan mingguan (${formatLocalizedNumber(estimatedSalesQty, lang)} ${unitLabel}) untuk ${config.namaProduk}.`)
+                    : `Kos piawai yang dianggarkan berdasarkan resipi piawai dan anggaran jualan mingguan (${formatLocalizedNumber(estimatedSalesQty, lang)} ${unitLabel}) untuk ${config.namaProduk}.`)
                 : (lang === "en"
                     ? `Standard budgeted costs based on standard recipe for ${config.namaProduk} (set Estimated Sales under Fixed Overhead to compute unit fixed cost).`
-                    : `Kos piawai yang dianggarkan berdasarkan resipi standard bagi ${config.namaProduk} (masukkan Anggaran Jualan di bawah Kos Overhed Tetap untuk mengira beban tetap seunit).`)}
+                    : `Kos piawai yang dianggarkan berdasarkan resipi piawai bagi ${config.namaProduk} (masukkan Anggaran Jualan di bawah Kos Tetap untuk mengira beban tetap seunit).`)}
             </p>
           </div>
 
@@ -518,7 +759,7 @@ export default function StandardSheet({
                 id="btn-std-open-quotation"
                 onClick={() => setActiveToolModal("quotation")}
                 className="flex-1 px-2.5 py-1.5 bg-emerald-700 hover:bg-emerald-600 text-white rounded-lg text-[11px] font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-2xs"
-                title={lang === "en" ? "Scale contract batches & generate client quotation" : "Skala kumpulan kontrak & jana sebut harga pelanggan"}
+                title={lang === "en" ? "Scale contract batches & generate client quotation" : "Skala batch kontrak & jana sebut harga pelanggan"}
               >
                 <FileText className="w-3.5 h-3.5" />
                 <span>{lang === "en" ? "Bulk Quotation" : "Sebut Harga"}</span>
@@ -528,7 +769,7 @@ export default function StandardSheet({
                 id="btn-std-open-simulator"
                 onClick={() => setActiveToolModal("simulator")}
                 className="flex-1 px-2.5 py-1.5 bg-blue-700 hover:bg-blue-600 text-white rounded-lg text-[11px] font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-2xs"
-                title={lang === "en" ? "Managerial sensitivity & what-if simulation" : "Simulasi sensitiviti & analisa apa-jika"}
+                title={lang === "en" ? "Managerial sensitivity & what-if simulation" : "Simulasi sensitiviti & analisis apa-jika"}
               >
                 <Sliders className="w-3.5 h-3.5" />
                 <span>{lang === "en" ? "Scenario Sim" : "Simulasi Senario"}</span>
@@ -547,34 +788,34 @@ export default function StandardSheet({
             {/* 1. Bahan Mentah Seunit */}
             <div className="p-4 rounded-2xl bg-slate-50/80 border border-slate-200/70 space-y-1 flex flex-col justify-between">
               <div className="flex items-center justify-between text-xs text-slate-500 font-mono">
-                <span className="font-semibold">{lang === "en" ? "1. Raw Materials" : "1. Bahan Mentah"}</span>
+                <span className="font-semibold">{lang === "en" ? "1. Direct Materials" : "1. Bahan Langsung"}</span>
                 <Utensils className="w-3.5 h-3.5 text-blue-600" />
               </div>
               <div className="my-1">
                 <span className="text-xl sm:text-2xl font-display font-extrabold text-slate-900 font-mono tabular-nums">
-                  {f(totalBahan)}
+                  {f(kosBahanSeunit)}
                 </span>
-                <span className="text-[11px] text-slate-500 font-sans block mt-0.5">/ {unitLabel}</span>
+                <span className="text-[11px] text-slate-500 font-sans block mt-0.5">/ {unitLabel} {batchQty > 1 ? `(${f(totalBahan)} / ${batchQty})` : ""}</span>
               </div>
               <div className="pt-2 border-t border-slate-200/60 text-[10px] text-slate-500 font-mono">
-                {lang === "en" ? "Weekly est.:" : "Anggaran mingguan:"} {f(roundToPrecision(totalBahan * estimatedSalesQty, 6))}
+                {lang === "en" ? "Weekly est.:" : "Anggaran mingguan:"} {f(decMul(kosBahanSeunit, estimatedSalesQty))}
               </div>
             </div>
 
             {/* 2. Buruh Langsung Seunit */}
             <div className="p-4 rounded-2xl bg-slate-50/80 border border-slate-200/70 space-y-1 flex flex-col justify-between">
               <div className="flex items-center justify-between text-xs text-slate-500 font-mono">
-                <span className="font-semibold">{lang === "en" ? "2. Direct Labor" : "2. Buruh Langsung"}</span>
+                <span className="font-semibold">{lang === "en" ? "2. Direct Labour" : "2. Buruh Langsung"}</span>
                 <HardHat className="w-3.5 h-3.5 text-amber-600" />
               </div>
               <div className="my-1">
                 <span className="text-xl sm:text-2xl font-display font-extrabold text-slate-900 font-mono tabular-nums">
-                  {f(totalBuruh)}
+                  {f(kosBuruhSeunit)}
                 </span>
-                <span className="text-[11px] text-slate-500 font-sans block mt-0.5">/ {unitLabel}</span>
+                <span className="text-[11px] text-slate-500 font-sans block mt-0.5">/ {unitLabel} {batchQty > 1 ? `(${f(totalBuruh)} / ${batchQty})` : ""}</span>
               </div>
               <div className="pt-2 border-t border-slate-200/60 text-[10px] text-slate-500 font-mono">
-                {lang === "en" ? "Weekly est.:" : "Anggaran mingguan:"} {f(roundToPrecision(totalBuruh * estimatedSalesQty, 6))}
+                {lang === "en" ? "Weekly est.:" : "Anggaran mingguan:"} {f(decMul(kosBuruhSeunit, estimatedSalesQty))}
               </div>
             </div>
 
@@ -591,7 +832,9 @@ export default function StandardSheet({
                 <span className="text-[11px] text-blue-700/80 font-sans block mt-0.5 font-medium">/ {unitLabel}</span>
               </div>
               <div className="pt-2 border-t border-blue-200/60 text-[10px] text-[#0b3c7a] font-mono font-bold">
-                {lang === "en" ? "Sum:" : "Hasil:"} 1 + 2
+                {kosOHBSeunit > 0
+                  ? `${lang === "en" ? "Sum:" : "Hasil:"} 1 + 2 + MOH (${f(kosOHBSeunit)})`
+                  : `${lang === "en" ? "Sum:" : "Hasil:"} 1 + 2`}
               </div>
             </div>
 
@@ -659,7 +902,7 @@ export default function StandardSheet({
               {f(untungBersihMingguan)}
             </span>
             <span className="text-[10px] text-slate-300 block">
-              {lang === "en" ? "at target volume" : "pada sasaran volum"}
+              {lang === "en" ? "at target sales quantity" : "pada sasaran kuantiti jualan"}
             </span>
           </div>
         </div>
@@ -673,19 +916,19 @@ export default function StandardSheet({
             <div className="flex items-center gap-2">
               <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase tracking-wider bg-blue-100 text-[#0b3c7a] border border-blue-200 flex items-center gap-1.5">
                 <Scale className="w-3 h-3 text-[#0b3c7a]" />
-                {lang === "en" ? "Production Portion Scaler" : "Kalkulator Skala Kumpulan & Resipi"}
+                {lang === "en" ? "Production Portion Scaler" : "Kalkulator Skala Batch & Resipi"}
               </span>
               <span className="text-xs text-slate-400 font-mono">
                 {config.namaProduk}
               </span>
             </div>
             <h3 className="text-lg sm:text-xl font-display font-bold text-slate-900 mt-1">
-              {lang === "en" ? "Batch Production & Kitchen Prep Scaler" : "Pengiraan Saiz Kumpulan & Sukatan Bahan Dapur"}
+              {lang === "en" ? "Batch Production & Kitchen Prep Scaler" : "Pengiraan Saiz Batch & Sukatan Bahan Dapur"}
             </h3>
             <p className="text-xs text-slate-500 leading-relaxed max-w-2xl">
               {lang === "en"
-                ? "Simulate exact raw ingredient weights, preparation labor hours, and total costs for bulk batches or custom catering orders."
-                : "Skalakan kuantiti resipi, berat bahan mentah, waktu buruh penyediaan, dan kos pengeluaran mengikut saiz kumpulan pengeluaran sebenar."}
+                ? "Simulate exact raw ingredient weights, preparation labour hours, and total costs for bulk batches or custom catering orders."
+                : "Skalakan kuantiti resipi, berat bahan langsung, waktu buruh penyediaan, dan kos pengeluaran mengikut saiz batch pengeluaran sebenar."}
             </p>
           </div>
 
@@ -751,25 +994,25 @@ export default function StandardSheet({
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           <div className="p-4 bg-slate-50/80 rounded-2xl border border-slate-200/70 space-y-1">
             <span className="text-[10px] font-mono font-bold text-slate-500 uppercase block">
-              {lang === "en" ? `1. Batch Raw Ingredients (${validBatchYield} ${unitLabel})` : `1. Kos Bahan Kumpulan (${validBatchYield} ${unitLabel})`}
+              {lang === "en" ? `1. Batch Raw Ingredients (${validBatchYield} ${unitLabel})` : `1. Kos Bahan Batch (${validBatchYield} ${unitLabel})`}
             </span>
             <span className="text-xl sm:text-2xl font-display font-extrabold text-slate-900 font-mono tabular-nums block">
               {f(batchMatCost)}
             </span>
             <span className="text-[10px] text-slate-400 font-mono">
-              {bahanMentah.length} {lang === "en" ? "ingredients required" : "bahan mentah"}
+              {bahanMentah.length} {lang === "en" ? "ingredients required" : "bahan langsung"}
             </span>
           </div>
 
           <div className="p-4 bg-slate-50/80 rounded-2xl border border-slate-200/70 space-y-1">
             <span className="text-[10px] font-mono font-bold text-slate-500 uppercase block">
-              {lang === "en" ? "2. Batch Labor & Time" : "2. Masa & Kos Buruh"}
+              {lang === "en" ? "2. Batch Labour & Time" : "2. Masa & Kos Buruh"}
             </span>
             <span className="text-xl sm:text-2xl font-display font-extrabold text-slate-900 font-mono tabular-nums block">
               {f(batchLabCost)}
             </span>
             <span className="text-[10px] text-amber-700 font-mono font-bold">
-              ~{totalBatchLaborHours.toFixed(1)} {lang === "en" ? "labor hours" : "jam masa kerja"}
+              ~{totalBatchLaborHours.toFixed(1)} {lang === "en" ? "labour hours" : "jam masa kerja"}
             </span>
           </div>
 
@@ -816,7 +1059,7 @@ export default function StandardSheet({
               className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-2xs"
             >
               {copiedBatchSheet ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-sky-400" />}
-              <span>{copiedBatchSheet ? (lang === "en" ? "Copied to Clipboard!" : "Disalin ke Papanklip!") : (lang === "en" ? "Copy Kitchen Prep Sheet" : "Salin Senarai Prep Dapur")}</span>
+              <span>{copiedBatchSheet ? (lang === "en" ? "Copied to Clipboard!" : "Disalin ke Papan Klip!") : (lang === "en" ? "Copy Kitchen Prep Sheet" : "Salin Senarai Prep Dapur")}</span>
             </button>
           </div>
 
@@ -827,28 +1070,30 @@ export default function StandardSheet({
                 <table className="w-full text-left text-xs">
                   <thead>
                     <tr className="bg-slate-100/80 border-b border-slate-200 text-slate-500 font-mono uppercase text-[10px] tracking-wider">
-                      <th className="p-3 font-bold">{lang === "en" ? "Ingredient" : "Bahan Mentah"}</th>
+                      <th className="p-3 font-bold">{lang === "en" ? "Ingredient" : "Bahan Langsung"}</th>
                       <th className="p-3 font-bold">{lang === "en" ? "Single Unit Portion" : "Sukatan Seunit"}</th>
                       <th className="p-3 font-bold text-blue-900 bg-blue-50/80">{lang === "en" ? `Required for Batch (${validBatchYield} ${unitLabel})` : `Jumlah Diperlukan (${validBatchYield} ${unitLabel})`}</th>
                       <th className="p-3 font-bold text-right">{lang === "en" ? "Price / Unit" : "Harga / Unit"}</th>
-                      <th className="p-3 font-bold text-right">{lang === "en" ? "Total Batch Cost" : "Jumlah Kos Kumpulan"}</th>
+                      <th className="p-3 font-bold text-right">{lang === "en" ? "Total Batch Cost" : "Jumlah Kos Batch"}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200/60 font-mono">
                     {bahanMentah.map((item) => {
-                      const reqQty = roundToPrecision(item.stdKuantitiPerUnit * validBatchYield, 6);
-                      const itemCost = calculateMaterialCost(reqQty, item.unit, item.stdHargaPerUnit, item.hargaUnit);
+                      const stdMat = resolveStandardMaterialBatchCost(item);
+                      const perUnitQty = decDiv(stdMat.batchQtyUsed, batchQty);
+                      const reqQty = decMul(perUnitQty, validBatchYield);
+                      const itemCost = decMul(decDiv(stdMat.batchCost, batchQty), validBatchYield);
                       return (
                         <tr key={item.id} className="hover:bg-white transition-colors">
                           <td className="p-3 font-sans font-bold text-slate-800">{item.nama}</td>
                           <td className="p-3 text-slate-600 tabular-nums">
-                            {item.stdKuantitiPerUnit} {item.unit}
+                            {roundToPrecision(perUnitQty, 4)} {item.unit}
                           </td>
                           <td className="p-3 font-bold text-[#0b3c7a] bg-blue-50/30 tabular-nums">
                             {reqQty > 0 && reqQty < 0.01 ? roundToPrecision(reqQty, 4) : reqQty.toFixed(reqQty < 1 ? 3 : 2)} <span className="font-normal text-slate-600">{item.unit}</span>
                           </td>
                           <td className="p-3 text-slate-600 text-right tabular-nums">
-                            {f(item.stdHargaPerUnit)} / {item.unit}
+                            {f(stdMat.unitPrice)} / {item.hargaUnit || item.unit}
                           </td>
                           <td className="p-3 text-right font-bold text-slate-900 tabular-nums whitespace-nowrap">
                             {f(itemCost)}
@@ -863,8 +1108,10 @@ export default function StandardSheet({
               {/* Mobile View */}
               <div className="block sm:hidden p-3 space-y-2.5">
                 {bahanMentah.map((item) => {
-                  const reqQty = roundToPrecision(item.stdKuantitiPerUnit * validBatchYield, 6);
-                  const itemCost = calculateMaterialCost(reqQty, item.unit, item.stdHargaPerUnit, item.hargaUnit);
+                  const stdMat = resolveStandardMaterialBatchCost(item);
+                  const perUnitQty = decDiv(stdMat.batchQtyUsed, batchQty);
+                  const reqQty = decMul(perUnitQty, validBatchYield);
+                  const itemCost = decMul(decDiv(stdMat.batchCost, batchQty), validBatchYield);
                   return (
                     <div key={item.id} className="p-3 bg-white dark:bg-[#132238] rounded-xl border border-slate-200/70 dark:border-slate-800 space-y-1.5 shadow-2xs">
                       <div className="flex items-center justify-between">
@@ -874,7 +1121,7 @@ export default function StandardSheet({
                         </span>
                       </div>
                       <div className="flex items-center justify-between text-[11px] font-mono text-slate-500 pt-1 border-t border-slate-100 dark:border-slate-800">
-                        <span>{t.standardSheet.portionsLabel} {item.stdKuantitiPerUnit} {item.unit}</span>
+                        <span>{t.standardSheet.portionsLabel} {roundToPrecision(perUnitQty, 4)} {item.unit}</span>
                         <span className="font-bold text-slate-900 dark:text-slate-100 tabular-nums">{f(itemCost)}</span>
                       </div>
                     </div>
@@ -892,35 +1139,49 @@ export default function StandardSheet({
           <div>
             <h3 className="font-display font-bold text-slate-800 flex items-center gap-2">
               <Utensils className="w-5 h-5 text-[#0b3c7a]" />
-              <span>{lang === "en" ? "Direct Raw Materials" : "Bahan Mentah"}</span>
+              <span>{lang === "en" ? "Direct Materials" : "Bahan Langsung"}</span>
             </h3>
             <p className="text-xs text-slate-500 font-mono mt-0.5">
               {lang === "en"
-                ? `Standard recipe quantities for batch of ${batchQty} ${batchUnit}`
-                : `Sukatan resipi piawai bagi kelompok ${batchQty} ${batchUnit}`}
+                ? `Batch costing basis: ingredients for ${batchQty} ${batchUnit} output`
+                : `Asas kos batch: ramuan bagi output ${batchQty} ${batchUnit}`}
             </p>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
+            <label className="inline-flex items-center gap-1.5 bg-white border border-slate-200 focus-within:border-[#0b3c7a] rounded-lg px-2.5 py-1 text-xs font-mono">
+              <span className="text-slate-500 font-semibold">
+                {lang === "en" ? "Batch Output:" : "Output Batch:"}
+              </span>
+              <DecimalNumberInput
+                min={0.01}
+                step="any"
+                disabled={isReadOnly}
+                value={batchQty}
+                onChangeValue={(val) => onUpdateSalesConfig?.({ kuantitiPengeluaranPiawai: Math.max(0.01, val || 1) })}
+                className="w-16 bg-transparent font-bold text-[#0b3c7a] text-right outline-hidden tabular-nums"
+              />
+              <span className="text-slate-500">{batchUnit}</span>
+            </label>
             <span className="px-3 py-1 bg-blue-100 text-[#0b3c7a] rounded-lg font-mono font-bold text-xs border border-blue-200">
-              {lang === "en" ? "Total Batch Cost:" : "Jumlah Kos Kelompok:"} {f(totalBahan)}
+              {lang === "en" ? "Total Batch Cost:" : "Jumlah Kos Batch:"} {f(totalBahan)}
             </span>
             <span className="px-3 py-1 bg-slate-100 text-slate-700 rounded-lg font-mono font-semibold text-xs border border-slate-200">
-              {lang === "en" ? "Cost Per Unit:" : "Kos Seunit:"} {f(totalBahan / batchQty)} / {batchUnit}
+              {lang === "en" ? "Cost per Unit:" : "Kos Seunit:"} {f(kosBahanSeunit)} / {batchUnit}
             </span>
           </div>
         </div>
         
         {/* Desktop Table View (>= 640px) */}
         <div className="hidden sm:block overflow-x-auto">
-          <table className="w-full text-left border-collapse min-w-[760px]">
+          <table className="w-full text-left border-collapse min-w-[820px]">
             <thead>
               <tr className="border-b border-slate-200 text-[11px] font-mono text-slate-500 uppercase bg-slate-100/70">
-                <th className="py-3 px-5 font-bold min-w-[260px]">{lang === "en" ? "Material Name" : "Nama bahan"}</th>
-                <th className="py-3 px-4 font-bold w-24 text-center">{lang === "en" ? "Unit" : "Unit"}</th>
-                <th className="py-3 px-4 font-bold w-36 text-right">{lang === "en" ? "Standard Quantity" : "Kuantiti piawai"}</th>
-                <th className="py-3 px-4 font-bold w-36 text-right">{lang === "en" ? "Price Per Unit" : "Harga seunit"}</th>
-                <th className="py-3 px-4 font-bold w-36 text-right">{lang === "en" ? "Material Cost" : "Jumlah kos bahan"}</th>
-                <th className="py-3 px-5 text-center w-20">{lang === "en" ? "Actions" : "Tindakan"}</th>
+                <th className="py-3 px-5 font-bold min-w-[230px]">{lang === "en" ? "Material Name & Mode" : "Nama Bahan & Mod"}</th>
+                <th className="py-3 px-3 font-bold w-24 text-center">{lang === "en" ? "Unit" : "Unit"}</th>
+                <th className="py-3 px-3 font-bold w-36 text-right">{lang === "en" ? "Purchase / Batch Qty" : "Kuantiti Belian / Piawai"}</th>
+                <th className="py-3 px-3 font-bold w-40 text-right">{lang === "en" ? "Unit Price / Total Paid" : "Harga Seunit / Jumlah"}</th>
+                <th className="py-3 px-3 font-bold w-36 text-right">{lang === "en" ? "Batch & Unit Cost" : "Kos Batch & Seunit"}</th>
+                <th className="py-3 px-4 text-center w-16">{lang === "en" ? "Actions" : "Tindakan"}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -928,7 +1189,7 @@ export default function StandardSheet({
                 <tr>
                   <td colSpan={6} className="p-4">
                     <EmptyState
-                      title={lang === "en" ? "No Direct Materials Recorded" : "Senarai Bahan Mentah Kosong"}
+                      title={lang === "en" ? "No Direct Materials Recorded" : "Senarai Bahan Langsung Kosong"}
                       description={
                         lang === "en"
                           ? "This product has no recipe ingredients yet. Add your first item below or load presets to calculate standard costs."
@@ -940,12 +1201,11 @@ export default function StandardSheet({
                           id: `preset-bm-${idx}-${Date.now()}`,
                           nama: p.nama,
                           unit: p.unit,
+                          entryMode: "unit_rate",
                           stdKuantitiPerUnit: p.stdKuantitiPerUnit,
                           stdHargaPerUnit: p.stdHargaPerUnit,
                           hargaUnit: p.unit,
-                          kuantitiSebenar: p.stdKuantitiPerUnit * config.sasaranKuantitiStandard,
-                          kosSebenar: p.stdHargaPerUnit * p.stdKuantitiPerUnit * config.sasaranKuantitiStandard,
-                          sebenarKuantitiJumlah: p.stdKuantitiPerUnit * config.sasaranKuantitiStandard,
+                          sebenarKuantitiJumlah: p.stdKuantitiPerUnit,
                           sebenarHargaPerUnit: p.stdHargaPerUnit
                         }));
                         onUpdateBahanMentah(samples);
@@ -954,153 +1214,273 @@ export default function StandardSheet({
                   </td>
                 </tr>
               )}
-              {bahanMentah.map((item, index) => (
-                <tr key={item.id} className="text-sm hover:bg-slate-50/40 transition-colors">
-                  <td className="py-3.5 px-5">
+              {bahanMentah.map((item, index) => {
+                const isBatchPurchase = item.entryMode === "batch_total";
+                const stdMat = resolveStandardMaterialBatchCost(item);
+                const perProductUnitCost = decDiv(stdMat.batchCost, batchQty);
+                return (
+                  <tr key={item.id} className="text-sm hover:bg-slate-50/40 transition-colors">
+                    <td className="py-3 px-5 space-y-1">
+                      <input
+                        type="text"
+                        value={item.nama}
+                        disabled={isReadOnly}
+                        onChange={(e) => updateBahan(index, "nama", e.target.value)}
+                        onKeyDown={(e) => handleInputEnterKey(e)}
+                        className="w-full min-w-[200px] bg-transparent border-b border-transparent focus:border-blue-500 font-medium text-slate-800 outline-hidden focus:px-1 py-0.5 text-sm"
+                      />
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={isReadOnly}
+                          onClick={() => updateBahan(index, "entryMode", isBatchPurchase ? "unit_rate" : "batch_total")}
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold border transition-colors cursor-pointer ${
+                            isBatchPurchase
+                              ? "bg-blue-50 text-[#0b3c7a] border-blue-200"
+                              : "bg-slate-100 text-slate-600 border-slate-200"
+                          }`}
+                        >
+                          {isBatchPurchase
+                            ? (lang === "en" ? "Batch Purchase" : "Belian Pukal")
+                            : (lang === "en" ? "Unit Rate" : "Kadar Seunit")}
+                        </button>
+                      </div>
+                    </td>
+                    <td className="py-3 px-3">
+                      <input
+                        type="text"
+                        value={item.unit}
+                        disabled={isReadOnly}
+                        onChange={(e) => updateBahan(index, "unit", e.target.value)}
+                        onKeyDown={(e) => handleInputEnterKey(e)}
+                        className="w-full bg-transparent border-b border-transparent focus:border-blue-500 font-mono text-slate-600 outline-hidden focus:px-1 py-0.5 text-sm text-center"
+                      />
+                    </td>
+                    <td className="py-3 px-3 font-mono text-right">
+                      {isBatchPurchase ? (
+                        <div className="space-y-0.5">
+                          <DecimalNumberInput
+                            min={0}
+                            step="any"
+                            disabled={isReadOnly}
+                            value={item.stdBelianKuantiti ?? item.stdKuantitiPerUnit}
+                            onChangeValue={(val) => updateBahan(index, "stdBelianKuantiti", val)}
+                            onKeyDown={(e) => handleInputEnterKey(e)}
+                            className="w-full bg-blue-50/40 border border-blue-200/80 rounded-md px-2 py-1 outline-hidden font-semibold text-slate-800 text-right tabular-nums text-xs"
+                          />
+                          <span className="text-[10px] text-slate-400 block">
+                            {f(stdMat.unitPrice)} / {item.unit}
+                          </span>
+                        </div>
+                      ) : (
+                        <DecimalNumberInput
+                          min={0}
+                          step="any"
+                          disabled={isReadOnly}
+                          value={item.stdKuantitiPerUnit}
+                          onChangeValue={(val) => updateBahan(index, "stdKuantitiPerUnit", val)}
+                          onKeyDown={(e) => handleInputEnterKey(e)}
+                          className="w-full bg-transparent border-b border-transparent focus:border-blue-500 outline-hidden font-semibold text-slate-700 focus:px-1 py-0.5 text-right tabular-nums text-sm"
+                        />
+                      )}
+                    </td>
+                    <td className="py-3 px-3 font-mono text-right">
+                      {isBatchPurchase ? (
+                        <div className="space-y-0.5">
+                          <div className="flex items-center justify-end gap-1">
+                            <span className="text-slate-400 text-xs">{config.currency}</span>
+                            <DecimalNumberInput
+                              min={0}
+                              step="any"
+                              fixedDecimals={2}
+                              disabled={isReadOnly}
+                              value={item.stdJumlahHarga ?? stdMat.batchCost}
+                              onChangeValue={(val) => updateBahan(index, "stdJumlahHarga", val)}
+                              onKeyDown={(e) => handleInputEnterKey(e)}
+                              className="w-24 bg-blue-50/40 border border-blue-200/80 rounded-md px-2 py-1 outline-hidden font-semibold text-[#0b3c7a] text-right tabular-nums text-xs"
+                            />
+                          </div>
+                          <span className="text-[10px] text-slate-400 block">
+                            {lang === "en" ? "Total paid" : "Jumlah belian"}
+                          </span>
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-end gap-1">
+                          <span className="text-slate-400 text-xs">{config.currency}</span>
+                          <DecimalNumberInput
+                            min={0}
+                            step="any"
+                            fixedDecimals={2}
+                            disabled={isReadOnly}
+                            value={item.stdHargaPerUnit}
+                            onChangeValue={(val) => updateBahan(index, "stdHargaPerUnit", val)}
+                            onKeyDown={(e) => handleInputEnterKey(e)}
+                            className="w-full bg-transparent border-b border-transparent focus:border-blue-500 outline-hidden font-semibold text-slate-700 focus:px-1 py-0.5 text-right tabular-nums text-sm"
+                          />
+                        </div>
+                      )}
+                    </td>
+                    <td className="py-3 px-3 font-mono font-bold text-slate-800 bg-slate-50/10 text-right tabular-nums whitespace-nowrap">
+                      <div>{f(stdMat.batchCost)}</div>
+                      {batchQty > 1 && (
+                        <span className="text-[10px] font-normal text-slate-500 block">
+                          {f(perProductUnitCost)} / {batchUnit}
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-3 px-4 text-center">
+                      {!isReadOnly && (
+                        <button
+                          onClick={() => deleteBahan(item.id)}
+                          className="text-slate-400 hover:text-rose-600 p-2 rounded-md transition-colors cursor-pointer inline-flex items-center justify-center min-h-[36px] min-w-[36px]"
+                          title={t.common.delete}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+
+              {/* Add New Row (Desktop) */}
+              {!isReadOnly && (
+                <tr className="bg-slate-50/20 text-sm">
+                  <td className="py-3 px-5">
                     <input
                       type="text"
-                      value={item.nama}
-                      onChange={(e) => updateBahan(index, "nama", e.target.value)}
+                      placeholder={lang === "en" ? "e.g. Kangkung or Organic Flour" : "Contoh: Sayur Kangkung Segar"}
+                      value={newBahan.nama}
+                      onChange={(e) => setNewBahan({ ...newBahan, nama: e.target.value })}
                       onKeyDown={(e) => handleInputEnterKey(e)}
-                      className="w-full min-w-[240px] bg-transparent border-b border-transparent focus:border-blue-500 font-medium text-slate-800 outline-hidden focus:px-1 py-0.5 text-sm"
+                      className="w-full min-w-[220px] bg-white border border-slate-200 focus:border-blue-500 rounded-lg px-3 py-2 font-medium outline-hidden text-sm"
                     />
+                    <div className="mt-1.5 flex flex-wrap gap-1.5 items-center">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setNewBahan({
+                            ...newBahan,
+                            entryMode: newBahan.entryMode === "batch_total" ? "unit_rate" : "batch_total",
+                          })
+                        }
+                        className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border cursor-pointer ${
+                          newBahan.entryMode === "batch_total"
+                            ? "bg-blue-50 text-[#0b3c7a] border-blue-200"
+                            : "bg-slate-100 text-slate-600 border-slate-200"
+                        }`}
+                      >
+                        {newBahan.entryMode === "batch_total"
+                          ? (lang === "en" ? "Mode: Batch Purchase" : "Mod: Belian Pukal")
+                          : (lang === "en" ? "Mode: Unit Rate" : "Mod: Kadar Seunit")}
+                      </button>
+                      <span className="text-[9px] text-slate-400 font-bold uppercase tracking-wider">{t.common.quickTemplates}:</span>
+                      {presetsBahan.map((p) => (
+                        <button
+                          key={p.nama}
+                          type="button"
+                          onClick={() => setNewBahan({
+                            ...newBahan,
+                            nama: p.nama,
+                            unit: p.unit,
+                            entryMode: "unit_rate",
+                            stdKuantitiPerUnit: p.stdKuantitiPerUnit,
+                            stdHargaPerUnit: p.stdHargaPerUnit
+                          })}
+                          className="px-2 py-0.5 bg-slate-100 hover:bg-slate-200 hover:text-[#0b3c7a] text-slate-600 text-[10px] rounded-md transition-all font-sans cursor-pointer whitespace-nowrap"
+                        >
+                          {p.nama.split(" ")[0]}
+                        </button>
+                      ))}
+                    </div>
                   </td>
-                  <td className="py-3.5 px-4">
+                  <td className="py-3 px-3">
                     <input
                       type="text"
-                      value={item.unit}
-                      onChange={(e) => updateBahan(index, "unit", e.target.value)}
+                      placeholder="kg"
+                      value={newBahan.unit}
+                      onChange={(e) => setNewBahan({ ...newBahan, unit: e.target.value })}
                       onKeyDown={(e) => handleInputEnterKey(e)}
-                      className="w-full bg-transparent border-b border-transparent focus:border-blue-500 font-mono text-slate-600 outline-hidden focus:px-1 py-0.5 text-sm"
+                      className="w-full bg-white border border-slate-200 focus:border-blue-500 rounded-lg px-2.5 py-1.5 font-mono outline-hidden text-sm text-center"
                     />
                   </td>
-                  <td className="py-3.5 px-4 font-mono text-right">
-                    <DecimalNumberInput
-                      min={0}
-                      step="any"
-                      value={item.stdKuantitiPerUnit}
-                      onChangeValue={(val) => updateBahan(index, "stdKuantitiPerUnit", val)}
-                      onKeyDown={(e) => handleInputEnterKey(e)}
-                      className="w-full bg-transparent border-b border-transparent focus:border-blue-500 outline-hidden font-semibold text-slate-700 focus:px-1 py-0.5 text-right tabular-nums text-sm"
-                    />
-                  </td>
-                  <td className="py-3.5 px-4 font-mono text-right">
-                    <div className="flex items-center justify-end gap-1">
-                      <span className="text-slate-400 text-xs">{config.currency}</span>
+                  <td className="py-3 px-3 text-right">
+                    {newBahan.entryMode === "batch_total" ? (
                       <DecimalNumberInput
                         min={0}
                         step="any"
-                        fixedDecimals={2}
-                        value={item.stdHargaPerUnit}
-                        onChangeValue={(val) => updateBahan(index, "stdHargaPerUnit", val)}
+                        emptyWhenZero
+                        placeholder="2.0"
+                        value={newBahan.stdBelianKuantiti}
+                        onChangeValue={(val) => setNewBahan({ ...newBahan, stdBelianKuantiti: val })}
                         onKeyDown={(e) => handleInputEnterKey(e)}
-                        className="w-full bg-transparent border-b border-transparent focus:border-blue-500 outline-hidden font-semibold text-slate-700 focus:px-1 py-0.5 text-right tabular-nums text-sm"
+                        className="w-full bg-white border border-blue-200 focus:border-blue-500 rounded-lg px-2.5 py-1.5 font-mono outline-hidden text-right tabular-nums text-sm"
                       />
-                    </div>
+                    ) : (
+                      <DecimalNumberInput
+                        min={0}
+                        step="any"
+                        emptyWhenZero
+                        placeholder="0.05"
+                        value={newBahan.stdKuantitiPerUnit}
+                        onChangeValue={(val) => setNewBahan({ ...newBahan, stdKuantitiPerUnit: val })}
+                        onKeyDown={(e) => handleInputEnterKey(e)}
+                        className={`w-full bg-white border rounded-lg px-2.5 py-1.5 font-mono outline-hidden text-right tabular-nums text-sm ${
+                          newBahan.nama && newBahan.stdKuantitiPerUnit <= 0 ? "border-rose-400 ring-1 ring-rose-300" : "border-slate-200 focus:border-blue-500"
+                        }`}
+                      />
+                    )}
                   </td>
-                  <td className="py-3.5 px-4 font-mono font-bold text-slate-800 bg-slate-50/10 text-right tabular-nums whitespace-nowrap">
-                    {f(calculateMaterialCost(item.stdKuantitiPerUnit, item.unit, item.stdHargaPerUnit, item.hargaUnit))}
+                  <td className="py-3 px-3 text-right">
+                    {newBahan.entryMode === "batch_total" ? (
+                      <DecimalNumberInput
+                        min={0}
+                        step="any"
+                        emptyWhenZero
+                        placeholder="10.00"
+                        value={newBahan.stdJumlahHarga}
+                        onChangeValue={(val) => setNewBahan({ ...newBahan, stdJumlahHarga: val })}
+                        onKeyDown={(e) => handleInputEnterKey(e, addBahan)}
+                        className="w-full bg-white border border-blue-200 focus:border-blue-500 rounded-lg px-2.5 py-1.5 font-mono outline-hidden text-right tabular-nums text-sm"
+                      />
+                    ) : (
+                      <DecimalNumberInput
+                        min={0}
+                        step="any"
+                        emptyWhenZero
+                        placeholder="4.50"
+                        value={newBahan.stdHargaPerUnit}
+                        onChangeValue={(val) => setNewBahan({ ...newBahan, stdHargaPerUnit: val })}
+                        onKeyDown={(e) => handleInputEnterKey(e, addBahan)}
+                        className={`w-full bg-white border rounded-lg px-2.5 py-1.5 font-mono outline-hidden text-right tabular-nums text-sm ${
+                          newBahan.nama && newBahan.stdHargaPerUnit <= 0 ? "border-rose-400 ring-1 ring-rose-300" : "border-slate-200 focus:border-blue-500"
+                        }`}
+                      />
+                    )}
                   </td>
-                  <td className="py-3.5 px-5 text-center">
+                  <td className="py-3 px-3 font-mono font-bold text-slate-500 bg-slate-50/10 text-right tabular-nums whitespace-nowrap">
+                    {newBahan.entryMode === "batch_total" ? (
+                      <div>
+                        <div>{f(newBahan.stdJumlahHarga)}</div>
+                        <span className="text-[10px] font-normal text-slate-400 block">
+                          {f(decDiv(newBahan.stdJumlahHarga, batchQty))} / {batchUnit}
+                        </span>
+                      </div>
+                    ) : (
+                      f(calculateMaterialCost(newBahan.stdKuantitiPerUnit, newBahan.unit, newBahan.stdHargaPerUnit))
+                    )}
+                  </td>
+                  <td className="py-3 px-4 text-center">
                     <button
-                      onClick={() => deleteBahan(item.id)}
-                      className="text-slate-400 hover:text-rose-600 p-2 rounded-md transition-colors cursor-pointer inline-flex items-center justify-center min-h-[36px] min-w-[36px]"
-                      title={t.common.delete}
+                      onClick={addBahan}
+                      className="bg-emerald-600 hover:bg-emerald-700 text-white p-2 rounded-lg shadow-sm transition-all cursor-pointer inline-flex items-center justify-center min-h-[36px] min-w-[36px]"
+                      title={lang === "en" ? "Add Material" : "Tambah Bahan"}
                     >
-                      <Trash2 className="w-4 h-4" />
+                      <Plus className="w-4 h-4" />
                     </button>
                   </td>
                 </tr>
-              ))}
-
-              {/* Add New Row (Desktop) */}
-              <tr className="bg-slate-50/20 text-sm">
-                <td className="py-3 px-5">
-                  <input
-                    type="text"
-                    placeholder={lang === "en" ? "e.g. Organic Flour or Spices" : "Contoh: Sayur Kangkung Segar"}
-                    value={newBahan.nama}
-                    onChange={(e) => setNewBahan({ ...newBahan, nama: e.target.value })}
-                    onKeyDown={(e) => handleInputEnterKey(e)}
-                    className="w-full min-w-[260px] bg-white border border-slate-200 focus:border-blue-500 rounded-lg px-3 py-2 font-medium outline-hidden text-sm"
-                  />
-                  {/* Preset Quick Tray */}
-                  <div className="mt-1.5 flex flex-wrap gap-1 items-center">
-                    <span className="text-[9px] text-slate-400 font-bold uppercase tracking-wider">{t.common.quickTemplates}:</span>
-                    {presetsBahan.map((p) => (
-                      <button
-                        key={p.nama}
-                        type="button"
-                        onClick={() => setNewBahan({
-                          nama: p.nama,
-                          unit: p.unit,
-                          stdKuantitiPerUnit: p.stdKuantitiPerUnit,
-                          stdHargaPerUnit: p.stdHargaPerUnit
-                        })}
-                        className="px-2 py-0.5 bg-slate-100 hover:bg-slate-200 hover:text-[#0b3c7a] text-slate-600 text-[10px] rounded-md transition-all font-sans cursor-pointer whitespace-nowrap"
-                      >
-                        {p.nama.split(" ")[0]}
-                      </button>
-                    ))}
-                  </div>
-                </td>
-                <td className="py-3 px-4">
-                  <input
-                    type="text"
-                    placeholder="kg"
-                    value={newBahan.unit}
-                    onChange={(e) => setNewBahan({ ...newBahan, unit: e.target.value })}
-                    onKeyDown={(e) => handleInputEnterKey(e)}
-                    className="w-full bg-white border border-slate-200 focus:border-blue-500 rounded-lg px-2.5 py-1.5 font-mono outline-hidden text-sm"
-                  />
-                </td>
-                <td className="py-3 px-4 text-right">
-                  <DecimalNumberInput
-                    min={0}
-                    step="any"
-                    emptyWhenZero
-                    placeholder="0.05"
-                    value={newBahan.stdKuantitiPerUnit}
-                    onChangeValue={(val) => setNewBahan({ ...newBahan, stdKuantitiPerUnit: val })}
-                    onKeyDown={(e) => handleInputEnterKey(e)}
-                    className={`w-full bg-white border rounded-lg px-2.5 py-1.5 font-mono outline-hidden text-right tabular-nums text-sm ${
-                      newBahan.nama && newBahan.stdKuantitiPerUnit <= 0 ? "border-rose-400 ring-1 ring-rose-300" : "border-slate-200 focus:border-blue-500"
-                    }`}
-                  />
-                  {newBahan.nama && newBahan.stdKuantitiPerUnit <= 0 && (
-                    <FormFieldValidation error={lang === "en" ? "Qty must be > 0" : "Kuantiti mestilah > 0"} />
-                  )}
-                </td>
-                <td className="py-3 px-4 text-right">
-                  <DecimalNumberInput
-                    min={0}
-                    step="any"
-                    emptyWhenZero
-                    placeholder="4.50"
-                    value={newBahan.stdHargaPerUnit}
-                    onChangeValue={(val) => setNewBahan({ ...newBahan, stdHargaPerUnit: val })}
-                    onKeyDown={(e) => handleInputEnterKey(e, addBahan)}
-                    className={`w-full bg-white border rounded-lg px-2.5 py-1.5 font-mono outline-hidden text-right tabular-nums text-sm ${
-                      newBahan.nama && newBahan.stdHargaPerUnit <= 0 ? "border-rose-400 ring-1 ring-rose-300" : "border-slate-200 focus:border-blue-500"
-                    }`}
-                  />
-                  {newBahan.nama && newBahan.stdHargaPerUnit <= 0 && (
-                    <FormFieldValidation error={lang === "en" ? "Cost must be > 0" : "Harga mestilah > 0"} />
-                  )}
-                </td>
-                <td className="py-3 px-4 font-mono font-bold text-slate-400 bg-slate-50/10 text-right tabular-nums whitespace-nowrap">
-                  {f(calculateMaterialCost(newBahan.stdKuantitiPerUnit, newBahan.unit, newBahan.stdHargaPerUnit))}
-                </td>
-                <td className="py-3 px-5 text-center">
-                  <button
-                    onClick={addBahan}
-                    className="bg-emerald-600 hover:bg-emerald-700 text-white p-2 rounded-lg shadow-sm transition-all cursor-pointer inline-flex items-center justify-center min-h-[36px] min-w-[36px]"
-                    title={lang === "en" ? "Add Material" : "Tambah Bahan"}
-                  >
-                    <Plus className="w-4 h-4" />
-                  </button>
-                </td>
-              </tr>
+              )}
             </tbody>
           </table>
         </div>
@@ -1110,7 +1490,7 @@ export default function StandardSheet({
           {bahanMentah.length === 0 && (
             <div className="p-2">
               <EmptyState
-                title={lang === "en" ? "No Direct Materials Recorded" : "Senarai Bahan Mentah Kosong"}
+                title={lang === "en" ? "No Direct Materials Recorded" : "Senarai Bahan Langsung Kosong"}
                 description={
                   lang === "en"
                     ? "Add your first item below or load presets to calculate standard costs."
@@ -1136,72 +1516,114 @@ export default function StandardSheet({
             </div>
           )}
 
-          {bahanMentah.map((item, index) => (
-            <div key={item.id} className="p-3.5 bg-slate-50/70 dark:bg-[#101c30] rounded-2xl border border-slate-200/80 dark:border-slate-800 space-y-3 shadow-2xs">
-              <div className="flex items-center justify-between gap-2">
-                <input
-                  type="text"
-                  value={item.nama}
-                  onChange={(e) => updateBahan(index, "nama", e.target.value)}
-                  className="flex-1 font-semibold text-slate-900 dark:text-slate-100 bg-transparent border-b border-transparent focus:border-blue-500 text-[16px] py-1 outline-hidden"
-                  placeholder={t.standardSheet.matName}
-                />
-                <button
-                  type="button"
-                  onClick={() => deleteBahan(item.id)}
-                  className="min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-400 hover:text-rose-600 active:scale-95 transition-all cursor-pointer rounded-xl bg-white dark:bg-[#132238] border border-slate-200 dark:border-slate-700 shadow-2xs"
-                  title={t.common.delete}
-                >
-                  <Trash2 className="w-4 h-4 text-rose-500" />
-                </button>
-              </div>
-
-              <div className="grid grid-cols-3 gap-2.5">
-                <div>
-                  <label className="text-[10px] font-mono font-bold text-slate-500 uppercase block mb-1 text-left">{t.common.unit}</label>
+          {bahanMentah.map((item, index) => {
+            const isBatchTotal = item.entryMode === "batch_total";
+            const resolved = resolveStandardMaterialBatchCost(item);
+            const perUnitProductCost = batchQty > 0 ? decDiv(resolved.batchCost, batchQty) : 0;
+            return (
+              <div key={item.id} className="p-3.5 bg-slate-50/70 dark:bg-[#101c30] rounded-2xl border border-slate-200/80 dark:border-slate-800 space-y-3 shadow-2xs">
+                <div className="flex items-center justify-between gap-2">
                   <input
                     type="text"
-                    value={item.unit}
-                    onChange={(e) => updateBahan(index, "unit", e.target.value)}
-                    className="w-full bg-white dark:bg-[#132238] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 font-mono text-[16px] text-slate-800 dark:text-slate-100 outline-hidden focus:border-blue-500"
+                    value={item.nama}
+                    onChange={(e) => updateBahan(index, "nama", e.target.value)}
+                    className="flex-1 font-semibold text-slate-900 dark:text-slate-100 bg-transparent border-b border-transparent focus:border-blue-500 text-[16px] py-1 outline-hidden"
+                    placeholder={t.standardSheet.matName}
                   />
+                  <button
+                    type="button"
+                    onClick={() => deleteBahan(item.id)}
+                    className="min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-400 hover:text-rose-600 active:scale-95 transition-all cursor-pointer rounded-xl bg-white dark:bg-[#132238] border border-slate-200 dark:border-slate-700 shadow-2xs"
+                    title={t.common.delete}
+                  >
+                    <Trash2 className="w-4 h-4 text-rose-500" />
+                  </button>
                 </div>
-                <div>
-                  <label className="text-[10px] font-mono font-bold text-slate-500 uppercase block mb-1 text-left">{t.common.quantity}</label>
-                  <DecimalNumberInput
-                    min={0}
-                    step="any"
-                    value={item.stdKuantitiPerUnit}
-                    onChangeValue={(val) => updateBahan(index, "stdKuantitiPerUnit", val)}
-                    className="w-full bg-white dark:bg-[#132238] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 font-mono font-semibold text-[16px] text-slate-800 dark:text-slate-100 tabular-nums outline-hidden focus:border-blue-500"
-                  />
-                </div>
-                <div>
-                  <label className="text-[10px] font-mono font-bold text-slate-500 uppercase block mb-1 text-left">{t.common.price} ({config.currency})</label>
-                  <DecimalNumberInput
-                    min={0}
-                    step="any"
-                    fixedDecimals={2}
-                    value={item.stdHargaPerUnit}
-                    onChangeValue={(val) => updateBahan(index, "stdHargaPerUnit", val)}
-                    className="w-full bg-white dark:bg-[#132238] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 font-mono font-semibold text-[16px] text-slate-800 dark:text-slate-100 tabular-nums outline-hidden focus:border-blue-500"
-                  />
-                </div>
-              </div>
 
-              <div className="flex items-center justify-between pt-2.5 border-t border-slate-200/60 dark:border-slate-800">
-                <span className="text-xs text-slate-500 font-medium">{t.standardSheet.unitCostLabel}</span>
-                <span className="font-mono font-bold text-slate-900 dark:text-slate-100 tabular-nums text-sm whitespace-nowrap">
-                  {f(calculateMaterialCost(item.stdKuantitiPerUnit, item.unit, item.stdHargaPerUnit, item.hargaUnit))}
-                </span>
+                {isBatchTotal ? (
+                  <div className="grid grid-cols-3 gap-2.5">
+                    <div>
+                      <label className="text-[10px] font-mono font-bold text-slate-500 uppercase block mb-1 text-left">{t.common.unit}</label>
+                      <input
+                        type="text"
+                        value={item.unit}
+                        onChange={(e) => updateBahan(index, "unit", e.target.value)}
+                        className="w-full bg-white dark:bg-[#132238] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 font-mono text-[16px] text-slate-800 dark:text-slate-100 outline-hidden focus:border-blue-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-mono font-bold text-slate-500 uppercase block mb-1 text-left">{lang === "en" ? "Buy Qty" : "Ktt Beli"}</label>
+                      <DecimalNumberInput
+                        min={0}
+                        step="any"
+                        value={item.stdBelianKuantiti ?? item.stdKuantitiPerUnit}
+                        onChangeValue={(val) => updateBahan(index, "stdBelianKuantiti", val)}
+                        className="w-full bg-white dark:bg-[#132238] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 font-mono font-semibold text-[16px] text-slate-800 dark:text-slate-100 tabular-nums outline-hidden focus:border-blue-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-mono font-bold text-slate-500 uppercase block mb-1 text-left">{lang === "en" ? "Total RM" : "Jumlah RM"}</label>
+                      <DecimalNumberInput
+                        min={0}
+                        step="any"
+                        fixedDecimals={2}
+                        value={item.stdJumlahHarga ?? resolved.batchCost}
+                        onChangeValue={(val) => updateBahan(index, "stdJumlahHarga", val)}
+                        className="w-full bg-white dark:bg-[#132238] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 font-mono font-semibold text-[16px] text-slate-800 dark:text-slate-100 tabular-nums outline-hidden focus:border-blue-500"
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-3 gap-2.5">
+                    <div>
+                      <label className="text-[10px] font-mono font-bold text-slate-500 uppercase block mb-1 text-left">{t.common.unit}</label>
+                      <input
+                        type="text"
+                        value={item.unit}
+                        onChange={(e) => updateBahan(index, "unit", e.target.value)}
+                        className="w-full bg-white dark:bg-[#132238] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 font-mono text-[16px] text-slate-800 dark:text-slate-100 outline-hidden focus:border-blue-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-mono font-bold text-slate-500 uppercase block mb-1 text-left">{t.common.quantity}</label>
+                      <DecimalNumberInput
+                        min={0}
+                        step="any"
+                        value={item.stdKuantitiPerUnit}
+                        onChangeValue={(val) => updateBahan(index, "stdKuantitiPerUnit", val)}
+                        className="w-full bg-white dark:bg-[#132238] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 font-mono font-semibold text-[16px] text-slate-800 dark:text-slate-100 tabular-nums outline-hidden focus:border-blue-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-mono font-bold text-slate-500 uppercase block mb-1 text-left">{t.common.price} ({config.currency})</label>
+                      <DecimalNumberInput
+                        min={0}
+                        step="any"
+                        fixedDecimals={2}
+                        value={item.stdHargaPerUnit}
+                        onChangeValue={(val) => updateBahan(index, "stdHargaPerUnit", val)}
+                        className="w-full bg-white dark:bg-[#132238] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 font-mono font-semibold text-[16px] text-slate-800 dark:text-slate-100 tabular-nums outline-hidden focus:border-blue-500"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between pt-2.5 border-t border-slate-200/60 dark:border-slate-800">
+                  <span className="text-xs text-slate-500 font-medium">
+                    {batchQty > 1 ? `${f(resolved.batchCost)} / ${batchQty} ${unitLabel}` : t.standardSheet.unitCostLabel}
+                  </span>
+                  <span className="font-mono font-bold text-slate-900 dark:text-slate-100 tabular-nums text-sm whitespace-nowrap">
+                    {f(perUnitProductCost)} / {unitLabel}
+                  </span>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
 
           {/* Add Item Card (Mobile) */}
           <div className="p-4 bg-white dark:bg-[#132238] rounded-2xl border-2 border-dashed border-slate-200 dark:border-slate-700 space-y-3">
             <span className="text-[11px] font-mono font-bold text-[#0b3c7a] dark:text-sky-400 uppercase tracking-wider block text-left">
-              + {lang === "en" ? "Add New Ingredient" : "Tambah Bahan Mentah Baru"}
+              + {lang === "en" ? "Add New Ingredient" : "Tambah Bahan Langsung Baharu"}
             </span>
 
             <div>
@@ -1223,6 +1645,8 @@ export default function StandardSheet({
                   key={p.nama}
                   type="button"
                   onClick={() => setNewBahan({
+                    ...newBahan,
+                    entryMode: "unit_rate",
                     nama: p.nama,
                     unit: p.unit,
                     stdKuantitiPerUnit: p.stdKuantitiPerUnit,
@@ -1278,7 +1702,7 @@ export default function StandardSheet({
               className="w-full min-h-[44px] bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer active:scale-[0.98] text-sm"
             >
               <Plus className="w-4 h-4" />
-              <span>{lang === "en" ? "Add Ingredient" : "Tambah Bahan Mentah"}</span>
+              <span>{lang === "en" ? "Add Ingredient" : "Tambah Bahan Langsung"}</span>
             </button>
           </div>
         </div>
@@ -1313,13 +1737,13 @@ export default function StandardSheet({
                   <tr>
                     <td colSpan={5} className="p-4">
                       <EmptyState
-                        title={lang === "en" ? "No Direct Labor Recorded" : "Senarai Upah Pekerja Kosong"}
+                        title={lang === "en" ? "No Direct Labour Recorded" : "Senarai Upah Pekerja Kosong"}
                         description={
                           lang === "en"
-                            ? "Record preparation, cooking, or packaging labor hours below to calculate exact labor costs per unit."
+                            ? "Record preparation, cooking, or packaging labour hours below to calculate exact labour costs per unit."
                             : "Catatkan tugasan penyediaan, pembuatan, atau pembungkusan di bawah untuk menetapkan kadar operasi seunit."
                         }
-                        actionLabel={lang === "en" ? "Load Preset Labor" : "Muat Upah Contoh"}
+                        actionLabel={lang === "en" ? "Load Preset Labour" : "Muat Upah Contoh"}
                         onAction={() => {
                           const samples: BuruhLangsung[] = presetsBuruh.map((p, idx) => ({
                             id: `preset-bl-${idx}-${Date.now()}`,
@@ -1339,131 +1763,305 @@ export default function StandardSheet({
                     </td>
                   </tr>
                 )}
-                {buruhLangsung.map((item, index) => (
-                  <tr key={item.id} className="text-xs hover:bg-slate-50/40 transition-colors">
-                    <td className="py-3 px-4">
+                {buruhLangsung.map((item, index) => {
+                  const isCrewMode = item.modKira === "pekerja_harian";
+                  const stdLab = resolveStandardLaborEntry(item);
+                  return (
+                    <tr key={item.id} className="text-xs hover:bg-slate-50/40 transition-colors">
+                      <td className="py-3 px-4 space-y-1">
+                        <input
+                          type="text"
+                          value={item.nama}
+                          disabled={isReadOnly}
+                          onChange={(e) => updateBuruh(index, "nama", e.target.value)}
+                          onKeyDown={(e) => handleInputEnterKey(e)}
+                          className="w-full min-w-[180px] bg-transparent border-b border-transparent focus:border-blue-500 font-medium text-slate-800 outline-hidden focus:px-1 py-0.5 text-xs sm:text-sm"
+                        />
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={isReadOnly}
+                            onClick={() => updateBuruh(index, "modKira", isCrewMode ? "jam" : "pekerja_harian")}
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold border cursor-pointer ${
+                              isCrewMode
+                                ? "bg-amber-50 text-amber-800 border-amber-200"
+                                : "bg-slate-100 text-slate-600 border-slate-200"
+                            }`}
+                          >
+                            {isCrewMode
+                              ? (lang === "en" ? "Crew × Daily Wage" : "Pekerja × Upah Harian")
+                              : (lang === "en" ? "Hourly Rate" : "Kadar Sejam")}
+                          </button>
+                          {isCrewMode && (
+                            <div className="flex flex-wrap items-center gap-1 text-[10px] font-mono text-slate-600">
+                              <DecimalNumberInput
+                                min={0}
+                                step="any"
+                                disabled={isReadOnly}
+                                value={item.stdBilanganPekerja ?? 1}
+                                onChangeValue={(val) => updateBuruh(index, "stdBilanganPekerja", val)}
+                                className="w-10 bg-amber-50/60 border border-amber-200 rounded px-1 py-0.5 text-right tabular-nums"
+                              />
+                              <span>{lang === "en" ? "pax ×" : "org ×"}</span>
+                              <DecimalNumberInput
+                                min={0}
+                                step="any"
+                                disabled={isReadOnly}
+                                value={item.stdUpahHarian ?? 0}
+                                onChangeValue={(val) => updateBuruh(index, "stdUpahHarian", val)}
+                                className="w-14 bg-amber-50/60 border border-amber-200 rounded px-1 py-0.5 text-right tabular-nums"
+                              />
+                              <span>/{lang === "en" ? "d ×" : "hr ×"}</span>
+                              <DecimalNumberInput
+                                min={0}
+                                step="any"
+                                disabled={isReadOnly}
+                                value={item.stdBilanganHari ?? 1}
+                                onChangeValue={(val) => updateBuruh(index, "stdBilanganHari", val)}
+                                className="w-10 bg-amber-50/60 border border-amber-200 rounded px-1 py-0.5 text-right tabular-nums"
+                              />
+                              <span>{lang === "en" ? "d @" : "h @"}</span>
+                              <DecimalNumberInput
+                                min={0}
+                                step="any"
+                                disabled={isReadOnly}
+                                value={item.stdJamSehari ?? 8}
+                                onChangeValue={(val) => updateBuruh(index, "stdJamSehari", val)}
+                                className="w-10 bg-amber-50/60 border border-amber-200 rounded px-1 py-0.5 text-right tabular-nums"
+                              />
+                              <span>h/d</span>
+                            </div>
+                          )}
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 font-mono text-right">
+                        {isCrewMode ? (
+                          <span className="font-semibold text-slate-700 tabular-nums">
+                            {roundToPrecision(stdLab.totalHours, 2)} {lang === "en" ? "hrs" : "jam"}
+                          </span>
+                        ) : (
+                          <DecimalNumberInput
+                            min={0}
+                            step="any"
+                            disabled={isReadOnly}
+                            value={item.stdJamPerUnit}
+                            onChangeValue={(val) => updateBuruh(index, "stdJamPerUnit", val)}
+                            onKeyDown={(e) => handleInputEnterKey(e)}
+                            className="w-full bg-transparent border-b border-transparent focus:border-blue-500 outline-hidden font-semibold text-slate-700 focus:px-1 py-0.5 text-right tabular-nums text-xs sm:text-sm"
+                          />
+                        )}
+                      </td>
+                      <td className="py-3 px-3 font-mono text-right">
+                        {isCrewMode ? (
+                          <span className="font-semibold text-amber-800 tabular-nums">
+                            {f(stdLab.hourlyRate)}/{lang === "en" ? "hr" : "jam"}
+                          </span>
+                        ) : (
+                          <div className="flex items-center justify-end gap-0.5">
+                            <span className="text-slate-400">{config.currency}</span>
+                            <DecimalNumberInput
+                              min={0}
+                              step="any"
+                              disabled={isReadOnly}
+                              value={item.stdKadarPerJam}
+                              onChangeValue={(val) => updateBuruh(index, "stdKadarPerJam", val)}
+                              onKeyDown={(e) => handleInputEnterKey(e)}
+                              className="w-full bg-transparent border-b border-transparent focus:border-blue-500 outline-hidden font-semibold text-slate-700 focus:px-1 py-0.5 text-right tabular-nums text-xs sm:text-sm"
+                            />
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 font-mono font-bold text-slate-800 text-right tabular-nums whitespace-nowrap">
+                        <div>{f(stdLab.totalCost)}</div>
+                        {batchQty > 1 && (
+                          <span className="text-[10px] font-normal text-slate-500 block">
+                            {f(decDiv(stdLab.totalCost, batchQty))} / {batchUnit}
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-center">
+                        {!isReadOnly && (
+                          <button
+                            onClick={() => deleteBuruh(item.id)}
+                            className="text-slate-400 hover:text-rose-600 p-1.5 rounded-md transition-colors cursor-pointer inline-flex items-center justify-center min-h-[36px] min-w-[36px]"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+                
+                {/* Add Buruh Row (Desktop) */}
+                {!isReadOnly && (
+                  <tr className="bg-slate-50/20 text-xs">
+                    <td className="py-2.5 px-4 space-y-1.5">
                       <input
                         type="text"
-                        value={item.nama}
-                        onChange={(e) => updateBuruh(index, "nama", e.target.value)}
+                        placeholder={lang === "en" ? "Kitchen assistant / Crew" : "Pembantu dapur / Kru"}
+                        value={newBuruh.nama}
+                        onChange={(e) => setNewBuruh({ ...newBuruh, nama: e.target.value })}
                         onKeyDown={(e) => handleInputEnterKey(e)}
-                        className="w-full min-w-[180px] bg-transparent border-b border-transparent focus:border-blue-500 font-medium text-slate-800 outline-hidden focus:px-1 py-0.5 text-xs sm:text-sm"
+                        className="w-full min-w-[190px] bg-white border border-slate-200 focus:border-blue-500 rounded-md px-2.5 py-1.5 outline-hidden font-medium text-xs sm:text-sm"
                       />
+                      <div className="flex flex-wrap gap-1.5 items-center">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setNewBuruh({
+                              ...newBuruh,
+                              modKira: newBuruh.modKira === "pekerja_harian" ? "jam" : "pekerja_harian",
+                            })
+                          }
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold border cursor-pointer ${
+                            newBuruh.modKira === "pekerja_harian"
+                              ? "bg-amber-50 text-amber-800 border-amber-200"
+                              : "bg-slate-100 text-slate-600 border-slate-200"
+                          }`}
+                        >
+                          {newBuruh.modKira === "pekerja_harian"
+                            ? (lang === "en" ? "Mode: Crew × Daily Wage" : "Mod: Pekerja × Upah Harian")
+                            : (lang === "en" ? "Mode: Hourly" : "Mod: Jam Kerja")}
+                        </button>
+                        {newBuruh.modKira === "pekerja_harian" && (
+                          <div className="flex flex-wrap items-center gap-1 text-[10px] font-mono text-slate-600">
+                            <DecimalNumberInput
+                              min={0}
+                              step="any"
+                              value={newBuruh.stdBilanganPekerja}
+                              onChangeValue={(val) => setNewBuruh({ ...newBuruh, stdBilanganPekerja: val })}
+                              className="w-10 bg-white border border-amber-200 rounded px-1 py-0.5 text-right tabular-nums"
+                            />
+                            <span>{lang === "en" ? "pax × RM" : "org × RM"}</span>
+                            <DecimalNumberInput
+                              min={0}
+                              step="any"
+                              value={newBuruh.stdUpahHarian}
+                              onChangeValue={(val) => setNewBuruh({ ...newBuruh, stdUpahHarian: val })}
+                              className="w-14 bg-white border border-amber-200 rounded px-1 py-0.5 text-right tabular-nums"
+                            />
+                            <span>×</span>
+                            <DecimalNumberInput
+                              min={0}
+                              step="any"
+                              value={newBuruh.stdBilanganHari}
+                              onChangeValue={(val) => setNewBuruh({ ...newBuruh, stdBilanganHari: val })}
+                              className="w-10 bg-white border border-amber-200 rounded px-1 py-0.5 text-right tabular-nums"
+                            />
+                            <span>{lang === "en" ? "d @" : "h @"}</span>
+                            <DecimalNumberInput
+                              min={0}
+                              step="any"
+                              value={newBuruh.stdJamSehari}
+                              onChangeValue={(val) => setNewBuruh({ ...newBuruh, stdJamSehari: val })}
+                              className="w-10 bg-white border border-amber-200 rounded px-1 py-0.5 text-right tabular-nums"
+                            />
+                            <span>h</span>
+                          </div>
+                        )}
+                      </div>
+                      {/* Preset Quick Tray */}
+                      <div className="flex flex-wrap gap-1 items-center">
+                        <span className="text-[8px] text-slate-400 font-bold uppercase tracking-wider">{t.common.quickAdd}:</span>
+                        {presetsBuruh.map((p) => (
+                          <button
+                            key={p.nama}
+                            type="button"
+                            onClick={() => setNewBuruh({
+                              ...newBuruh,
+                              modKira: "jam",
+                              nama: p.nama,
+                              stdJamPerUnit: p.stdJamPerUnit,
+                              stdKadarPerJam: p.stdKadarPerJam
+                            })}
+                            className="px-1.5 py-0.5 bg-slate-100 hover:bg-slate-200 hover:text-[#0b3c7a] text-slate-600 text-[9px] rounded-md transition-all font-sans cursor-pointer whitespace-nowrap"
+                          >
+                            {p.nama.split(" ")[0]}
+                          </button>
+                        ))}
+                      </div>
                     </td>
-                    <td className="py-3 px-3 font-mono text-right">
-                      <DecimalNumberInput
-                        min={0}
-                        step="any"
-                        value={item.stdJamPerUnit}
-                        onChangeValue={(val) => updateBuruh(index, "stdJamPerUnit", val)}
-                        onKeyDown={(e) => handleInputEnterKey(e)}
-                        className="w-full bg-transparent border-b border-transparent focus:border-blue-500 outline-hidden font-semibold text-slate-700 focus:px-1 py-0.5 text-right tabular-nums text-xs sm:text-sm"
-                      />
-                    </td>
-                    <td className="py-3 px-3 font-mono text-right">
-                      <div className="flex items-center justify-end gap-0.5">
-                        <span className="text-slate-400">{config.currency}</span>
+                    <td className="py-2.5 px-3 text-right font-mono">
+                      {newBuruh.modKira === "pekerja_harian" ? (
+                        <span className="text-slate-600 font-semibold">
+                          {roundToPrecision(
+                            calculateCrewLaborCost(
+                              newBuruh.stdBilanganPekerja,
+                              newBuruh.stdUpahHarian,
+                              newBuruh.stdJamSehari,
+                              newBuruh.stdBilanganHari
+                            ).totalHours,
+                            2
+                          )}{" "}
+                          {lang === "en" ? "hrs" : "jam"}
+                        </span>
+                      ) : (
                         <DecimalNumberInput
                           min={0}
                           step="any"
-                          value={item.stdKadarPerJam}
-                          onChangeValue={(val) => updateBuruh(index, "stdKadarPerJam", val)}
+                          emptyWhenZero
+                          placeholder="0.04"
+                          value={newBuruh.stdJamPerUnit}
+                          onChangeValue={(val) => setNewBuruh({ ...newBuruh, stdJamPerUnit: val })}
                           onKeyDown={(e) => handleInputEnterKey(e)}
-                          className="w-full bg-transparent border-b border-transparent focus:border-blue-500 outline-hidden font-semibold text-slate-700 focus:px-1 py-0.5 text-right tabular-nums text-xs sm:text-sm"
+                          className={`w-full bg-white border rounded-md px-2 py-1 outline-hidden font-mono text-right tabular-nums text-xs sm:text-sm ${
+                            newBuruh.nama && newBuruh.stdJamPerUnit <= 0 ? "border-rose-400 ring-1 ring-rose-300" : "border-slate-200 focus:border-blue-500"
+                          }`}
                         />
-                      </div>
+                      )}
                     </td>
-                    <td className="py-3 px-3 font-mono font-bold text-slate-800 text-right tabular-nums whitespace-nowrap">
-                      {f(calculateLaborCost(item.stdJamPerUnit, item.unitMasa || "jam", item.stdKadarPerJam))}
+                    <td className="py-2.5 px-3 text-right font-mono">
+                      {newBuruh.modKira === "pekerja_harian" ? (
+                        <span className="text-amber-700 font-semibold">
+                          {f(
+                            calculateCrewLaborCost(
+                              newBuruh.stdBilanganPekerja,
+                              newBuruh.stdUpahHarian,
+                              newBuruh.stdJamSehari,
+                              newBuruh.stdBilanganHari
+                            ).effectiveHourlyRate
+                          )}
+                          /{lang === "en" ? "hr" : "jam"}
+                        </span>
+                      ) : (
+                        <DecimalNumberInput
+                          min={0}
+                          step="any"
+                          emptyWhenZero
+                          placeholder="8.50"
+                          value={newBuruh.stdKadarPerJam}
+                          onChangeValue={(val) => setNewBuruh({ ...newBuruh, stdKadarPerJam: val })}
+                          onKeyDown={(e) => handleInputEnterKey(e, addBuruh)}
+                          className={`w-full bg-white border rounded-md px-2 py-1 outline-hidden font-mono text-right tabular-nums text-xs sm:text-sm ${
+                            newBuruh.nama && newBuruh.stdKadarPerJam <= 0 ? "border-rose-400 ring-1 ring-rose-300" : "border-slate-200 focus:border-blue-500"
+                          }`}
+                        />
+                      )}
                     </td>
-                    <td className="py-3 px-4 text-center">
+                    <td className="py-2.5 px-3 font-mono font-bold text-slate-400 text-right tabular-nums whitespace-nowrap">
+                      {newBuruh.modKira === "pekerja_harian"
+                        ? f(
+                            calculateCrewLaborCost(
+                              newBuruh.stdBilanganPekerja,
+                              newBuruh.stdUpahHarian,
+                              newBuruh.stdJamSehari,
+                              newBuruh.stdBilanganHari
+                            ).totalCost
+                          )
+                        : f(calculateLaborCost(newBuruh.stdJamPerUnit, "jam", newBuruh.stdKadarPerJam))}
+                    </td>
+                    <td className="py-2.5 px-4 text-center">
                       <button
-                        onClick={() => deleteBuruh(item.id)}
-                        className="text-slate-400 hover:text-rose-600 p-1.5 rounded-md transition-colors cursor-pointer inline-flex items-center justify-center min-h-[36px] min-w-[36px]"
+                        onClick={addBuruh}
+                        className="bg-emerald-600 hover:bg-emerald-700 text-white p-1.5 rounded-md shadow-xs cursor-pointer inline-flex items-center justify-center min-h-[36px] min-w-[36px]"
+                        title={t.common.add}
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Plus className="w-3.5 h-3.5" />
                       </button>
                     </td>
                   </tr>
-                ))}
-                
-                {/* Add Buruh Row (Desktop) */}
-                <tr className="bg-slate-50/20 text-xs">
-                  <td className="py-2.5 px-4">
-                    <input
-                      type="text"
-                      placeholder={lang === "en" ? "Kitchen assistant / Rolling task" : "Pembantu dapur / Tukang gulung"}
-                      value={newBuruh.nama}
-                      onChange={(e) => setNewBuruh({ ...newBuruh, nama: e.target.value })}
-                      onKeyDown={(e) => handleInputEnterKey(e)}
-                      className="w-full min-w-[190px] bg-white border border-slate-200 focus:border-blue-500 rounded-md px-2.5 py-1.5 outline-hidden font-medium text-xs sm:text-sm"
-                    />
-                    {/* Preset Quick Tray */}
-                    <div className="mt-1.5 flex flex-wrap gap-1 items-center">
-                      <span className="text-[8px] text-slate-400 font-bold uppercase tracking-wider">{t.common.quickAdd}:</span>
-                      {presetsBuruh.map((p) => (
-                        <button
-                          key={p.nama}
-                          type="button"
-                          onClick={() => setNewBuruh({
-                            nama: p.nama,
-                            stdJamPerUnit: p.stdJamPerUnit,
-                            stdKadarPerJam: p.stdKadarPerJam
-                          })}
-                          className="px-1.5 py-0.5 bg-slate-100 hover:bg-slate-200 hover:text-[#0b3c7a] text-slate-600 text-[9px] rounded-md transition-all font-sans cursor-pointer whitespace-nowrap"
-                        >
-                          {p.nama.split(" ")[0]}
-                        </button>
-                      ))}
-                    </div>
-                  </td>
-                  <td className="py-2.5 px-3 text-right">
-                    <DecimalNumberInput
-                      min={0}
-                      step="any"
-                      emptyWhenZero
-                      placeholder="0.04"
-                      value={newBuruh.stdJamPerUnit}
-                      onChangeValue={(val) => setNewBuruh({ ...newBuruh, stdJamPerUnit: val })}
-                      onKeyDown={(e) => handleInputEnterKey(e)}
-                      className={`w-full bg-white border rounded-md px-2 py-1 outline-hidden font-mono text-right tabular-nums text-xs sm:text-sm ${
-                        newBuruh.nama && newBuruh.stdJamPerUnit <= 0 ? "border-rose-400 ring-1 ring-rose-300" : "border-slate-200 focus:border-blue-500"
-                      }`}
-                    />
-                    {newBuruh.nama && newBuruh.stdJamPerUnit <= 0 && (
-                      <FormFieldValidation error={lang === "en" ? "Hours > 0" : "Masa > 0"} />
-                    )}
-                  </td>
-                  <td className="py-2.5 px-3 text-right">
-                    <DecimalNumberInput
-                      min={0}
-                      step="any"
-                      emptyWhenZero
-                      placeholder="8.50"
-                      value={newBuruh.stdKadarPerJam}
-                      onChangeValue={(val) => setNewBuruh({ ...newBuruh, stdKadarPerJam: val })}
-                      onKeyDown={(e) => handleInputEnterKey(e, addBuruh)}
-                      className={`w-full bg-white border rounded-md px-2 py-1 outline-hidden font-mono text-right tabular-nums text-xs sm:text-sm ${
-                        newBuruh.nama && newBuruh.stdKadarPerJam <= 0 ? "border-rose-400 ring-1 ring-rose-300" : "border-slate-200 focus:border-blue-500"
-                      }`}
-                    />
-                    {newBuruh.nama && newBuruh.stdKadarPerJam <= 0 && (
-                      <FormFieldValidation error={lang === "en" ? "Rate > 0" : "Kadar > 0"} />
-                    )}
-                  </td>
-                  <td className="py-2.5 px-3 font-mono font-bold text-slate-400 text-right tabular-nums whitespace-nowrap">
-                    {f(calculateLaborCost(newBuruh.stdJamPerUnit, "jam", newBuruh.stdKadarPerJam))}
-                  </td>
-                  <td className="py-2.5 px-4 text-center">
-                    <button
-                      onClick={addBuruh}
-                      className="bg-emerald-600 hover:bg-emerald-700 text-white p-1.5 rounded-md shadow-xs cursor-pointer inline-flex items-center justify-center min-h-[36px] min-w-[36px]"
-                      title={t.common.add}
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                    </button>
-                  </td>
-                </tr>
+                )}
               </tbody>
             </table>
           </div>
@@ -1473,13 +2071,13 @@ export default function StandardSheet({
             {buruhLangsung.length === 0 && (
               <div className="p-2">
                 <EmptyState
-                  title={lang === "en" ? "No Direct Labor Recorded" : "Senarai Upah Pekerja Kosong"}
+                  title={lang === "en" ? "No Direct Labour Recorded" : "Senarai Upah Pekerja Kosong"}
                   description={
                     lang === "en"
-                      ? "Record preparation, cooking, or packaging labor hours below to calculate exact labor costs per unit."
+                      ? "Record preparation, cooking, or packaging labour hours below to calculate exact labour costs per unit."
                       : "Catatkan tugasan penyediaan, pembuatan, atau pembungkusan di bawah untuk menetapkan kadar operasi seunit."
                   }
-                  actionLabel={lang === "en" ? "Load Preset Labor" : "Muat Upah Contoh"}
+                  actionLabel={lang === "en" ? "Load Preset Labour" : "Muat Upah Contoh"}
                   onAction={() => {
                     const samples: BuruhLangsung[] = presetsBuruh.map((p, idx) => ({
                       id: `preset-bl-${idx}-${Date.now()}`,
@@ -1499,62 +2097,115 @@ export default function StandardSheet({
               </div>
             )}
 
-            {buruhLangsung.map((item, index) => (
-              <div key={item.id} className="p-3.5 bg-slate-50/70 dark:bg-[#101c30] rounded-2xl border border-slate-200/80 dark:border-slate-800 space-y-3 shadow-2xs">
-                <div className="flex items-center justify-between gap-2">
-                  <input
-                    type="text"
-                    value={item.nama}
-                    onChange={(e) => updateBuruh(index, "nama", e.target.value)}
-                    className="flex-1 font-semibold text-slate-900 dark:text-slate-100 bg-transparent border-b border-transparent focus:border-blue-500 text-[16px] py-1 outline-hidden"
-                    placeholder={t.standardSheet.laborTask}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => deleteBuruh(item.id)}
-                    className="min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-400 hover:text-rose-600 active:scale-95 transition-all cursor-pointer rounded-xl bg-white dark:bg-[#132238] border border-slate-200 dark:border-slate-700 shadow-2xs"
-                    title={t.common.delete}
-                  >
-                    <Trash2 className="w-4 h-4 text-rose-500" />
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div>
-                    <label className="text-[10px] font-mono font-bold text-slate-500 uppercase block mb-1 text-left">{t.standardSheet.laborHours}</label>
-                    <DecimalNumberInput
-                      min={0}
-                      step="any"
-                      value={item.stdJamPerUnit}
-                      onChangeValue={(val) => updateBuruh(index, "stdJamPerUnit", val)}
-                      className="w-full bg-white dark:bg-[#132238] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 font-mono font-semibold text-[16px] text-slate-800 dark:text-slate-100 tabular-nums outline-hidden focus:border-blue-500"
+            {buruhLangsung.map((item, index) => {
+              const isCrew = item.modKira === "pekerja_harian";
+              const resolved = resolveStandardLaborEntry(item);
+              const perUnitCost = batchQty > 0 ? decDiv(resolved.totalCost, batchQty) : 0;
+              return (
+                <div key={item.id} className="p-3.5 bg-slate-50/70 dark:bg-[#101c30] rounded-2xl border border-slate-200/80 dark:border-slate-800 space-y-3 shadow-2xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <input
+                      type="text"
+                      value={item.nama}
+                      onChange={(e) => updateBuruh(index, "nama", e.target.value)}
+                      className="flex-1 font-semibold text-slate-900 dark:text-slate-100 bg-transparent border-b border-transparent focus:border-blue-500 text-[16px] py-1 outline-hidden"
+                      placeholder={t.standardSheet.laborTask}
                     />
+                    <button
+                      type="button"
+                      onClick={() => deleteBuruh(item.id)}
+                      className="min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-400 hover:text-rose-600 active:scale-95 transition-all cursor-pointer rounded-xl bg-white dark:bg-[#132238] border border-slate-200 dark:border-slate-700 shadow-2xs"
+                      title={t.common.delete}
+                    >
+                      <Trash2 className="w-4 h-4 text-rose-500" />
+                    </button>
                   </div>
-                  <div>
-                    <label className="text-[10px] font-mono font-bold text-slate-500 uppercase block mb-1 text-left">{t.standardSheet.hourlyRateLabel} ({config.currency})</label>
-                    <DecimalNumberInput
-                      min={0}
-                      step="any"
-                      value={item.stdKadarPerJam}
-                      onChangeValue={(val) => updateBuruh(index, "stdKadarPerJam", val)}
-                      className="w-full bg-white dark:bg-[#132238] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 font-mono font-semibold text-[16px] text-slate-800 dark:text-slate-100 tabular-nums outline-hidden focus:border-blue-500"
-                    />
-                  </div>
-                </div>
 
-                <div className="flex items-center justify-between pt-2.5 border-t border-slate-200/60 dark:border-slate-800">
-                  <span className="text-xs text-slate-500 font-medium">{t.standardSheet.laborTotal}</span>
-                  <span className="font-mono font-bold text-slate-900 dark:text-slate-100 tabular-nums text-sm whitespace-nowrap">
-                    {f(calculateLaborCost(item.stdJamPerUnit, item.unitMasa || "jam", item.stdKadarPerJam))}
-                  </span>
+                  {isCrew ? (
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="text-[10px] font-mono font-bold text-slate-500 uppercase block mb-1 text-left">{lang === "en" ? "Workers" : "Pekerja"}</label>
+                        <DecimalNumberInput
+                          min={0}
+                          step="1"
+                          value={item.stdBilanganPekerja ?? 1}
+                          onChangeValue={(val) => updateBuruh(index, "stdBilanganPekerja", val)}
+                          className="w-full bg-white dark:bg-[#132238] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 font-mono font-semibold text-[16px] text-slate-800 dark:text-slate-100 tabular-nums outline-hidden focus:border-blue-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-mono font-bold text-slate-500 uppercase block mb-1 text-left">{lang === "en" ? "Wage/Day (RM)" : "Upah/Hari"}</label>
+                        <DecimalNumberInput
+                          min={0}
+                          step="any"
+                          fixedDecimals={2}
+                          value={item.stdUpahHarian ?? 0}
+                          onChangeValue={(val) => updateBuruh(index, "stdUpahHarian", val)}
+                          className="w-full bg-white dark:bg-[#132238] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 font-mono font-semibold text-[16px] text-slate-800 dark:text-slate-100 tabular-nums outline-hidden focus:border-blue-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-mono font-bold text-slate-500 uppercase block mb-1 text-left">{lang === "en" ? "Hrs/Day" : "Jam/Hari"}</label>
+                        <DecimalNumberInput
+                          min={0}
+                          step="any"
+                          value={item.stdJamSehari ?? 8}
+                          onChangeValue={(val) => updateBuruh(index, "stdJamSehari", val)}
+                          className="w-full bg-white dark:bg-[#132238] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 font-mono font-semibold text-[16px] text-slate-800 dark:text-slate-100 tabular-nums outline-hidden focus:border-blue-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-mono font-bold text-slate-500 uppercase block mb-1 text-left">{lang === "en" ? "Days" : "Hari"}</label>
+                        <DecimalNumberInput
+                          min={0}
+                          step="any"
+                          value={item.stdBilanganHari ?? 1}
+                          onChangeValue={(val) => updateBuruh(index, "stdBilanganHari", val)}
+                          className="w-full bg-white dark:bg-[#132238] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 font-mono font-semibold text-[16px] text-slate-800 dark:text-slate-100 tabular-nums outline-hidden focus:border-blue-500"
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="text-[10px] font-mono font-bold text-slate-500 uppercase block mb-1 text-left">{t.standardSheet.laborHours}</label>
+                        <DecimalNumberInput
+                          min={0}
+                          step="any"
+                          value={item.stdJamPerUnit}
+                          onChangeValue={(val) => updateBuruh(index, "stdJamPerUnit", val)}
+                          className="w-full bg-white dark:bg-[#132238] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 font-mono font-semibold text-[16px] text-slate-800 dark:text-slate-100 tabular-nums outline-hidden focus:border-blue-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-mono font-bold text-slate-500 uppercase block mb-1 text-left">{t.standardSheet.hourlyRateLabel} ({config.currency})</label>
+                        <DecimalNumberInput
+                          min={0}
+                          step="any"
+                          value={item.stdKadarPerJam}
+                          onChangeValue={(val) => updateBuruh(index, "stdKadarPerJam", val)}
+                          className="w-full bg-white dark:bg-[#132238] border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 font-mono font-semibold text-[16px] text-slate-800 dark:text-slate-100 tabular-nums outline-hidden focus:border-blue-500"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between pt-2.5 border-t border-slate-200/60 dark:border-slate-800">
+                    <span className="text-xs text-slate-500 font-medium">
+                      {batchQty > 1 ? `${f(resolved.totalCost)} (${resolved.totalHours.toFixed(1)}j)` : t.standardSheet.laborTotal}
+                    </span>
+                    <span className="font-mono font-bold text-slate-900 dark:text-slate-100 tabular-nums text-sm whitespace-nowrap">
+                      {f(perUnitCost)} / {unitLabel}
+                    </span>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
 
             {/* Mobile Add Buruh Card */}
             <div className="p-4 bg-white dark:bg-[#132238] rounded-2xl border-2 border-dashed border-slate-200 dark:border-slate-700 space-y-3">
               <span className="text-[11px] font-mono font-bold text-[#0b3c7a] dark:text-sky-400 uppercase tracking-wider block text-left">
-                + {lang === "en" ? "Add Labor Task" : "Tambah Tugasan Buruh"}
+                + {lang === "en" ? "Add Labour Task" : "Tambah Tugasan Buruh"}
               </span>
 
               <div>
@@ -1576,6 +2227,8 @@ export default function StandardSheet({
                     key={p.nama}
                     type="button"
                     onClick={() => setNewBuruh({
+                      ...newBuruh,
+                      modKira: "jam",
                       nama: p.nama,
                       stdJamPerUnit: p.stdJamPerUnit,
                       stdKadarPerJam: p.stdKadarPerJam
@@ -1620,11 +2273,208 @@ export default function StandardSheet({
                 className="w-full min-h-[44px] bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer active:scale-[0.98] text-sm"
               >
                 <Plus className="w-4 h-4" />
-                <span>{lang === "en" ? "Add Labor Task" : "Tambah Tugasan Buruh"}</span>
+                <span>{lang === "en" ? "Add Labour Task" : "Tambah Tugasan Buruh"}</span>
               </button>
             </div>
           </div>
         </div>
+
+      {/* SECTION 2B: OVERHED PENGELUARAN (MANUFACTURING OVERHEAD - MOH) */}
+      <div className="bg-white rounded-2xl border border-slate-100 shadow-xs overflow-hidden">
+        <div className="p-5 border-b border-slate-100 bg-slate-50/50 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="font-display font-bold text-slate-800 flex items-center gap-2">
+              <Zap className="w-5 h-5 text-[#0b3c7a]" />
+              <span>{lang === "en" ? "Manufacturing Overhead (MOH)" : "Overhed Pengeluaran (MOH)"}</span>
+            </h3>
+            <p className="text-xs text-slate-500 font-mono mt-0.5">
+              {lang === "en"
+                ? "Electricity, water, gas, and equipment depreciation allocated per batch, per unit, or per labour hour."
+                : "Elektrik, air, gas memasak dan susut nilai yang diagihkan mengikut batch, seunit atau jam kerja."}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="px-2.5 py-0.5 bg-blue-100 text-blue-800 rounded-full font-mono font-bold text-xs">
+              {lang === "en" ? "Batch MOH:" : "MOH Batch:"} {f(totalOHB)}
+            </span>
+            <span className="px-2.5 py-0.5 bg-slate-100 text-slate-700 rounded-full font-mono font-semibold text-xs">
+              {f(kosOHBSeunit)} / {batchUnit}
+            </span>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse min-w-[700px]">
+            <thead>
+              <tr className="border-b border-slate-100 text-[11px] font-mono text-slate-400 uppercase bg-slate-50/20">
+                <th className="py-3 px-4 font-semibold min-w-[200px]">{lang === "en" ? "Overhead Item" : "Item Overhed"}</th>
+                <th className="py-3 px-3 font-semibold w-32">{lang === "en" ? "Category" : "Kategori"}</th>
+                <th className="py-3 px-3 font-semibold w-36">{lang === "en" ? "Allocation Basis" : "Asas Agihan"}</th>
+                <th className="py-3 px-3 font-semibold w-32 text-right">{lang === "en" ? "Input Cost" : "Kadar / Kos"}</th>
+                <th className="py-3 px-3 font-semibold w-32 text-right">{lang === "en" ? "Batch Cost" : "Kos Batch"}</th>
+                <th className="py-3 px-4 text-center w-14">{t.common.actions}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 text-xs">
+              {overheadBerubah.map((item, index) => {
+                const stdHoursBatch = buruhLangsung.reduce((s, b) => decAdd(s, resolveStandardLaborEntry(b).totalHours), 0);
+                const batchCost = resolveStandardOverheadBatchCost(item, batchQty, stdHoursBatch, estimatedSalesQty);
+                return (
+                  <tr key={item.id} className="hover:bg-slate-50/40 transition-colors">
+                    <td className="py-3 px-4">
+                      <input
+                        type="text"
+                        value={item.nama}
+                        disabled={isReadOnly}
+                        onChange={(e) => updateOHB(index, "nama", e.target.value)}
+                        className="w-full bg-transparent border-b border-transparent focus:border-blue-500 font-medium text-slate-800 outline-hidden py-0.5 text-sm"
+                      />
+                    </td>
+                    <td className="py-3 px-3">
+                      <select
+                        disabled={isReadOnly}
+                        value={item.kategori || "other"}
+                        onChange={(e) => updateOHB(index, "kategori", e.target.value as OverheadCategory)}
+                        className="w-full bg-slate-50 border border-slate-200 rounded-md px-2 py-1 text-xs font-mono text-slate-700 outline-hidden"
+                      >
+                        <option value="electricity">{lang === "en" ? "Electricity" : "Elektrik"}</option>
+                        <option value="water">{lang === "en" ? "Water" : "Air"}</option>
+                        <option value="gas">{lang === "en" ? "Gas" : "Gas"}</option>
+                        <option value="rental">{lang === "en" ? "Rental" : "Sewa"}</option>
+                        <option value="depreciation">{lang === "en" ? "Depreciation" : "Susut Nilai"}</option>
+                        <option value="other">{lang === "en" ? "Other" : "Lain-lain"}</option>
+                      </select>
+                    </td>
+                    <td className="py-3 px-3">
+                      <select
+                        disabled={isReadOnly}
+                        value={item.asasAgihan || "per_batch"}
+                        onChange={(e) => updateOHB(index, "asasAgihan", e.target.value as OverheadAllocationBasis)}
+                        className="w-full bg-slate-50 border border-slate-200 rounded-md px-2 py-1 text-xs font-mono text-slate-700 outline-hidden"
+                      >
+                        <option value="per_batch">{lang === "en" ? "Per Batch" : "Per Batch"}</option>
+                        <option value="per_unit">{lang === "en" ? "Per Unit" : "Seunit"}</option>
+                        <option value="per_hour">{lang === "en" ? "Per Labour Hr" : "Per Jam Buruh"}</option>
+                        <option value="fixed_weekly">{lang === "en" ? "Weekly Alloc" : "Agihan Mingguan"}</option>
+                      </select>
+                    </td>
+                    <td className="py-3 px-3 font-mono text-right">
+                      <div className="flex items-center justify-end gap-1">
+                        <span className="text-slate-400">{config.currency}</span>
+                        <DecimalNumberInput
+                          min={0}
+                          step="any"
+                          disabled={isReadOnly}
+                          value={item.stdKosPerUnit}
+                          onChangeValue={(val) => updateOHB(index, "stdKosPerUnit", val)}
+                          className="w-20 bg-transparent border-b border-transparent focus:border-blue-500 font-semibold text-slate-800 text-right tabular-nums outline-hidden"
+                        />
+                      </div>
+                    </td>
+                    <td className="py-3 px-3 font-mono font-bold text-slate-800 text-right tabular-nums whitespace-nowrap">
+                      <div>{f(batchCost)}</div>
+                      {batchQty > 1 && (
+                        <span className="text-[10px] font-normal text-slate-400 block">
+                          {f(decDiv(batchCost, batchQty))} / {batchUnit}
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-3 px-4 text-center">
+                      {!isReadOnly && (
+                        <button
+                          type="button"
+                          onClick={() => deleteOHB(item.id)}
+                          className="text-slate-400 hover:text-rose-600 p-1.5 rounded-md transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+
+              {!isReadOnly && (
+                <tr className="bg-slate-50/20">
+                  <td className="py-2.5 px-4">
+                    <input
+                      type="text"
+                      placeholder={lang === "en" ? "e.g. Cooking Gas / Electricity" : "Contoh: Gas Memasak / Bil Elektrik"}
+                      value={newOHB.nama}
+                      onChange={(e) => setNewOHB({ ...newOHB, nama: e.target.value })}
+                      onKeyDown={(e) => handleInputEnterKey(e)}
+                      className="w-full bg-white border border-slate-200 focus:border-blue-500 rounded-md px-2.5 py-1.5 font-medium outline-hidden text-xs"
+                    />
+                    <div className="mt-1 flex flex-wrap gap-1 items-center">
+                      <span className="text-[8px] text-slate-400 font-bold uppercase tracking-wider">{t.common.quickAdd}:</span>
+                      {presetsOHB.map((p) => (
+                        <button
+                          key={p.nama}
+                          type="button"
+                          onClick={() => setNewOHB({ nama: p.nama, kategori: p.kategori, asasAgihan: p.asasAgihan, stdKosPerUnit: p.stdKosPerUnit })}
+                          className="px-1.5 py-0.5 bg-slate-100 hover:bg-slate-200 text-slate-600 text-[9px] rounded cursor-pointer"
+                        >
+                          {p.nama.split(" ")[0]}
+                        </button>
+                      ))}
+                    </div>
+                  </td>
+                  <td className="py-2.5 px-3">
+                    <select
+                      value={newOHB.kategori}
+                      onChange={(e) => setNewOHB({ ...newOHB, kategori: e.target.value as OverheadCategory })}
+                      className="w-full bg-white border border-slate-200 rounded-md px-2 py-1.5 text-xs font-mono outline-hidden"
+                    >
+                      <option value="electricity">{lang === "en" ? "Electricity" : "Elektrik"}</option>
+                      <option value="water">{lang === "en" ? "Water" : "Air"}</option>
+                      <option value="gas">{lang === "en" ? "Gas" : "Gas"}</option>
+                      <option value="rental">{lang === "en" ? "Rental" : "Sewa"}</option>
+                      <option value="depreciation">{lang === "en" ? "Depreciation" : "Susut Nilai"}</option>
+                      <option value="other">{lang === "en" ? "Other" : "Lain-lain"}</option>
+                    </select>
+                  </td>
+                  <td className="py-2.5 px-3">
+                    <select
+                      value={newOHB.asasAgihan}
+                      onChange={(e) => setNewOHB({ ...newOHB, asasAgihan: e.target.value as OverheadAllocationBasis })}
+                      className="w-full bg-white border border-slate-200 rounded-md px-2 py-1.5 text-xs font-mono outline-hidden"
+                    >
+                      <option value="per_batch">{lang === "en" ? "Per Batch" : "Per Batch"}</option>
+                      <option value="per_unit">{lang === "en" ? "Per Unit" : "Seunit"}</option>
+                      <option value="per_hour">{lang === "en" ? "Per Labour Hr" : "Per Jam Buruh"}</option>
+                      <option value="fixed_weekly">{lang === "en" ? "Weekly Alloc" : "Agihan Mingguan"}</option>
+                    </select>
+                  </td>
+                  <td className="py-2.5 px-3 text-right">
+                    <DecimalNumberInput
+                      min={0}
+                      step="any"
+                      emptyWhenZero
+                      placeholder="10.00"
+                      value={newOHB.stdKosPerUnit}
+                      onChangeValue={(val) => setNewOHB({ ...newOHB, stdKosPerUnit: val })}
+                      onKeyDown={(e) => handleInputEnterKey(e, addOHB)}
+                      className="w-20 ml-auto bg-white border border-slate-200 rounded-md px-2 py-1.5 font-mono text-right tabular-nums text-xs outline-hidden"
+                    />
+                  </td>
+                  <td className="py-2.5 px-3 font-mono font-bold text-slate-400 text-right tabular-nums">
+                    {f(newOHB.stdKosPerUnit)}
+                  </td>
+                  <td className="py-2.5 px-4 text-center">
+                    <button
+                      type="button"
+                      onClick={addOHB}
+                      className="bg-emerald-600 hover:bg-emerald-700 text-white p-1.5 rounded-md shadow-xs cursor-pointer inline-flex items-center justify-center min-h-[34px] min-w-[34px]"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
 
       {/* SECTION 3: KOS TETAP MINGGUAN */}
       <div className="bg-white rounded-2xl border border-slate-100 shadow-xs overflow-hidden">
@@ -1730,6 +2580,7 @@ export default function StandardSheet({
                           key={p.nama}
                           type="button"
                           onClick={() => setNewOHT({
+                            ...newOHT,
                             nama: p.nama,
                             stdKosMingguan: p.stdKosMingguan
                           })}
@@ -1870,6 +2721,7 @@ export default function StandardSheet({
                     key={p.nama}
                     type="button"
                     onClick={() => setNewOHT({
+                      ...newOHT,
                       nama: p.nama,
                       stdKosMingguan: p.stdKosMingguan
                     })}

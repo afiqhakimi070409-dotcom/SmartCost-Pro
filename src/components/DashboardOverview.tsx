@@ -63,7 +63,8 @@ export default function DashboardOverview({
     stdSummary.jumlahKosBerubahSemangkuk
   );
   const costDiff = actSummary.jumlahKosBerubahSemangkuk - stdSummary.jumlahKosBerubahSemangkuk;
-  const isCostFavorable = costDiff <= 0.00001;
+  const isCostFavorable = costDiff < -0.00001;
+  const isCostNeutral = Math.abs(costDiff) <= 0.00001;
 
   const profitStatus = getProfitStatus(actSummary.untungBersihMingguan);
 
@@ -121,7 +122,7 @@ export default function DashboardOverview({
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              {lang === "en" ? "Unit product cost" : "Kos seunit produk"}
+              {lang === "en" ? "Product cost per unit" : "Kos seunit produk"}
             </span>
             <div className="w-8 h-8 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 flex items-center justify-center">
               <Layers className="w-4 h-4" />
@@ -313,7 +314,7 @@ export default function DashboardOverview({
             </div>
             <div className="text-[11px] text-sky-700 dark:text-sky-400 font-bold flex items-center gap-1.5 pt-3 border-t border-slate-200/60 dark:border-slate-700/60">
               <Target className="w-3.5 h-3.5 shrink-0" />
-              <span>{lang === "en" ? "Volume Attainment" : "Pencapaian Volum"}</span>
+              <span>{lang === "en" ? "Sales Quantity Attainment" : "Pencapaian Kuantiti Jualan"}</span>
             </div>
           </div>
 
@@ -328,36 +329,48 @@ export default function DashboardOverview({
                   className={`px-2.5 py-0.5 text-[10px] rounded-full font-mono font-bold uppercase shrink-0 ${
                     isCostFavorable
                       ? "bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300"
+                      : isCostNeutral
+                      ? "bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300"
                       : "bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300"
                   }`}
                 >
                   {isCostFavorable
                     ? lang === "en"
-                      ? "Favorable"
+                      ? "Favourable"
                       : "Menguntungkan"
+                    : isCostNeutral
+                    ? lang === "en"
+                      ? "On Budget"
+                      : "Menepati Bajet"
                     : lang === "en"
-                    ? "Unfavorable"
+                    ? "Unfavourable"
                     : "Tidak Menguntungkan"}
                 </span>
               </div>
               <p className="text-xs sm:text-[13px] text-slate-700 dark:text-slate-300 leading-relaxed">
                 {isCostFavorable
                   ? lang === "en"
-                    ? `Favorable cost variance achieved! Actual variable cost per ${unitLabel} is lower than budgeted standard.`
-                    : `Perbezaan kos menguntungkan! Kos berubah sebenar se-${unitLabel} lebih rendah daripada sasaran piawai.`
+                    ? `Favourable cost variance achieved! Actual variable cost per ${unitLabel} is lower than budgeted standard.`
+                    : `Varians kos menguntungkan! Kos berubah sebenar bagi setiap ${unitLabel} lebih rendah daripada kos piawai.`
+                  : isCostNeutral
+                  ? lang === "en"
+                    ? `Zero cost variance! Actual variable cost per ${unitLabel} matches the budgeted standard.`
+                    : `Tiada varians kos! Kos berubah sebenar bagi setiap ${unitLabel} menepati kos piawai.`
                   : lang === "en"
-                  ? `Unfavorable variance of ${f(Math.abs(costDiff))} per ${unitLabel} observed. Check raw ingredient and procurement rates.`
-                  : `Perbezaan kos tidak menguntungkan sebanyak ${f(Math.abs(costDiff))} se-${unitLabel} dikesan. Sila semak semula harga belian bahan mentah.`}
+                  ? `Unfavourable variance of ${f(Math.abs(costDiff))} per ${unitLabel} observed. Check raw ingredient and procurement rates.`
+                  : `Varians kos tidak menguntungkan sebanyak ${f(Math.abs(costDiff))} bagi setiap ${unitLabel} dikesan. Sila semak semula harga pembelian bahan mentah.`}
               </p>
             </div>
             <div
               className={`text-[11px] font-bold flex items-center gap-1.5 pt-3 border-t border-slate-200/60 dark:border-slate-700/60 ${
                 isCostFavorable
                   ? "text-emerald-700 dark:text-emerald-400"
+                  : isCostNeutral
+                  ? "text-amber-700 dark:text-amber-400"
                   : "text-rose-700 dark:text-rose-400"
               }`}
             >
-              {isCostFavorable ? (
+              {isCostFavorable || isCostNeutral ? (
                 <CheckCircle className="w-3.5 h-3.5 shrink-0" />
               ) : (
                 <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
@@ -365,8 +378,12 @@ export default function DashboardOverview({
               <span>
                 {isCostFavorable
                   ? lang === "en"
-                    ? "Favorable Status"
+                    ? "Favourable Status"
                     : "Status Menguntungkan"
+                  : isCostNeutral
+                  ? lang === "en"
+                    ? "On Budget Status"
+                    : "Menepati Bajet"
                   : lang === "en"
                   ? "Action Required"
                   : "Tindakan Diperlukan"}

@@ -13,6 +13,7 @@ import {
   Language,
   getTranslation,
   getStoredLanguage,
+  setStoredLanguage,
   getLocalizedRoleDef,
   formatLocalizedDate,
 } from "../utils/i18n";
@@ -65,7 +66,7 @@ export default function LoginScreen({
   defaultUsername,
   defaultPassword,
   systemLang,
-  onLanguageChange: _onLanguageChange,
+  onLanguageChange,
 }: LoginScreenProps) {
   const [lang, setLang] = useState<Language>(systemLang || getStoredLanguage());
   const t = getTranslation(lang);
@@ -73,6 +74,12 @@ export default function LoginScreen({
   useEffect(() => {
     setLang(systemLang || getStoredLanguage());
   }, [systemLang]);
+
+  const handleSelectLanguage = (nextLang: Language) => {
+    setLang(nextLang);
+    setStoredLanguage(nextLang);
+    onLanguageChange?.(nextLang);
+  };
 
   const [mode, setMode] = useState<"login" | "register">("login");
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
@@ -417,7 +424,7 @@ export default function LoginScreen({
     const password = loginPassword;
 
     if (!rawUser && !rawEmail) {
-      setError(lang === "en" ? "Please enter your username or email." : "Sila masukkan nama pengguna (username) atau emel anda.");
+      setError(lang === "en" ? "Please enter your username or email." : "Sila masukkan nama pengguna atau e-mel anda.");
       return;
     }
 
@@ -742,7 +749,7 @@ export default function LoginScreen({
       setError(
         lang === "en"
           ? "Username must be 3–64 characters and contain only letters, numbers, single spaces, dots (.), underscores (_), or hyphens (-)."
-          : "Nama pengguna mestilah 3–64 aksara dan hanya huruf, nombor, ruang tunggal, titik (.), garis bawah (_), atau sempang (-)."
+          : "Nama pengguna mestilah 3–64 aksara dan hanya boleh mengandungi huruf, nombor, jarak tunggal, titik (.), garis bawah (_) atau sempang (-)."
       );
       return;
     }
@@ -751,7 +758,7 @@ export default function LoginScreen({
       setError(
         lang === "en"
           ? "Please enter a valid email format or leave the email field empty."
-          : "Sila masukkan format emel yang sah atau biarkan ruangan emel kosong."
+          : "Sila masukkan format e-mel yang sah atau biarkan ruangan e-mel kosong."
       );
       return;
     }
@@ -857,7 +864,7 @@ export default function LoginScreen({
       setSuccess(
         lang === "en"
           ? `Account for '${newUser.companyName}' registered successfully! You can now log in using your username and password.`
-          : `Pendaftaran akaun untuk '${newUser.companyName}' berjaya! Anda kini boleh log masuk menggunakan username dan kata laluan anda.`
+          : `Pendaftaran akaun untuk '${newUser.companyName}' berjaya! Anda kini boleh log masuk menggunakan nama pengguna dan kata laluan anda.`
       );
     } catch (err: any) {
       console.error("[Registration Error]:", err);
@@ -886,7 +893,7 @@ export default function LoginScreen({
           setGoogleNotice(
             lang === "en"
               ? "Popup blocked by browser. Redirecting to Google Sign-In..."
-              : "Popup disekat oleh pelayar. Mengalihkan ke halaman Google Sign-In yang selamat..."
+              : "Tetingkap timbul disekat oleh pelayar. Mengalihkan ke halaman Google Sign-In yang selamat..."
           );
         },
       });
@@ -943,6 +950,38 @@ export default function LoginScreen({
       {/* Main Card Container */}
       <div className="w-full max-w-lg bg-white rounded-3xl shadow-2xl overflow-hidden p-5 sm:p-8 lg:p-10 flex flex-col justify-between relative z-10 border border-slate-100 animate-scaleIn">
         <div>
+          {/* Language Selector Bar */}
+          <div className="flex justify-end mb-2">
+            <div
+              className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-semibold"
+              role="group"
+              aria-label={t.common.languageSelect}
+            >
+              <button
+                type="button"
+                onClick={() => handleSelectLanguage("en")}
+                className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
+                  lang === "en"
+                    ? "bg-[#0b3c7a] text-white shadow-2xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                EN
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectLanguage("ms")}
+                className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
+                  lang === "ms"
+                    ? "bg-[#0b3c7a] text-white shadow-2xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                BM
+              </button>
+            </div>
+          </div>
+
           {/* Official Logo Header */}
           <div className="flex justify-center mb-3 mt-1">
             <div
@@ -1264,14 +1303,14 @@ export default function LoginScreen({
 
                 {/* Direct Alternative / Fallback to Redirect */}
                 <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-500">
-                  <span>{lang === "en" ? "Popup blocked by browser?" : "Popup disekat oleh pelayar?"}</span>
+                  <span>{lang === "en" ? "Popup blocked by browser?" : "Tetingkap timbul disekat oleh pelayar?"}</span>
                   <button
                     type="button"
                     onClick={() => handleGoogleSignIn(true)}
                     disabled={isProcessingGoogle}
                     className="text-[#0b3c7a] hover:text-blue-900 font-bold hover:underline cursor-pointer disabled:opacity-50"
                   >
-                    {lang === "en" ? "Sign in via Redirect" : "Log Masuk cara Redirect"}
+                    {lang === "en" ? "Sign in via Redirect" : "Log Masuk secara Alihan"}
                   </button>
                 </div>
               </div>
@@ -1428,7 +1467,7 @@ export default function LoginScreen({
                 <p className="text-[10px] text-slate-400 mt-1 italic">
                   {lang === "en" 
                     ? "Email is optional. You can fully use SmartCost with username only." 
-                    : "Emel adalah pilihan. Anda boleh menggunakan SmartCost sepenuhnya dengan Username sahaja."}
+                    : "E-mel adalah pilihan. Anda boleh menggunakan SmartCost sepenuhnya dengan nama pengguna sahaja."}
                 </p>
               </div>
 
@@ -1547,14 +1586,14 @@ export default function LoginScreen({
                 </button>
 
                 <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-500">
-                  <span>{lang === "en" ? "Popup blocked by browser?" : "Popup disekat oleh pelayar?"}</span>
+                  <span>{lang === "en" ? "Popup blocked by browser?" : "Tetingkap timbul disekat oleh pelayar?"}</span>
                   <button
                     type="button"
                     onClick={() => handleGoogleSignIn(true)}
                     disabled={isProcessingGoogle}
                     className="text-emerald-700 hover:text-emerald-900 font-bold hover:underline cursor-pointer disabled:opacity-50"
                   >
-                    {lang === "en" ? "Register via Redirect" : "Daftar cara Redirect"}
+                    {lang === "en" ? "Register via Redirect" : "Daftar secara Alihan"}
                   </button>
                 </div>
               </div>
@@ -1596,7 +1635,7 @@ export default function LoginScreen({
                   <p className="text-xs text-slate-500 mt-0.5">
                     {lang === "en"
                       ? `Email '${loginEmail}' has ${selectableAccounts.length} accessible databases. Select one to proceed:`
-                      : `Emel '${loginEmail}' mempunyai ${selectableAccounts.length} pangkalan data aktif. Sila pilih:`}
+                      : `E-mel '${loginEmail}' mempunyai ${selectableAccounts.length} pangkalan data aktif. Sila pilih:`}
                   </p>
                 </div>
               </div>
@@ -1675,7 +1714,7 @@ export default function LoginScreen({
                     }}
                     className="px-4 py-2 bg-[#0b3c7a] hover:bg-[#082d5a] text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all shadow-xs cursor-pointer shrink-0"
                   >
-                    <span>{lang === "en" ? "Open Database" : "Buka Database"}</span>
+                    <span>{lang === "en" ? "Open Database" : "Buka Pangkalan Data"}</span>
                     <span>&rarr;</span>
                   </button>
                 </div>

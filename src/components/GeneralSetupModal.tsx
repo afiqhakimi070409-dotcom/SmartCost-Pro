@@ -163,10 +163,10 @@ export default function GeneralSetupModal({
           <div className="flex items-center gap-2">
             <span className="w-2.5 h-2.5 rounded-full bg-cyan-400"></span>
             <span className="font-bold text-xs tracking-wide">
-              {isEn ? "General Setup" : "Tetapan Umum"}
+              {isEn ? "General Settings" : "Tetapan Umum"}
             </span>
             <span className="text-[10px] text-cyan-200 bg-[#061830] px-2 py-0.5 rounded border border-cyan-400/30">
-              {formData.companyName || "SMARTCOST"}
+              {formData.companyName || "SmartCost"}
             </span>
           </div>
           <button
@@ -750,7 +750,7 @@ export default function GeneralSetupModal({
               <p className="text-slate-600 dark:text-slate-400 text-xs">
                 {isEn
                   ? "Configure standard cost decimals, batch calculation rules, and fiscal closing month."
-                  : "Tetapkan perpuluhan kos standard, peraturan pengiraan kelompok, dan bulan penutupan fiskal."}
+                  : "Tetapkan perpuluhan kos piawai, peraturan pengiraan batch, dan bulan penutupan fiskal."}
               </p>
               <div className="space-y-2 pt-2">
                 <label className="flex items-center gap-2 cursor-pointer">
@@ -758,7 +758,7 @@ export default function GeneralSetupModal({
                   <span>
                     {isEn
                       ? "Enforce strict 2-decimal formatting for currency amounts (e.g. 1,250.00)"
-                      : "Kuatkuasakan format 2 titik perpuluhan yang tepat bagi jumlah mata wang (cth. 1,250.00)"}
+                      : "Kuat kuasakan format 2 titik perpuluhan yang tepat bagi jumlah mata wang (cth. 1,250.00)"}
                   </span>
                 </label>
                 <label className="flex items-center gap-2 cursor-pointer">
@@ -766,7 +766,7 @@ export default function GeneralSetupModal({
                   <span>
                     {isEn
                       ? "Lock recipe standard cost modifications to System Administrator"
-                      : "Kunci pengubahsuaian kos standard resipi hanya untuk Pentadbir Sistem"}
+                      : "Kunci pengubahsuaian kos piawai resipi hanya untuk Pentadbir Sistem"}
                   </span>
                 </label>
                 <label className="flex items-center gap-2 cursor-pointer">
@@ -774,7 +774,7 @@ export default function GeneralSetupModal({
                   <span>
                     {isEn
                       ? "Separate production batch quantity from retail sales units"
-                      : "Asingkan kuantiti kelompok pengeluaran daripada unit jualan runcit"}
+                      : "Asingkan kuantiti batch pengeluaran daripada unit jualan runcit"}
                   </span>
                 </label>
               </div>
@@ -789,7 +789,7 @@ export default function GeneralSetupModal({
               <p className="text-slate-600 dark:text-slate-400 text-xs">
                 {isEn
                   ? "Standard Valuation: Standard Costing / Weighted Average Cost (WAC)."
-                  : "Penilaian Piawai: Pengekosan Standard / Kos Purata Berwajaran (WAC)."}
+                  : "Penilaian Piawai: Pengekosan Piawai / Kos Purata Berwajaran (WAC)."}
               </p>
               <div className="p-3 bg-blue-50 dark:bg-sky-950/40 rounded border border-blue-200 dark:border-sky-800 text-xs">
                 {isEn ? (
@@ -798,7 +798,7 @@ export default function GeneralSetupModal({
                   </>
                 ) : (
                   <>
-                    Kaedah semasa ditetapkan kepada <strong>Pengekosan Standard &amp; Kelompok Pengeluaran</strong> mengikut piawaian Perakaunan Kos PKS.
+                    Kaedah semasa ditetapkan kepada <strong>Pengekosan Piawai &amp; Kos Berasaskan Batch</strong> mengikut piawaian Perakaunan Kos PKS.
                   </>
                 )}
               </div>
@@ -813,7 +813,7 @@ export default function GeneralSetupModal({
               <p className="text-slate-600 dark:text-slate-400 text-xs">
                 {isEn
                   ? "Headers on PDF variance statements, quotation sheets, and cost cards will print the company name and SST/Registration No. above."
-                  : "Kepala pada penyata varians PDF, lembaran sebut harga, dan kad kos akan mencetak nama syarikat serta No. Daftar/SST di atas."}
+                  : "Kepala pada penyata varians PDF, helaian sebut harga, dan kad kos akan mencetak nama syarikat serta No. Daftar/SST di atas."}
               </p>
             </div>
           )}

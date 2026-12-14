@@ -1300,7 +1300,7 @@ export default function SettingsSheet({
                   {/* 10. Email Address */}
                   <div className="space-y-1.5">
                     <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                      {currentLang === "en" ? "Email Address" : "Alamat Emel"} <span className="text-rose-500">*</span>
+                      {currentLang === "en" ? "Email Address" : "Alamat E-mel"} <span className="text-rose-500">*</span>
                     </label>
                     <div className="relative">
                       <span className="absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400">
@@ -1454,7 +1454,7 @@ export default function SettingsSheet({
           <div className="space-y-6">
             {renderSubpageHeader(
               t.settings.categories?.accountProfile || "AKAUN & PROFIL",
-              t.settings.items?.generalSetup || "Persediaan Umum",
+              t.settings.items?.generalSetup || "Tetapan Umum",
               t.settings.items?.generalSetupDesc || "Tempoh perakaunan, SST / GST dan tetapan cukai syarikat"
             )}
             <GeneralSetupModal
@@ -1504,7 +1504,7 @@ export default function SettingsSheet({
                     {currentLang === "en" ? "Contact Details" : "Maklumat Perhubungan"}
                   </span>
                   <p className="font-medium text-slate-700 dark:text-slate-300 mt-1">
-                    Tel: {localConfig.generalSetup?.phone1 || "07-2345678"} | {currentLang === "en" ? "Email" : "Emel"}: {localConfig.generalSetup?.email || "info@smartcost.my"}
+                    Tel: {localConfig.generalSetup?.phone1 || "07-2345678"} | {currentLang === "en" ? "Email" : "E-mel"}: {localConfig.generalSetup?.email || "info@smartcost.my"}
                   </p>
                 </div>
               </div>
@@ -1515,7 +1515,7 @@ export default function SettingsSheet({
                   className="px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 rounded-xl text-xs font-semibold flex items-center gap-2 cursor-pointer"
                 >
                   <Building className="w-4 h-4 text-[#0b3c7a] dark:text-sky-400" />
-                  <span>{currentLang === "en" ? "Edit Business Profile" : "Kemaskini Maklumat Syarikat"}</span>
+                  <span>{currentLang === "en" ? "Edit Business Profile" : "Kemas Kini Maklumat Syarikat"}</span>
                 </button>
               </div>
             </div>
@@ -1553,7 +1553,7 @@ export default function SettingsSheet({
                 </div>
                 <div>
                   <span className="text-slate-400 font-medium block">
-                    {currentLang === "en" ? "Email / Contact" : "Emel / Hubungan"}
+                    {currentLang === "en" ? "Email / Contact" : "E-mel / Hubungan"}
                   </span>
                   <span className="font-mono font-bold text-slate-800 dark:text-slate-200 mt-1 block">
                     {currentUser?.email || "admin@smartcost.my"}
@@ -1841,7 +1841,7 @@ export default function SettingsSheet({
                           : u.category === "mass"
                             ? "jisim"
                             : u.category === "volume"
-                              ? "isipadu"
+                              ? "isi padu"
                               : u.category === "length"
                                 ? "panjang"
                                 : "kiraan";
@@ -1914,7 +1914,7 @@ export default function SettingsSheet({
             {renderSubpageHeader(
               t.settings.categories?.costingConfig || "KONFIGURASI PENGEKOSAN",
               t.settings.items?.standardCostSettings || "Tetapan Kos Piawai",
-              t.settings.items?.standardCostSettingsDesc || "Asas kiraan bahan mentah langsung, upah langsung dan overhed"
+              t.settings.items?.standardCostSettingsDesc || "Asas kiraan bahan langsung, buruh langsung dan overhed"
             )}
             <form onSubmit={handleSaveConfig} className="bg-white dark:bg-[#061830] rounded-2xl border border-slate-200 dark:border-slate-800 p-6 space-y-5 shadow-xs">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
@@ -1948,7 +1948,7 @@ export default function SettingsSheet({
                 </div>
                 <div className="space-y-1.5">
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    {currentLang === "en" ? "Standard Production Batch Target" : "Sasaran Kuantiti Pengeluaran Piawai (Kelompok)"}
+                    {currentLang === "en" ? "Standard Production Batch Target" : "Sasaran Kuantiti Pengeluaran Piawai (Batch)"}
                   </label>
                   <DecimalNumberInput
                     min={0.01}
@@ -2003,7 +2003,7 @@ export default function SettingsSheet({
             {renderSubpageHeader(
               t.settings.categories?.costingConfig || "KONFIGURASI PENGEKOSAN",
               t.settings.items?.actualCostSettings || "Tetapan Kos Sebenar",
-              t.settings.items?.actualCostSettingsDesc || "Pantau kos sebenar mingguan dan analisa perbezaan varians"
+              t.settings.items?.actualCostSettingsDesc || "Pantau kos sebenar mingguan dan analisis varians"
             )}
             <form onSubmit={handleSaveConfig} className="bg-white dark:bg-[#061830] rounded-2xl border border-slate-200 dark:border-slate-800 p-6 space-y-5 shadow-xs">
               <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
@@ -2037,7 +2037,7 @@ export default function SettingsSheet({
                 </div>
                 <div className="space-y-1.5">
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    {currentLang === "en" ? "Actual Production Batch Quantity" : "Kuantiti Pengeluaran Sebenar (Kelompok)"}
+                    {currentLang === "en" ? "Actual Production Batch Quantity" : "Kuantiti Pengeluaran Sebenar (Batch)"}
                   </label>
                   <DecimalNumberInput
                     min={0.01}
@@ -2190,7 +2190,7 @@ export default function SettingsSheet({
                     {t.settings.costingBepMethodLabel}
                   </span>
                   <span className="font-bold text-slate-900 dark:text-white text-base block">
-                    {currentLang === "en" ? "Fixed Costs ÷ Contribution Margin" : "Kos Tetap ÷ Margin Caruman"}
+                    {currentLang === "en" ? "Fixed Costs ÷ Contribution Margin" : "Kos Tetap ÷ Margin Sumbangan"}
                   </span>
                   <p className="text-[11px] text-slate-500 mt-0.5">
                     {currentLang === "en"
@@ -2359,7 +2359,7 @@ export default function SettingsSheet({
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                       {currentLang === "en"
                         ? "Protect your Admin or Developer account with a 6-digit TOTP Authenticator app."
-                        : "Lindungi akaun Pentadbir atau Pembangun anda dengan kod 6-digit aplikasi Authenticator (TOTP)."}
+                        : "Lindungi akaun Pentadbir atau Pembangun anda dengan kod 6 digit aplikasi Authenticator (TOTP)."}
                     </p>
                   </div>
                   <span
@@ -2425,7 +2425,7 @@ export default function SettingsSheet({
                         maxLength={6}
                         value={twoFaCodeInput}
                         onChange={(e) => setTwoFaCodeInput(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                        placeholder={currentLang === "en" ? "Enter 6-digit code" : "Kod 6-digit"}
+                        placeholder={currentLang === "en" ? "Enter 6-digit code" : "Kod 6 digit"}
                         className="px-3.5 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-mono font-bold tracking-widest text-slate-900 dark:text-white"
                       />
                       <button
@@ -2456,7 +2456,7 @@ export default function SettingsSheet({
                     <p className="text-xs text-slate-600 dark:text-slate-400">
                       {currentLang === "en"
                         ? "To disable 2FA, enter your current password or current 6-digit Authenticator code."
-                        : "Untuk menyahaktifkan 2FA, masukkan kata laluan semasa atau kod 6-digit Authenticator."}
+                        : "Untuk menyahaktifkan 2FA, masukkan kata laluan semasa atau kod 6 digit Authenticator."}
                     </p>
                     <div className="flex flex-col sm:flex-row gap-2">
                       <input
@@ -2472,7 +2472,7 @@ export default function SettingsSheet({
                         maxLength={6}
                         value={twoFaCodeInput}
                         onChange={(e) => setTwoFaCodeInput(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                        placeholder={currentLang === "en" ? "or 6-digit code" : "atau kod 6-digit"}
+                        placeholder={currentLang === "en" ? "or 6-digit code" : "atau kod 6 digit"}
                         className="px-3.5 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-mono text-slate-900 dark:text-white"
                       />
                       <button
@@ -2964,7 +2964,7 @@ export default function SettingsSheet({
               </div>
               <div className="min-w-0">
                 <span className="font-semibold text-sm text-slate-800 dark:text-slate-100 block group-hover:text-[#0b3c7a] dark:group-hover:text-sky-300 transition-colors">
-                  {t.settings.items?.generalSetup || "Persediaan Umum"}
+                  {t.settings.items?.generalSetup || "Tetapan Umum"}
                 </span>
                 <span className="text-xs text-slate-500 dark:text-slate-400 truncate block">
                   {t.settings.items?.generalSetupDesc || "Tempoh perakaunan, SST / GST dan tetapan cukai"}
@@ -3499,7 +3499,7 @@ export default function SettingsSheet({
               </div>
               <div className="min-w-0">
                 <span className="font-semibold text-sm text-slate-800 dark:text-slate-100 block group-hover:text-[#0b3c7a] dark:group-hover:text-sky-300 transition-colors">
-                  {t.settings.items?.aboutUs || "About Us"}
+                  {t.settings.items?.aboutUs || (currentLang === "en" ? "About Us" : "Tentang Kami")}
                 </span>
                 <span className="text-xs text-slate-500 dark:text-slate-400 truncate block">
                   {t.settings.items?.aboutUsDesc || "Lawati laman web rasmi SmartCost (smartcostwebsites.smartcost.workers.dev)"}
@@ -3612,7 +3612,7 @@ export default function SettingsSheet({
                     {t.settings.items?.developerDiagnostics || "Diagnostik Sistem & Kawalan Keselamatan"}
                   </span>
                   <span className="text-xs text-slate-500 dark:text-slate-400 truncate block">
-                    {t.settings.items?.developerDiagnosticsDesc || "Peraturan keselamatan Firestore, perlindungan hapus kekal dan integriti skema"}
+                    {t.settings.items?.developerDiagnosticsDesc || "Peraturan keselamatan Firestore, perlindungan padam kekal dan integriti skema"}
                   </span>
                 </div>
               </div>

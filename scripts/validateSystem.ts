@@ -11,10 +11,27 @@ import {
   kiraProfitMargin,
   kiraMarkup,
   kiraAnalisisBEP,
+  calculateBatchMaterialUnitCost,
+  calculateCrewLaborCost,
+  resolveStandardMaterialBatchCost,
+  resolveStandardLaborEntry,
+  analisisVariansOverheadBerubah,
+  analisisVariansOverheadTetap,
+  kiraPenyataKewangan,
+  getVarianceCode,
+  roundToPrecision,
+  formatCurrencyRM,
+  decAdd,
+  decSub,
 } from "../src/utils/costCalculations.ts";
 import { validateBackupContent } from "../src/utils/adminBackup.ts";
 import { getStoredTheme, THEME_STORAGE_KEY } from "../src/utils/theme.ts";
-import { getTranslation } from "../src/utils/i18n.ts";
+import { getTranslation, formatLocalizedDate } from "../src/utils/i18n.ts";
+import {
+  buildSafeBusinessContextBlock,
+  validateMrCostOutput,
+  getOutputBoundaryReplacementText,
+} from "../src/utils/mrCostPrivacy.ts";
 import {
   hashPassword,
   verifyPassword,
@@ -385,7 +402,7 @@ const crossUnitVariance = analisisVariansBahan(1, crossUnitBahan);
 assert(Math.abs(crossUnitVariance[0].variansJumlah) < 0.001, "Cross-unit variance: 1 kg std vs 1000 g actual yields 0 variance");
 assert(Math.abs(crossUnitVariance[0].variansPenggunaan) < 0.001, "Usage variance for 1 kg std vs 1000 g actual is 0");
 
-// Standard: 8 hours @ RM10.00, Actual: 9 hours @ RM10.00 -> Variance = +1 hr / +RM10.00
+// Standard: 8 hours @ RM10.00, Actual: 9 hours @ RM10.00 -> Variance = Standard (8h) - Actual (9h) = -1 hr = -RM10.00 (Unfavourable)
 const laborOvertime: BuruhLangsung[] = [
   {
     id: "bl-ot-1",
@@ -399,7 +416,8 @@ const laborOvertime: BuruhLangsung[] = [
   },
 ];
 const laborOtVariance = analisisVariansBuruh(1, laborOvertime);
-assert(Math.abs(laborOtVariance[0].variansKecekapan - 10.00) < 0.001, "Labour variance for 8 hr std vs 9 hr actual is +RM 10.00 (Unfavorable)");
+assert(Math.abs(laborOtVariance[0].variansKecekapan - (-10.00)) < 0.001, "Labour variance for 8 hr std vs 9 hr actual is -RM 10.00 (Unfavourable)");
+assert(laborOtVariance[0].keadaanKecekapan === "U", "Labour efficiency status for 8 hr std vs 9 hr actual is 'U'");
 // 9. Dual-Theme System & Token Architecture
 console.log("\nTest 9: Dual-Theme System & Token Architecture");
 assert(THEME_STORAGE_KEY === "smartcost_theme_preference", "Theme storage key is correctly standardized to 'smartcost_theme_preference'");
@@ -482,6 +500,377 @@ if (devLookup) {
   assert(devLookup.role === "developer", "Developer account has verified 'developer' role");
   assert(devLookup.dbKey === "pengekosan_dev_sandbox_db", "Developer account isolated to dedicated sandbox database");
 }
+
+// ---------------------------------------------------------------------------
+// TEST A: Batch-Based Raw Material Costing (Kangkung Celup & Multi-Ingredient)
+// ---------------------------------------------------------------------------
+console.log("\nTest A: Batch-Based Raw Material Costing");
+const kangkungBatch = calculateBatchMaterialUnitCost(2, 10.0, 100);
+assert(Math.abs(kangkungBatch.costPerPurchaseUnit - 5.0) < 1e-6, `Kangkung 2 kg @ RM10 -> RM5.00/kg (got ${kangkungBatch.costPerPurchaseUnit})`);
+assert(Math.abs(kangkungBatch.costPerProductUnit - 0.1) < 1e-6, `Kangkung RM10 / 100 bowls -> RM0.10/bowl (got ${kangkungBatch.costPerProductUnit})`);
+
+const batchConfigStd: KonfigurasiSistem = {
+  ...testConfig,
+  namaProduk: "Kangkung Celup",
+  unitProduk: "mangkuk",
+  unitPengeluaran: "mangkuk",
+  kuantitiPengeluaranPiawai: 100,
+  kuantitiPengeluaranSebenar: 100,
+  sasaranKuantitiStandard: 100,
+  kuantitiSebenarDijual: 100,
+  hargaJualanStandard: 5.0,
+  hargaJualanSebenar: 5.0,
+};
+const multiIngredients: BahanMentah[] = [
+  {
+    id: "bm-kangkung",
+    nama: "Kangkung",
+    unit: "kg",
+    entryMode: "batch_total",
+    stdBelianKuantiti: 2,
+    stdJumlahHarga: 10.0,
+    stdKuantitiPerUnit: 2,
+    stdHargaPerUnit: 5.0,
+    sebenarBelianKuantiti: 2,
+    sebenarJumlahHarga: 10.0,
+    sebenarKuantitiJumlah: 2,
+    sebenarHargaPerUnit: 5.0,
+  },
+  {
+    id: "bm-sotong",
+    nama: "Sotong & Kuah",
+    unit: "kg",
+    entryMode: "batch_total",
+    stdBelianKuantiti: 5,
+    stdJumlahHarga: 100.0,
+    stdKuantitiPerUnit: 5,
+    stdHargaPerUnit: 20.0,
+    sebenarBelianKuantiti: 5,
+    sebenarJumlahHarga: 100.0,
+    sebenarKuantitiJumlah: 5,
+    sebenarHargaPerUnit: 20.0,
+  },
+];
+const resolvedKangkungStd = resolveStandardMaterialBatchCost(multiIngredients[0]);
+assert(Math.abs(resolvedKangkungStd.unitPrice - 5.0) < 1e-6, "resolveStandardMaterialBatchCost computes RM 5.00/kg");
+assert(Math.abs(resolvedKangkungStd.batchCost - 10.0) < 1e-6, "resolveStandardMaterialBatchCost computes batch cost RM 10.00");
+const stdBatchSummary = kiraRingkasanKosStandard(batchConfigStd, multiIngredients, [], [], []);
+assert(Math.abs(stdBatchSummary.kosBahanKelompok - 110.0) < 1e-6, `Multi-ingredient batch material total = RM 110.00 (got ${stdBatchSummary.kosBahanKelompok})`);
+assert(Math.abs(stdBatchSummary.bahanMentahSemangkuk - 1.1) < 1e-6, `Multi-ingredient unit cost = RM 1.10/bowl (got ${stdBatchSummary.bahanMentahSemangkuk})`);
+
+// ---------------------------------------------------------------------------
+// TEST B: Crew / Daily Wage Labour Costing
+// ---------------------------------------------------------------------------
+console.log("\nTest B: Crew / Daily Wage Labour Costing (No Double Multiplication)");
+const crewCalc = calculateCrewLaborCost(3, 70, 8, 1);
+assert(Math.abs(crewCalc.totalCost - 210.0) < 1e-6, `Crew cost: 3 × RM70 × 1 day = RM 210.00 (got ${crewCalc.totalCost})`);
+assert(Math.abs(crewCalc.totalHours - 24.0) < 1e-6, `Crew hours: 3 × 8 hrs × 1 day = 24 hrs (got ${crewCalc.totalHours})`);
+assert(Math.abs(crewCalc.effectiveHourlyRate - 8.75) < 1e-6, `Effective hourly rate: 210 / 24 = RM 8.75/hr (got ${crewCalc.effectiveHourlyRate})`);
+assert(crewCalc.totalCost !== 1680, "Crew cost does NOT double-multiply daily wage by hours (not 1680)");
+
+const crewLaborEntry: BuruhLangsung[] = [
+  {
+    id: "bl-crew-1",
+    nama: "Kru Dapur",
+    modKira: "pekerja_harian",
+    stdBilanganPekerja: 3,
+    stdUpahHarian: 70,
+    stdJamSehari: 8,
+    stdBilanganHari: 1,
+    stdJamPerUnit: 24,
+    stdKadarPerJam: 8.75,
+    sebenarBilanganPekerja: 3,
+    sebenarUpahHarian: 70,
+    sebenarJamSehari: 8,
+    sebenarBilanganHari: 1,
+    sebenarJamJumlah: 24,
+    sebenarKadarPerJam: 8.75,
+  },
+];
+const resolvedCrewEntry = resolveStandardLaborEntry(crewLaborEntry[0]);
+assert(Math.abs(resolvedCrewEntry.totalCost - 210.0) < 1e-6, "resolveStandardLaborEntry matches RM 210.00");
+const stdCrewSummary = kiraRingkasanKosStandard(batchConfigStd, [], crewLaborEntry, [], []);
+assert(Math.abs(stdCrewSummary.buruhLangsungSemangkuk - 2.1) < 1e-6, `Crew unit cost over 100 bowls = RM 2.10/bowl (got ${stdCrewSummary.buruhLangsungSemangkuk})`);
+
+// ---------------------------------------------------------------------------
+// TEST C: Actual Output Differs From Standard Output & Full Internal Precision
+// ---------------------------------------------------------------------------
+console.log("\nTest C: Actual Output Differs From Standard Output (Std 100 vs Act 90)");
+const actDiffOutputConfig: KonfigurasiSistem = {
+  ...batchConfigStd,
+  kuantitiPengeluaranPiawai: 100,
+  kuantitiPengeluaranSebenar: 90,
+  kuantitiSebenarDijual: 90,
+};
+const actDiffSummary = kiraRingkasanKosSebenar(actDiffOutputConfig, multiIngredients, [], [], []);
+const expectedUnitMat = 110 / 90; // 1.2222222222...
+assert(Math.abs(actDiffSummary.kuantitiKelompok - 90) < 1e-6, `Actual batch output respects 90 bowls (got ${actDiffSummary.kuantitiKelompok})`);
+assert(Math.abs(actDiffSummary.bahanMentahSemangkuk - expectedUnitMat) < 1e-6, `Actual unit cost preserves full precision 110/90 = ${actDiffSummary.bahanMentahSemangkuk}`);
+assert(actDiffSummary.bahanMentahSemangkuk > 1.222, "Actual unit cost is NOT prematurely rounded to 1.22");
+assert(formatCurrencyRM(actDiffSummary.bahanMentahSemangkuk) === "RM 1.22", `Display formatting rounds cleanly to 'RM 1.22' (got '${formatCurrencyRM(actDiffSummary.bahanMentahSemangkuk)}')`);
+assert(Math.abs(actDiffSummary.jumlahKosBerubahMingguan - 110.0) < 1e-4, `Multiplying back by 90 yields RM 110.00 without rounding drift (got ${actDiffSummary.jumlahKosBerubahMingguan})`);
+
+// ---------------------------------------------------------------------------
+// TEST D: Break-Even Point (BEP) Extended Edge Cases
+// ---------------------------------------------------------------------------
+console.log("\nTest D: Break-Even Point (BEP) Whole-Unit Ceiling, Zero FC & Unattainable Cases");
+const bepExact = kiraAnalisisBEP(400, 10, 6, 150);
+assert(bepExact.isAttainable === true && Math.abs(bepExact.marginCarumanMangkuk - 4) < 1e-6, "FC=400, P=10, V=6 -> CM=4");
+assert(bepExact.bepMangkuk === 100 && Math.abs(bepExact.bepRM - 1000) < 1e-6, `Exact BEP: 100 units, RM 1,000 (got ${bepExact.bepMangkuk} units, RM ${bepExact.bepRM})`);
+
+const bepCeil = kiraAnalisisBEP(100, 10, 7, 50); // CM = 3, 100/3 = 33.333... -> ceil = 34
+assert(bepCeil.bepMangkuk === 34 && Math.abs(bepCeil.bepRM - 340) < 1e-6, `Fractional BEP rounds UP: 100/3 -> 34 units, RM 340 (got ${bepCeil.bepMangkuk} units, RM ${bepCeil.bepRM})`);
+
+const bepZeroFc = kiraAnalisisBEP(0, 10, 6, 50);
+assert(bepZeroFc.isAttainable === true && bepZeroFc.bepMangkuk === 0 && bepZeroFc.bepRM === 0, "Zero FC with CM > 0 gives BEP = 0 units, RM 0");
+
+const bepZeroCm = kiraAnalisisBEP(400, 6, 6, 50);
+assert(bepZeroCm.isAttainable === false && bepZeroCm.status === "zero_margin" && bepZeroCm.bepMangkuk === 0, "P=6, V=6 gives unattainable 'zero_margin'");
+
+const bepNegCm = kiraAnalisisBEP(400, 5, 6, 50);
+assert(bepNegCm.isAttainable === false && bepNegCm.status === "negative_margin" && bepNegCm.bepMangkuk === 0, "P=5, V=6 gives unattainable 'negative_margin'");
+
+// ---------------------------------------------------------------------------
+// TEST E: Variance Direction & Sign Convention (Standard - Actual)
+// ---------------------------------------------------------------------------
+console.log("\nTest E: Variance Sign Convention (Standard - Actual => +F / -U / 0Z)");
+const varUnfav = 500 - 550;
+assert(varUnfav === -50 && getVarianceCode(varUnfav) === "U", `Std 500 vs Act 550 => -50 ('U')`);
+const varFav = 500 - 450;
+assert(varFav === 50 && getVarianceCode(varFav) === "F", `Std 500 vs Act 450 => +50 ('F')`);
+const varZero = 500 - 500;
+assert(varZero === 0 && getVarianceCode(varZero) === "Z", `Std 500 vs Act 500 => 0 ('Z')`);
+
+// Sub-variance reconciliation: MPV + MQV === DMV, LRV + LEV === DLV
+const matVarTestItems: BahanMentah[] = [
+  {
+    id: "bm-var-1",
+    nama: "Mi Kuning",
+    unit: "kg",
+    stdKuantitiPerUnit: 10, // per 100 bowls = 0.1 kg/bowl
+    stdHargaPerUnit: 5.0,
+    sebenarKuantitiJumlah: 12, // per 90 bowls
+    sebenarHargaPerUnit: 5.5,
+  },
+];
+const matVarRes = analisisVariansBahan(90, matVarTestItems, 100, 90);
+assert(Math.abs((matVarRes[0].variansHarga + matVarRes[0].variansPenggunaan) - matVarRes[0].variansJumlah) < 1e-6, "MPV + MQV === DMV");
+assert(matVarRes[0].keadaanJumlah === "U" && matVarRes[0].variansJumlah < 0, `Higher qty & price yields negative Unfavourable material variance (${matVarRes[0].variansJumlah})`);
+
+const labVarTestItems: BuruhLangsung[] = [
+  {
+    id: "bl-var-1",
+    nama: "Tukang Masak",
+    unitMasa: "jam",
+    stdJamPerUnit: 10, // per 100 bowls
+    stdKadarPerJam: 12.0,
+    sebenarJamJumlah: 8, // per 90 bowls (faster)
+    sebenarKadarPerJam: 11.0, // lower rate
+  },
+];
+const labVarRes = analisisVariansBuruh(90, labVarTestItems, 100, 90);
+assert(Math.abs((labVarRes[0].variansKadar + labVarRes[0].variansKecekapan) - labVarRes[0].variansJumlah) < 1e-6, "LRV + LEV === DLV");
+assert(labVarRes[0].keadaanJumlah === "F" && labVarRes[0].variansJumlah > 0, `Lower hours & rate yields positive Favourable labour variance (${labVarRes[0].variansJumlah})`);
+
+// ---------------------------------------------------------------------------
+// TEST F: Financial Statement Reconciliation, MOH Allocation & Guardrails
+// ---------------------------------------------------------------------------
+console.log("\nTest F: Financial Statement Reconciliation, MOH Allocation & Edge-Case Guards");
+const mohBerubahTest: OverheadBerubah[] = [
+  {
+    id: "oh-elec",
+    nama: "Elektrik Dapur",
+    kategori: "electricity",
+    asasAgihan: "per_batch",
+    pengelasan: "manufacturing",
+    stdKosPerUnit: 30.0,
+    sebenarKosJumlah: 36.0,
+  },
+  {
+    id: "oh-pack",
+    nama: "Mangkuk & Sudu",
+    kategori: "other",
+    asasAgihan: "per_unit",
+    pengelasan: "manufacturing",
+    stdKosPerUnit: 0.25,
+    sebenarKosJumlah: 0.30,
+  },
+  {
+    id: "oh-gas-hr",
+    nama: "Gas Memasak",
+    kategori: "gas",
+    asasAgihan: "per_hour",
+    pengelasan: "manufacturing",
+    stdKosPerUnit: 1.5, // RM 1.50 per labour hour
+    sebenarKosJumlah: 1.5,
+  },
+];
+const mohTetapTest: OverheadTetap[] = [
+  {
+    id: "fx-sewa-kilang",
+    nama: "Sewa Dapur Pengeluaran",
+    kategori: "rental",
+    asasAgihan: "fixed_weekly",
+    pengelasan: "manufacturing",
+    stdKosMingguan: 120.0,
+    sebenarKosJumlah: 120.0,
+  },
+  {
+    id: "fx-admin",
+    nama: "Pemasaran & Pentadbiran",
+    kategori: "other",
+    asasAgihan: "fixed_weekly",
+    pengelasan: "operating",
+    stdKosMingguan: 80.0,
+    sebenarKosJumlah: 95.0,
+  },
+];
+
+const stmtConfig: KonfigurasiSistem = {
+  ...batchConfigStd,
+  kuantitiPengeluaranPiawai: 100,
+  kuantitiPengeluaranSebenar: 90,
+  sasaranKuantitiStandard: 100,
+  kuantitiSebenarDijual: 90,
+  hargaJualanStandard: 7.0,
+  hargaJualanSebenar: 7.0,
+};
+
+const stmt = kiraPenyataKewangan(stmtConfig, multiIngredients, crewLaborEntry, mohBerubahTest, mohTetapTest);
+
+// Standard MOH check: 30 (per_batch) + 0.25*100 (25, per_unit) + 1.5*24 (36, per_hour) = 91
+assert(Math.abs(stmt.standard.variableMoh - 91.0) < 1e-4, `Standard Variable MOH = RM 91.00 (got ${stmt.standard.variableMoh})`);
+// Actual MOH check: 36 (per_batch) + 0.30*90 (27, per_unit) + 1.5*24 (36, per_hour) = 99
+assert(Math.abs(stmt.actual.variableMoh - 99.0) < 1e-4, `Actual Variable MOH = RM 99.00 (got ${stmt.actual.variableMoh})`);
+
+// Strict accounting reconciliation on both Standard and Actual sides
+assert(Math.abs(decSub(stmt.standard.revenue, stmt.standard.cogs) - stmt.standard.grossProfit) < 1e-4, "Standard: Revenue - COGS === Gross Profit");
+assert(Math.abs(decSub(stmt.standard.grossProfit, stmt.standard.operatingExpenses) - stmt.standard.netProfit) < 1e-4, "Standard: Gross Profit - OpEx === Net Profit");
+assert(Math.abs(decSub(stmt.standard.revenue, stmt.standard.totalVariableCosts) - stmt.standard.contributionMargin) < 1e-4, "Standard: Revenue - Total Variable Costs === Contribution Margin");
+assert(Math.abs(decSub(stmt.standard.contributionMargin, stmt.standard.totalFixedCosts) - stmt.standard.netProfit) < 1e-4, "Standard: Contribution Margin - Total Fixed Costs === Net Profit");
+assert(Math.abs(stmt.standard.netProfit - stmt.stdSummary.untungBersihMingguan) < 1e-4, "Standard: Statement Net Profit === Summary Net Profit");
+
+assert(Math.abs(decSub(stmt.actual.revenue, stmt.actual.cogs) - stmt.actual.grossProfit) < 1e-4, "Actual: Revenue - COGS === Gross Profit");
+assert(Math.abs(decSub(stmt.actual.grossProfit, stmt.actual.operatingExpenses) - stmt.actual.netProfit) < 1e-4, "Actual: Gross Profit - OpEx === Net Profit");
+assert(Math.abs(decSub(stmt.actual.revenue, stmt.actual.totalVariableCosts) - stmt.actual.contributionMargin) < 1e-4, "Actual: Revenue - Total Variable Costs === Contribution Margin");
+assert(Math.abs(decSub(stmt.actual.contributionMargin, stmt.actual.totalFixedCosts) - stmt.actual.netProfit) < 1e-4, "Actual: Contribution Margin - Total Fixed Costs === Net Profit");
+assert(Math.abs(stmt.actual.netProfit - stmt.actSummary.untungBersihMingguan) < 1e-4, "Actual: Statement Net Profit === Summary Net Profit");
+
+// MOH Variance tests
+const varMohRes = analisisVariansOverheadBerubah(90, mohBerubahTest, 100, 90, 24, 24);
+const fixedMohRes = analisisVariansOverheadTetap(mohTetapTest);
+assert(varMohRes.length === 3 && fixedMohRes.length === 2, "MOH variance engine evaluates all variable and fixed overhead items");
+assert(Math.abs(fixedMohRes[1].variansPerbelanjaan - (-15.0)) < 1e-6 && fixedMohRes[1].keadaan === "U", "Fixed overhead variance: RM 80 budget - RM 95 actual = -RM 15.00 ('U')");
+
+// Zero-division & negative-input guards
+const zeroBatch = calculateBatchMaterialUnitCost(-5, -10, 0);
+assert(zeroBatch.costPerPurchaseUnit === 0 && zeroBatch.costPerProductUnit === 0, "Negative/zero batch inputs safely return 0 without NaN/Infinity");
+const zeroConfigSummary = kiraRingkasanKosSebenar(
+  { ...stmtConfig, kuantitiPengeluaranSebenar: 0, kuantitiSebenarDijual: 0, hargaJualanSebenar: NaN as unknown as number },
+  multiIngredients,
+  crewLaborEntry,
+  mohBerubahTest,
+  mohTetapTest
+);
+assert(Number.isFinite(zeroConfigSummary.kosPenuhSeunit) && zeroConfigSummary.kosPenuhSeunit === 0, "Zero actual batch output & NaN price safely yield finite 0 unit cost");
+
+// ---------------------------------------------------------------------------
+// TEST G: Bilingual Dictionary Parity, Terminology Standards & Formatting
+// ---------------------------------------------------------------------------
+console.log("\nTest G: Bilingual Dictionary Parity, Accounting Terminology & Localization");
+const enDict = getTranslation("en");
+const msDict = getTranslation("ms");
+
+function collectLeafStrings(obj: Record<string, any>, prefix = ""): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    const keyPath = prefix ? `${prefix}.${k}` : k;
+    if (typeof v === "string") {
+      out[keyPath] = v;
+    } else if (v && typeof v === "object" && !Array.isArray(v)) {
+      Object.assign(out, collectLeafStrings(v, keyPath));
+    }
+  }
+  return out;
+}
+
+const enLeaves = collectLeafStrings(enDict);
+const msLeaves = collectLeafStrings(msDict);
+const missingInMs = Object.keys(enLeaves).filter((k) => !(k in msLeaves));
+const missingInEn = Object.keys(msLeaves).filter((k) => !(k in enLeaves));
+assert(missingInMs.length === 0 && missingInEn.length === 0, `EN & BM translation dictionaries have 100% key parity (missingInMs=${missingInMs.length}, missingInEn=${missingInEn.length})`);
+
+const msAllText = Object.values(msLeaves).join("\n");
+const enAllText = Object.values(enLeaves).join("\n");
+assert(!/\bKos Standard\b/i.test(msAllText), "BM dictionary avoids 'Kos Standard' (uses 'Kos Piawai')");
+assert(!/\bMargin Caruman\b/i.test(msAllText), "BM dictionary avoids 'Margin Caruman' (uses 'Margin Sumbangan')");
+assert(!/\bPersediaan Umum\b/i.test(msAllText), "BM dictionary avoids 'Persediaan Umum' (uses 'Tetapan Umum')");
+assert(!/\bLabor\b/.test(enAllText), "EN dictionary uses Commonwealth 'Labour' instead of US 'Labor'");
+assert(!/\bFavorable\b|\bUnfavorable\b/.test(enAllText), "EN dictionary uses 'Favourable'/'Unfavourable'");
+
+const testDate = new Date("2026-12-14T12:00:00Z");
+const bmDateStr = formatLocalizedDate(testDate, "ms");
+const enDateStr = formatLocalizedDate(testDate, "en");
+assert(bmDateStr.includes("Disember") && bmDateStr.includes("2026"), `BM date uses full month name ('14 Disember 2026', got '${bmDateStr}')`);
+assert(enDateStr.includes("December") && enDateStr.includes("2026"), `EN date uses full month name ('14 December 2026', got '${enDateStr}')`);
+assert(formatCurrencyRM(1250) === "RM 1,250.00" && formatCurrencyRM(0) === "RM 0.00", "Currency formatting enforces 'RM 0.00' spacing");
+
+const enCtx = buildSafeBusinessContextBlock({
+  language: "en",
+  message: "Calculate my cost",
+  currency: "RM",
+  productName: "Mee Celup",
+  unitLabel: "bowls",
+  Q_std: 250,
+  P_std: 7,
+  Q_act: 250,
+  P_act: 7,
+  dmPerUnitStd: 4.31,
+  dlPerUnitStd: 1.58,
+  vohPerUnitStd: 0,
+  varCostPerUnitStd: 5.89,
+  totalFohStd: 50,
+  fullCostPerUnitStd: 6.09,
+  cmPerUnitStd: 1.11,
+  cmRatioStd: 15.9,
+  bepUnitsStd: 45,
+  bepRevenueStd: 315,
+  pricing30: 8.7,
+  pricing35: 9.37,
+  pricing40: 10.15,
+});
+assert(enCtx.contextBlock.includes("Direct Labour/Unit") && enCtx.contextBlock.includes("Contribution Margin/Unit"), "EN Mr. Cost context uses standardized English terminology");
+
+const msCtx = buildSafeBusinessContextBlock({
+  language: "ms",
+  message: "Kira kos produk saya",
+  currency: "RM",
+  productName: "Mee Celup",
+  unitLabel: "mangkuk",
+  Q_std: 250,
+  P_std: 7,
+  Q_act: 250,
+  P_act: 7,
+  dmPerUnitStd: 4.31,
+  dlPerUnitStd: 1.58,
+  vohPerUnitStd: 0,
+  varCostPerUnitStd: 5.89,
+  totalFohStd: 50,
+  fullCostPerUnitStd: 6.09,
+  cmPerUnitStd: 1.11,
+  cmRatioStd: 15.9,
+  bepUnitsStd: 45,
+  bepRevenueStd: 315,
+  pricing30: 8.7,
+  pricing35: 9.37,
+  pricing40: 10.15,
+});
+assert(msCtx.contextBlock.includes("Kuantiti Piawai") && msCtx.contextBlock.includes("Margin Sumbangan/Unit"), "BM Mr. Cost context uses standardized Bahasa Melayu terminology");
+
+const enBlocked = validateMrCostOutput("See Company Secret DB", [{ databaseId: "secret_db", companyName: "Company Secret DB" }], ["Mee Celup"], "en");
+const msBlocked = validateMrCostOutput("Lihat Company Secret DB", [{ databaseId: "secret_db", companyName: "Company Secret DB" }], ["Mee Celup"], "ms");
+assert(enBlocked.blocked && enBlocked.safeText === getOutputBoundaryReplacementText("en"), "EN output boundary returns English message");
+assert(msBlocked.blocked && msBlocked.safeText === getOutputBoundaryReplacementText("ms"), "BM output boundary returns Malay message");
 
 console.log("\n=======================================================");
 console.log(`VALIDATION SUMMARY: ${passed} PASSED, ${failed} FAILED`);

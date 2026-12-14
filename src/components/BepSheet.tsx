@@ -5,7 +5,7 @@
 
 import React, { useState } from "react";
 import { KonfigurasiSistem } from "../types";
-import { RingkasanKos, kiraAnalisisBEP } from "../utils/costCalculations";
+import { RingkasanKos, kiraAnalisisBEP, ceilWholeUnits, decAdd, decDiv, decMul } from "../utils/costCalculations";
 import { Calculator, Target, HelpCircle, CheckCircle2, AlertCircle, Sparkles, Scale, TrendingUp, DollarSign } from "lucide-react";
 import { Language, getTranslation, getStoredLanguage, formatLocalizedNumber, formatUnitLabel } from "../utils/i18n";
 import { 
@@ -49,14 +49,14 @@ export default function BepSheet({ config, stdSummary, actSummary, systemLang }:
     lang
   );
 
-  // Calculate Target Profit Units
-  const targetUnitsStd = stdBEP.marginCarumanMangkuk > 0 
-    ? Math.ceil((stdBEP.kosTetap + targetProfit) / stdBEP.marginCarumanMangkuk)
-    : 0;
+  // Calculate Target Profit Units (only when contribution margin > 0)
+  const targetUnitsStd = stdBEP.isAttainable
+    ? ceilWholeUnits(decDiv(decAdd(stdBEP.kosTetap, Math.max(0, targetProfit)), stdBEP.marginCarumanMangkuk))
+    : null;
 
-  const targetUnitsAct = actBEP.marginCarumanMangkuk > 0 
-    ? Math.ceil((actBEP.kosTetap + targetProfit) / actBEP.marginCarumanMangkuk)
-    : 0;
+  const targetUnitsAct = actBEP.isAttainable
+    ? ceilWholeUnits(decDiv(decAdd(actBEP.kosTetap, Math.max(0, targetProfit)), actBEP.marginCarumanMangkuk))
+    : null;
 
   return (
     <div className="space-y-6 sm:space-y-8 animate-fadeIn">
@@ -84,10 +84,10 @@ export default function BepSheet({ config, stdSummary, actSummary, systemLang }:
           <div className="absolute top-0 right-0 w-32 h-32 bg-blue-50/50 rounded-bl-full pointer-events-none"></div>
           <div>
             <span className="text-[11px] font-mono font-bold text-[#0b3c7a] uppercase tracking-wider block">
-              {lang === "en" ? "STANDARD BUDGET BASELINE" : "BAJET STANDARD"}
+              {lang === "en" ? "STANDARD BUDGET BASELINE" : "ANGGARAN KOS PIAWAI"}
             </span>
             <h3 className="text-xl font-display font-extrabold text-slate-900 mt-1">
-              {lang === "en" ? "Budgeted Break-Even Point" : "Titik Pulang Modal Standard"}
+              {lang === "en" ? "Budgeted Break-Even Point" : "Titik Pulang Modal Piawai"}
             </h3>
           </div>
 
@@ -196,7 +196,7 @@ export default function BepSheet({ config, stdSummary, actSummary, systemLang }:
             </div>
             <div className="flex justify-between items-center pt-2 border-t border-dashed border-slate-200">
               <span className="text-slate-700 font-bold">{lang === "en" ? "Contribution Margin (P - V)" : "Margin Sumbangan Seunit (A - B)"}</span>
-              <span className="font-extrabold text-emerald-700 font-mono tabular-nums">{f(actBEP.marginCarumanMangkuk)}</span>
+              <span className={`font-extrabold font-mono tabular-nums ${actBEP.marginCarumanMangkuk > 0 ? "text-emerald-700" : "text-rose-600"}`}>{f(actBEP.marginCarumanMangkuk)}</span>
             </div>
             <div className="flex justify-between items-center">
               <span className="text-slate-500 font-medium">{lang === "en" ? "Total Weekly Fixed Costs (FC)" : "Jumlah Kos Tetap Mingguan (C)"}</span>
@@ -204,17 +204,21 @@ export default function BepSheet({ config, stdSummary, actSummary, systemLang }:
             </div>
             <div className="flex justify-between items-center pt-2 border-t border-dashed border-slate-200">
               <span className="text-slate-700 font-bold">{t.bep.marginOfSafety}</span>
-              <span 
+              <span
                 style={{
-                  color: actBEP.marginKeselamatanPeratus > 0.00001 
-                    ? FINANCIAL_COLORS.GREEN 
-                    : Math.abs(actBEP.marginKeselamatanPeratus) <= 0.00001 
-                    ? FINANCIAL_COLORS.AMBER 
-                    : FINANCIAL_COLORS.RED
+                  color: !actBEP.isAttainable
+                    ? FINANCIAL_COLORS.RED
+                    : actBEP.marginKeselamatanPeratus > 0.00001
+                    ? FINANCIAL_COLORS.GREEN
+                    : Math.abs(actBEP.marginKeselamatanPeratus) <= 0.00001
+                    ? FINANCIAL_COLORS.AMBER
+                    : FINANCIAL_COLORS.RED,
                 }}
                 className="font-extrabold font-mono tabular-nums"
               >
-                {actBEP.marginKeselamatanPeratus.toFixed(1)}% ({fNum(actBEP.marginKeselamatanUnit)} {unitLabel})
+                {actBEP.isAttainable
+                  ? `${actBEP.marginKeselamatanPeratus.toFixed(1)}% (${fNum(actBEP.marginKeselamatanUnit)} ${unitLabel})`
+                  : (lang === "en" ? "N/A (Deficit Margin)" : "T/A (Margin Defisit)")}
               </span>
             </div>
           </div>
@@ -238,8 +242,8 @@ export default function BepSheet({ config, stdSummary, actSummary, systemLang }:
             </code>
             <p className="mt-1 leading-relaxed">
               {lang === "en" 
-                ? "The revenue retained from each unit sold after paying direct materials, labor, and variable overheads that directly funds weekly fixed rent and utilities."
-                : "Wang hasil jualan yang disumbang untuk membayar kos sewa/overhead tetap dan menjana untung bersih."}
+                ? "The revenue retained from each unit sold after paying direct materials, direct labour, and variable overheads that directly funds weekly fixed rent and utilities."
+                : "Wang hasil jualan yang disumbang untuk membayar overhed / kos tetap dan menjana untung bersih."}
             </p>
           </div>
           <div className="space-y-1.5 p-4 bg-white rounded-2xl border border-slate-200/60 shadow-2xs">
@@ -299,26 +303,40 @@ export default function BepSheet({ config, stdSummary, actSummary, systemLang }:
           {/* Result Std */}
           <div className="p-4 bg-white/90 backdrop-blur-xs rounded-2xl border border-blue-200/60 shadow-2xs space-y-1">
             <span className="text-[10px] font-mono text-slate-500 font-bold tracking-wider block uppercase">
-              {lang === "en" ? "REQUIRED SALES (STANDARD)" : "JUALAN DIKENAKAN (STANDARD)"}
+              {lang === "en" ? "REQUIRED SALES (STANDARD)" : "JUALAN DIPERLUKAN (PIAWAI)"}
             </span>
             <div className="text-xl font-display font-extrabold text-slate-900 font-mono tabular-nums">
-              {fNum(targetUnitsStd)} <span className="text-xs font-normal font-sans text-slate-500 capitalize">{unitLabel}</span>
+              {targetUnitsStd !== null ? (
+                <>
+                  {fNum(targetUnitsStd)} <span className="text-xs font-normal font-sans text-slate-500 capitalize">{unitLabel}</span>
+                </>
+              ) : (
+                <span className="text-rose-600 text-sm">{lang === "en" ? "N/A (CM ≤ 0)" : "T/A (Margin ≤ 0)"}</span>
+              )}
             </div>
             <span className="text-[11px] font-mono text-slate-500 block tabular-nums">
-              {lang === "en" ? "Target Revenue:" : "Hasil Jualan:"} {f(targetUnitsStd * config.hargaJualanStandard)}
+              {lang === "en" ? "Target Revenue:" : "Hasil Jualan:"}{" "}
+              {targetUnitsStd !== null ? f(decMul(targetUnitsStd, config.hargaJualanStandard)) : (lang === "en" ? "N/A" : "T/A")}
             </span>
           </div>
 
           {/* Result Act */}
           <div className="p-4 bg-emerald-50/80 backdrop-blur-xs rounded-2xl border border-emerald-200/80 shadow-2xs space-y-1">
             <span className="text-[10px] font-mono text-emerald-800 font-bold tracking-wider block uppercase">
-              {lang === "en" ? "REQUIRED SALES (ACTUAL)" : "JUALAN DIKENAKAN (SEBENAR)"}
+              {lang === "en" ? "REQUIRED SALES (ACTUAL)" : "JUALAN DIPERLUKAN (SEBENAR)"}
             </span>
             <div className="text-xl font-display font-extrabold text-emerald-800 font-mono tabular-nums">
-              {fNum(targetUnitsAct)} <span className="text-xs font-normal font-sans text-emerald-700 capitalize">{unitLabel}</span>
+              {targetUnitsAct !== null ? (
+                <>
+                  {fNum(targetUnitsAct)} <span className="text-xs font-normal font-sans text-emerald-700 capitalize">{unitLabel}</span>
+                </>
+              ) : (
+                <span className="text-rose-600 text-sm">{lang === "en" ? "N/A (CM ≤ 0)" : "T/A (Margin ≤ 0)"}</span>
+              )}
             </div>
             <span className="text-[11px] font-mono text-emerald-700 block tabular-nums">
-              {lang === "en" ? "Target Revenue:" : "Hasil Jualan:"} {f(targetUnitsAct * config.hargaJualanSebenar)}
+              {lang === "en" ? "Target Revenue:" : "Hasil Jualan:"}{" "}
+              {targetUnitsAct !== null ? f(decMul(targetUnitsAct, config.hargaJualanSebenar)) : (lang === "en" ? "N/A" : "T/A")}
             </span>
           </div>
 

@@ -39,7 +39,7 @@ import {
   validateMrCostOutput,
   stripSensitiveBusinessData,
   DATABASE_ACCESS_DENIED_MESSAGE,
-  OUTPUT_BOUNDARY_REPLACEMENT_TEXT,
+  getOutputBoundaryReplacementText,
 } from "./src/utils/mrCostPrivacy.ts";
 import {
   hasPrototypePollutionKey,
@@ -1373,7 +1373,7 @@ app.post("/api/auth/login-manual", (req, res) => {
     if (tfaCheck.required) {
       if (typeof totpCode !== "string" || !totpCode.trim()) {
         res.status(401).json({
-          error: "Pengesahan dua faktor (2FA) diperlukan. Sila masukkan kod 6-digit Authenticator anda.",
+          error: "Pengesahan dua faktor (2FA) diperlukan. Sila masukkan kod 6 digit Authenticator anda.",
           code: "TWO_FACTOR_REQUIRED",
           requires2FA: true,
         });
@@ -1769,7 +1769,7 @@ app.post("/api/auth/session-dev", async (req, res) => {
     if (tfaCheck.required) {
       if (!totpCode) {
         res.status(401).json({
-          error: "Pengesahan dua faktor (2FA) diperlukan. Masukkan kod 6-digit Authenticator anda.",
+          error: "Pengesahan dua faktor (2FA) diperlukan. Masukkan kod 6 digit Authenticator anda.",
           code: "TWO_FACTOR_REQUIRED",
           requires2FA: true,
         });
@@ -3228,7 +3228,7 @@ app.post("/api/auth/delete-company-db", async (req, res) => {
       res.status(500).json({
         error: formatDevReject("SERVER_ERROR"),
         reasonCode: "SERVER_ERROR",
-        failedStep: "sejarah chat Mr Cost",
+        failedStep: "sejarah sembang Mr. Cost",
       });
       return;
     }
@@ -3368,7 +3368,7 @@ app.post("/api/mrcost/chat", async (req, res) => {
     res.status(429).json({
       error: normalizedLang === "en"
         ? "Too many requests. Please wait a moment before sending another query to Mr. Cost AI."
-        : "Terlalu banyak permintaan berturut-turut. Sila tunggu sebentar sebelum menghantar soalan baharu kepada Mr Cost AI."
+        : "Terlalu banyak permintaan berturut-turut. Sila tunggu sebentar sebelum menghantar soalan baharu kepada Mr. Cost AI."
     });
     return;
   }
@@ -3381,7 +3381,7 @@ app.post("/api/mrcost/chat", async (req, res) => {
     const { message, history = [], businessData } = req.body;
 
     if (!message || typeof message !== "string" || !message.trim()) {
-      res.status(400).json({ error: normalizedLang === "en" ? "Please provide a valid message for Mr. Cost." : "Sila berikan mesej yang sah untuk Mr Cost." });
+      res.status(400).json({ error: normalizedLang === "en" ? "Please provide a valid message for Mr. Cost." : "Sila berikan mesej yang sah untuk Mr. Cost." });
       return;
     }
 
@@ -3394,7 +3394,11 @@ app.post("/api/mrcost/chat", async (req, res) => {
     const requestedDbId = typeof req.body?.databaseId === "string" ? req.body.databaseId.trim() : "";
 
     if (requestedDbId && isDatabaseDeletedTombstone(requestedDbId) && !findServerDatabaseById(requestedDbId)) {
-      res.status(410).json({ error: "Pangkalan data ini telah dipadam." });
+      res.status(410).json({
+        error: normalizedLang === "en"
+          ? "This database has been deleted."
+          : "Pangkalan data ini telah dipadam.",
+      });
       return;
     }
 
@@ -3578,7 +3582,7 @@ app.post("/api/mrcost/chat", async (req, res) => {
     if (isTheoryQuestion && isFirstQuestion && cacheKey) {
       const cached = getCachedFirstAnswer(cacheKey);
       if (cached) {
-        const outputCheck = validateMrCostOutput(cached.text, forbiddenEntries, activeAllowedNames);
+        const outputCheck = validateMrCostOutput(cached.text, forbiddenEntries, activeAllowedNames, normalizedLang);
         const safeCachedText = outputCheck.safeText;
         const cacheLatencyMs = Date.now() - reqStartTime;
 
@@ -3643,6 +3647,7 @@ app.post("/api/mrcost/chat", async (req, res) => {
     let currentUserText = message.trim();
     if (questionType === "data" && hasMeaningfulBusinessData) {
       const built = buildSafeBusinessContextBlock({
+        language: normalizedLang,
         message: message.trim(),
         currency,
         productName,
@@ -3909,11 +3914,11 @@ app.post("/api/mrcost/chat", async (req, res) => {
           fullRawText += piece;
           pendingBuffer += piece;
 
-          const check = validateMrCostOutput(fullRawText, forbiddenEntries, activeAllowedNames);
+          const check = validateMrCostOutput(fullRawText, forbiddenEntries, activeAllowedNames, normalizedLang);
           if (check.blocked) {
             boundaryBlocked = true;
             pendingBuffer = "";
-            writeSseEvent("replace", { text: OUTPUT_BOUNDARY_REPLACEMENT_TEXT });
+            writeSseEvent("replace", { text: getOutputBoundaryReplacementText(normalizedLang) });
             return;
           }
 
@@ -3942,10 +3947,10 @@ app.post("/api/mrcost/chat", async (req, res) => {
         }
 
         if (!boundaryBlocked && !clientClosed && !res.destroyed) {
-          const finalCheck = validateMrCostOutput(fullRawText, forbiddenEntries, activeAllowedNames);
+          const finalCheck = validateMrCostOutput(fullRawText, forbiddenEntries, activeAllowedNames, normalizedLang);
           if (finalCheck.blocked) {
             boundaryBlocked = true;
-            writeSseEvent("replace", { text: OUTPUT_BOUNDARY_REPLACEMENT_TEXT });
+            writeSseEvent("replace", { text: getOutputBoundaryReplacementText(normalizedLang) });
           } else if (pendingBuffer.length > 0) {
             writeSseEvent("chunk", { text: pendingBuffer });
           }
@@ -4096,7 +4101,7 @@ app.post("/api/mrcost/chat", async (req, res) => {
       throw (nonStreamLastError || new Error("All Mr Cost AI models in non-stream chain exhausted"));
     }
 
-    const outputCheck = validateMrCostOutput(nonStreamResult.text, forbiddenEntries, activeAllowedNames);
+    const outputCheck = validateMrCostOutput(nonStreamResult.text, forbiddenEntries, activeAllowedNames, normalizedLang);
     const finalSafeText = outputCheck.safeText;
     const totalMs = Date.now() - reqStartTime;
 
@@ -4159,7 +4164,7 @@ app.post("/api/mrcost/chat", async (req, res) => {
             : "Had kuota perkhidmatan AI dicapai buat sementara waktu (HTTP 429). Sila cuba sebentar lagi.")
         : (normalizedLang === "en"
             ? "Mr. Cost is currently busy, please try again shortly."
-            : "Mr Cost sedang sibuk, sila cuba lagi sebentar.");
+            : "Mr. Cost sedang sibuk, sila cuba lagi sebentar.");
 
     const safeDetail = isMissingKey
       ? "Missing GEMINI_API_KEY environment variable on backend server."

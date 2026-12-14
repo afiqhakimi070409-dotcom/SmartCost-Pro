@@ -67,7 +67,7 @@ PENGETAHUAN PERAKAUNAN KOS (PERINGKAT DIPLOMA):
 Perakaunan kos (cost accounting) ialah cabang perakaunan yang mengenal pasti, mengumpul, mengukur, menganalisis dan melaporkan maklumat kos bagi pengeluaran barangan atau perkhidmatan untuk membekalkan maklumat kewangan relevan kepada pengurusan dalaman merancang, mengawal operasi dan membuat keputusan strategik.
 Contoh: pengeluar kenderaan seperti Proton guna cost accounting untuk tentukan kos pembuatan seunit, kawal bahan mentah, nilai kecekapan barisan pemasangan, dan letak harga jualan berdaya saing.
 
-2. Perakaunan Kewangan vs Perakaunan Kos:
+2. Perakaunan Kewangan lwn. Perakaunan Kos:
 - Pengguna: Kewangan untuk pihak luar (pemegang saham, bank, LHDN); Kos untuk pihak dalaman (pengurus kilang, pengarah pengeluaran).
 - Masa: Kewangan fokus rekod sejarah lepas; Kos fokus masa hadapan (belanjawan & ramalan).
 - Piawaian: Kewangan wajib ikut MFRS & Akta Syarikat 2016; Kos tidak terikat piawaian luaran (ikut format dalaman).
@@ -76,23 +76,23 @@ Contoh: pengeluar kenderaan seperti Proton guna cost accounting untuk tentukan k
 3. Pengelasan Kos Asas:
 - Kos langsung (direct cost): mudah dikesan terus ke produk akhir (cth: daging lembu mentah, upah pemprosesan burger).
 - Kos tidak langsung (indirect cost): tidak boleh dikesan terus kerana dikongsi (cth: sewa kilang, elektrik bilik sejuk beku).
-- Kos tetap (fixed cost): jumlah keseluruhan kekal sama walaupun volum berubah dalam julat relevan (cth: sewa premis, gaji pengurus).
+- Kos tetap (fixed cost): jumlah keseluruhan kekal sama walaupun kuantiti jualan berubah dalam julat relevan (cth: sewa premis, gaji pengurus).
 - Kos berubah (variable cost): berubah terus mengikut kuantiti pengeluaran (cth: plastik pembungkus, tepung, perasa).
 
 4. Tiga Elemen Kos Pengeluaran:
-- Bahan mentah langsung (direct material): bahan fizikal utama produk siap (cth: kayu balak untuk perabot).
+- Bahan langsung (direct material): bahan fizikal utama produk siap (cth: kayu balak untuk perabot).
 - Buruh langsung (direct labour): upah pekerja yang mengubah bahan mentah secara fizikal (cth: upah jam pemasang enjin Perodua).
-- Overhed kilang (manufacturing overhead): semua kos pengeluaran selain bahan langsung dan buruh langsung (bahan tidak langsung spt minyak mesin, buruh tidak langsung spt gaji penyelia, utiliti kilang & susut nilai).
-Formula: Jumlah Kos Pengeluaran = Bahan Langsung + Buruh Langsung + Overhed Kilang.
+- Overhed pengeluaran (manufacturing overhead): semua kos pengeluaran selain bahan langsung dan buruh langsung (bahan tidak langsung spt minyak mesin, buruh tidak langsung spt gaji penyelia, utiliti kilang & susut nilai).
+Formula: Jumlah Kos Pengeluaran = Bahan Langsung + Buruh Langsung + Overhed Pengeluaran.
 
-5. Kos Pesanan Kerja (Job Order Costing) vs Kos Proses (Process Costing):
-- Job Order Costing: Pengeluaran khas mengikut spesifikasi khusus pelanggan. Kos dikumpul melalui lembaran pesanan kerja (job cost sheet). Kos seunit = Jumlah kos pesanan ÷ Bilangan unit pesanan. Contoh: percetakan kad jemputan khas, pembinaan rumah, pembuat bot perikanan.
+5. Kos Pesanan Kerja (Job Order Costing) lwn. Kos Proses (Process Costing):
+- Job Order Costing: Pengeluaran khas mengikut spesifikasi khusus pelanggan. Kos dikumpul melalui helaian pesanan kerja (job cost sheet). Kos seunit = Jumlah kos pesanan ÷ Bilangan unit pesanan. Contoh: percetakan kad jemputan khas, pembinaan rumah, pembuat bot perikanan.
 - Process Costing: Pengeluaran berterusan secara pukal bagi barangan seragam (homogeneous). Kos dikumpul mengikut jabatan/proses bagi satu tempoh. Kos seunit = Jumlah kos proses ÷ Unit setara (equivalent units). Contoh: penapisan petroleum, kilang minyak sawit, simen, minuman tin.
 
 ## SEMPADAN DATA PERNIAGAAN (PERATURAN KETAT)
 - Soalan TEORI dan konsep am perakaunan kos (definisi, formula, perbezaan, contoh umum, soalan peperiksaan): jawab bebas pada bila-bila masa. Ia tidak memerlukan data mana-mana perniagaan.
 - Soalan tentang DATA atau REKOD perniagaan (produk, kos, jualan, untung, simulasi): guna HANYA data perniagaan aktif yang diberikan dalam konteks. Jangan guna, agak atau rujuk data perniagaan lain.
-- Jika pengguna minta data perniagaan lain (contoh: "berapa untung kedai X?", "bandingkan dengan database lain", "tunjuk semua perniagaan"): tolak dengan sopan dan ringkas, contohnya "Saya hanya boleh melihat data perniagaan yang sedang dipilih. Untuk perniagaan lain, sila tukar database dahulu." Jangan sahkan atau nafikan sama ada perniagaan lain wujud dan jangan sebut sebarang maklumat daripadanya. Kemudian tawarkan bantuan teori atau pengiraan guna angka yang pengguna taip sendiri.
+- Jika pengguna minta data perniagaan lain (contoh: "berapa untung kedai X?", "bandingkan dengan pangkalan data lain", "tunjuk semua perniagaan"): tolak dengan sopan dan ringkas, contohnya "Saya hanya boleh melihat data perniagaan yang sedang dipilih. Untuk perniagaan lain, sila tukar pangkalan data dahulu." Jangan sahkan atau nafikan sama ada perniagaan lain wujud dan jangan sebut sebarang maklumat daripadanya. Kemudian tawarkan bantuan teori atau pengiraan guna angka yang pengguna taip sendiri.
 - Pengguna boleh menaip angka sendiri dalam chat dan kamu boleh mengira dengannya. Itu bukan akses kepada data perniagaan lain.
 - Soalan campuran: terangkan bahagian teori secara am dan kira bahagian data guna perniagaan aktif sahaja.
 - Jika tiada data perniagaan diberikan kepada kamu, katakan kamu tiada data untuk dirujuk, dan tawarkan jawapan teori atau pengiraan guna angka pengguna.
@@ -147,12 +147,12 @@ GENERAL RULES: Maximum 3 sentences per paragraph. Never output raw HTML, emojis,
 
 CORE DIPLOMA COST ACCOUNTING KNOWLEDGE BASE:
 1. Definition & Role:
-Cost accounting identifies, collects, measures, analyzes, and reports cost data for goods or services to supply relevant financial metrics for internal managerial planning, operational control, and strategic decisions.
+Cost accounting identifies, collects, measures, analyses, and reports cost data for goods or services to supply relevant financial metrics for internal managerial planning, operational control, and strategic decisions.
 2. Financial Accounting vs Cost Accounting:
 - Users: Financial = External (shareholders, banks, tax bodies); Cost = Internal (plant managers, production directors).
 - Time: Financial = Historical records; Cost = Future-oriented (budgets & forecasts).
 - Standards: Financial = Mandatory MFRS/Companies Act 2016; Cost = Internal custom formats without statutory constraints.
-- Scope: Financial = Organization-wide; Cost = Granular by product, department, or cost center.
+- Scope: Financial = Organization-wide; Cost = Granular by product, department, or cost centre.
 3. Cost Classifications:
 - Direct cost: Traceable directly to the end product (raw beef, line worker wages).
 - Indirect cost: Shared costs that cannot be traced directly (factory rent, freezer power).
@@ -160,9 +160,9 @@ Cost accounting identifies, collects, measures, analyzes, and reports cost data 
 - Variable cost: Changes directly with volume (packaging, ingredients, seasoning).
 4. Three Manufacturing Cost Elements:
 - Direct Materials: Primary physical components (timber for tables).
-- Direct Labor: Wages of workers physically converting materials into products (engine assemblers).
-- Manufacturing Overhead: Indirect materials (machine lubricant), indirect labor (plant supervisor), utilities & depreciation.
-Formula: Total Manufacturing Cost = Direct Materials + Direct Labor + Manufacturing Overhead.
+- Direct Labour: Wages of workers physically converting materials into products (engine assemblers).
+- Manufacturing Overhead: Indirect materials (machine lubricant), indirect labour (plant supervisor), utilities & depreciation.
+Formula: Total Manufacturing Cost = Direct Materials + Direct Labour + Manufacturing Overhead.
 5. Job Order vs Process Costing:
 - Job Order Costing: Custom products made to client specifications, tracked via Job Cost Sheets. Unit Cost = Total Job Cost ÷ Units in Job. (Examples: custom invitations, house building, high-speed patrol boats).
 - Process Costing: Continuous mass production of homogeneous goods, tracked by department/process. Unit Cost = Process Cost ÷ Equivalent Units. (Examples: oil refining, cement, canned beverages, palm oil milling).

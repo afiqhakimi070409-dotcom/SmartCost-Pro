@@ -200,7 +200,7 @@ export function validateManualRegisterInput(body: Record<string, unknown>): {
     return { valid: false, error: "Nama penuh yang sah (minimum 2 aksara) diperlukan." };
   }
   if (rawEmail && (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(rawEmail) || rawEmail.length > 128)) {
-    return { valid: false, error: "Format emel tidak sah." };
+    return { valid: false, error: "Format e-mel tidak sah." };
   }
 
   return {
@@ -346,6 +346,9 @@ export function verifyCostingSummaryOnServer(input: CostingVerificationRequest):
     unitProduk: sanitizePlainText(rawCfg.unitProduk || "unit", 32) || "unit",
     unitPengeluaran: sanitizePlainText(rawCfg.unitPengeluaran || rawCfg.unitProduk || "unit", 32) || "unit",
     kuantitiPengeluaranPiawai: Math.max(1, clampFiniteNonNegative(rawCfg.kuantitiPengeluaranPiawai, 1)),
+    ...(rawCfg.kuantitiPengeluaranSebenar !== undefined
+      ? { kuantitiPengeluaranSebenar: Math.max(0, clampFiniteNonNegative(rawCfg.kuantitiPengeluaranSebenar, 0)) }
+      : {}),
     sasaranKuantitiStandard: clampFiniteNonNegative(rawCfg.sasaranKuantitiStandard, 0),
     hargaJualanStandard: clampFiniteNonNegative(rawCfg.hargaJualanStandard, 0),
     kuantitiSebenarDijual: clampFiniteNonNegative(rawCfg.kuantitiSebenarDijual, 0),
@@ -357,16 +360,22 @@ export function verifyCostingSummaryOnServer(input: CostingVerificationRequest):
 
   const bahanMentah: BahanMentah[] = materialsIn.map((m, idx) => {
     const raw = (m || {}) as any;
+    const entryMode = raw.entryMode === "batch_total" ? "batch_total" : raw.entryMode === "unit_rate" ? "unit_rate" : undefined;
     return {
       id: sanitizePlainText(raw.id || `bm-${idx}`, 64) || `bm-${idx}`,
       nama: sanitizePlainText(raw.nama || `Bahan ${idx + 1}`, 128) || `Bahan ${idx + 1}`,
       unit: sanitizePlainText(raw.unit || "unit", 32) || "unit",
+      ...(entryMode ? { entryMode } : {}),
       stdKuantitiPerUnit: clampFiniteNonNegative(raw.stdKuantitiPerUnit, 0),
       stdHargaPerUnit: clampFiniteNonNegative(raw.stdHargaPerUnit, 0),
+      ...(raw.stdBelianKuantiti !== undefined ? { stdBelianKuantiti: clampFiniteNonNegative(raw.stdBelianKuantiti, 0) } : {}),
+      ...(raw.stdJumlahHarga !== undefined ? { stdJumlahHarga: clampFiniteNonNegative(raw.stdJumlahHarga, 0) } : {}),
       ...(raw.hargaUnit ? { hargaUnit: sanitizePlainText(raw.hargaUnit, 32) } : {}),
       sebenarKuantitiJumlah: clampFiniteNonNegative(raw.sebenarKuantitiJumlah ?? raw.sebenarKuantitiTotal, 0),
       ...(raw.sebenarUnit ? { sebenarUnit: sanitizePlainText(raw.sebenarUnit, 32) } : {}),
       sebenarHargaPerUnit: clampFiniteNonNegative(raw.sebenarHargaPerUnit, 0),
+      ...(raw.sebenarBelianKuantiti !== undefined ? { sebenarBelianKuantiti: clampFiniteNonNegative(raw.sebenarBelianKuantiti, 0) } : {}),
+      ...(raw.sebenarJumlahHarga !== undefined ? { sebenarJumlahHarga: clampFiniteNonNegative(raw.sebenarJumlahHarga, 0) } : {}),
       ...(raw.sebenarHargaUnit ? { sebenarHargaUnit: sanitizePlainText(raw.sebenarHargaUnit, 32) } : {}),
     };
   });
@@ -375,23 +384,40 @@ export function verifyCostingSummaryOnServer(input: CostingVerificationRequest):
     const raw = (l || {}) as any;
     const unitMasa = raw.unitMasa === "minit" ? "minit" : "jam";
     const sebenarUnitMasa = raw.sebenarUnitMasa === "minit" ? "minit" : raw.sebenarUnitMasa === "jam" ? "jam" : undefined;
+    const modKira = raw.modKira === "pekerja_harian" ? "pekerja_harian" : raw.modKira === "jam" ? "jam" : undefined;
     return {
       id: sanitizePlainText(raw.id || `bl-${idx}`, 64) || `bl-${idx}`,
       nama: sanitizePlainText(raw.nama || raw.namaPekerja || `Pekerja ${idx + 1}`, 128) || `Pekerja ${idx + 1}`,
+      ...(modKira ? { modKira } : {}),
       stdJamPerUnit: clampFiniteNonNegative(raw.stdJamPerUnit, 0),
       ...(raw.unitMasa ? { unitMasa } : {}),
       stdKadarPerJam: clampFiniteNonNegative(raw.stdKadarPerJam, 0),
+      ...(raw.stdBilanganPekerja !== undefined ? { stdBilanganPekerja: clampFiniteNonNegative(raw.stdBilanganPekerja, 0) } : {}),
+      ...(raw.stdUpahHarian !== undefined ? { stdUpahHarian: clampFiniteNonNegative(raw.stdUpahHarian, 0) } : {}),
+      ...(raw.stdJamSehari !== undefined ? { stdJamSehari: clampFiniteNonNegative(raw.stdJamSehari, 0) } : {}),
+      ...(raw.stdBilanganHari !== undefined ? { stdBilanganHari: clampFiniteNonNegative(raw.stdBilanganHari, 0) } : {}),
       sebenarJamJumlah: clampFiniteNonNegative(raw.sebenarJamJumlah ?? raw.sebenarJamTotal, 0),
       ...(sebenarUnitMasa ? { sebenarUnitMasa } : {}),
       sebenarKadarPerJam: clampFiniteNonNegative(raw.sebenarKadarPerJam, 0),
+      ...(raw.sebenarBilanganPekerja !== undefined ? { sebenarBilanganPekerja: clampFiniteNonNegative(raw.sebenarBilanganPekerja, 0) } : {}),
+      ...(raw.sebenarUpahHarian !== undefined ? { sebenarUpahHarian: clampFiniteNonNegative(raw.sebenarUpahHarian, 0) } : {}),
+      ...(raw.sebenarJamSehari !== undefined ? { sebenarJamSehari: clampFiniteNonNegative(raw.sebenarJamSehari, 0) } : {}),
+      ...(raw.sebenarBilanganHari !== undefined ? { sebenarBilanganHari: clampFiniteNonNegative(raw.sebenarBilanganHari, 0) } : {}),
     };
   });
+
+  const validOhCats = new Set(["electricity", "water", "rental", "gas", "depreciation", "other"]);
+  const validOhBasis = new Set(["per_batch", "per_unit", "per_hour", "fixed_weekly"]);
+  const validOhClass = new Set(["manufacturing", "operating"]);
 
   const overheadBerubah: OverheadBerubah[] = varOhIn.map((o, idx) => {
     const raw = (o || {}) as any;
     return {
       id: sanitizePlainText(raw.id || `ob-${idx}`, 64) || `ob-${idx}`,
       nama: sanitizePlainText(raw.nama || raw.item || `Overhead ${idx + 1}`, 128) || `Overhead ${idx + 1}`,
+      ...(validOhCats.has(raw.kategori) ? { kategori: raw.kategori } : {}),
+      ...(validOhBasis.has(raw.asasAgihan) ? { asasAgihan: raw.asasAgihan } : {}),
+      ...(validOhClass.has(raw.pengelasan) ? { pengelasan: raw.pengelasan } : {}),
       stdKosPerUnit: clampFiniteNonNegative(raw.stdKosPerUnit, 0),
       sebenarKosJumlah: clampFiniteNonNegative(raw.sebenarKosJumlah ?? raw.sebenarKosTotal, 0),
     };
@@ -402,6 +428,9 @@ export function verifyCostingSummaryOnServer(input: CostingVerificationRequest):
     return {
       id: sanitizePlainText(raw.id || `ot-${idx}`, 64) || `ot-${idx}`,
       nama: sanitizePlainText(raw.nama || raw.item || `Kos Tetap ${idx + 1}`, 128) || `Kos Tetap ${idx + 1}`,
+      ...(validOhCats.has(raw.kategori) ? { kategori: raw.kategori } : {}),
+      ...(validOhBasis.has(raw.asasAgihan) ? { asasAgihan: raw.asasAgihan } : {}),
+      ...(validOhClass.has(raw.pengelasan) ? { pengelasan: raw.pengelasan } : {}),
       stdKosMingguan: clampFiniteNonNegative(raw.stdKosMingguan, 0),
       sebenarKosJumlah: clampFiniteNonNegative(raw.sebenarKosJumlah ?? raw.sebenarKosMingguan, 0),
     };
@@ -446,9 +475,9 @@ export function verifyCostingSummaryOnServer(input: CostingVerificationRequest):
   );
 
   const variances = {
-    bahan: analisisVariansBahan(qAct, bahanMentah),
-    buruh: analisisVariansBuruh(qAct, buruhLangsung),
-    overheadBerubah: analisisVariansOverheadBerubah(qAct, overheadBerubah),
+    bahan: analisisVariansBahan(qAct, bahanMentah, sanitizedConfig.kuantitiPengeluaranPiawai, sanitizedConfig.kuantitiPengeluaranSebenar),
+    buruh: analisisVariansBuruh(qAct, buruhLangsung, sanitizedConfig.kuantitiPengeluaranPiawai, sanitizedConfig.kuantitiPengeluaranSebenar),
+    overheadBerubah: analisisVariansOverheadBerubah(qAct, overheadBerubah, sanitizedConfig.kuantitiPengeluaranPiawai, sanitizedConfig.kuantitiPengeluaranSebenar),
     overheadTetap: analisisVariansOverheadTetap(overheadTetap),
   };
 

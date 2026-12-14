@@ -91,7 +91,7 @@ export const defaultTemplates: TemplatPerniagaan[] = [
     buruhLangsung: [
       {
         id: "bl-p1",
-        nama: "Roll Prep & Assembly Labor",
+        nama: "Roll Prep & Assembly Labour",
         stdJamPerUnit: 0.02,
         stdKadarPerJam: 12,
         sebenarJamJumlah: 20,

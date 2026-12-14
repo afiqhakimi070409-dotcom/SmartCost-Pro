@@ -3,40 +3,65 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+export type OverheadCategory = "electricity" | "water" | "rental" | "gas" | "depreciation" | "other";
+export type OverheadAllocationBasis = "per_batch" | "per_unit" | "per_hour" | "fixed_weekly";
+export type ExpenseClassification = "manufacturing" | "operating";
+export type VarianceStatusCode = "F" | "U" | "Z";
+
 export interface BahanMentah {
   id: string;
   nama: string;
   unit: string;               // Unit kuantiti standard (cth: kg, g, L, ml, unit, keping)
-  stdKuantitiPerUnit: number; // Kuantiti standard per unit (cth: 0.1 kg, 500 g)
-  stdHargaPerUnit: number;    // Harga standard seunit (cth: RM 4.50/kg, RM 8.00/L)
+  entryMode?: "unit_rate" | "batch_total"; // Mod input: kadar seunit vs jumlah belian kelompok
+  stdKuantitiPerUnit: number; // Kuantiti standard per unit atau kelompok (cth: 0.1 kg, 2 kg)
+  stdHargaPerUnit: number;    // Harga standard seunit (cth: RM 4.50/kg, RM 5.00/kg)
+  stdBelianKuantiti?: number; // Kuantiti belian pukal piawai bagi 1 kelompok (cth: 2 kg)
+  stdJumlahHarga?: number;    // Jumlah harga belian pukal piawai (cth: RM 10.00)
   hargaUnit?: string;         // Unit harga jika berbeza dengan unit penggunaan (cth: harga per "kg" bagi penggunaan dalam "g")
   sebenarUnit?: string;       // Unit kuantiti sebenar (lalai: sama dengan unit standard)
   sebenarKuantitiJumlah: number; // Jumlah kuantiti sebenar digunakan (cth: 1 kg, 500 g)
   sebenarHargaPerUnit: number;   // Harga sebenar seunit
+  sebenarBelianKuantiti?: number; // Kuantiti belian pukal sebenar bagi 1 kelompok
+  sebenarJumlahHarga?: number;    // Jumlah harga belian pukal sebenar
   sebenarHargaUnit?: string;  // Unit harga sebenar jika berbeza
 }
 
 export interface BuruhLangsung {
   id: string;
   nama: string;
-  stdJamPerUnit: number;      // Jam/minit standard per unit (cth: 0.05 jam, atau 30 minit)
-  stdKadarPerJam: number;     // Kadar standard sejam (cth: RM 12.00/jam)
+  modKira?: "jam" | "pekerja_harian"; // Mod jam kerja atau kiraan pekerja × upah harian × hari
+  stdJamPerUnit: number;      // Jam/minit standard per unit/kelompok (cth: 0.05 jam, 24 jam, atau 30 minit)
+  stdKadarPerJam: number;     // Kadar standard sejam (cth: RM 12.00/jam atau RM 8.75/jam)
   unitMasa?: "jam" | "minit"; // Unit masa standard (lalai: "jam")
+  stdBilanganPekerja?: number;
+  stdUpahHarian?: number;
+  stdJamSehari?: number;
+  stdBilanganHari?: number;
   sebenarUnitMasa?: "jam" | "minit"; // Unit masa sebenar (lalai: "jam")
   sebenarJamJumlah: number;   // Jumlah masa sebenar bekerja (cth: 8 jam, 9 jam, atau 30 minit)
   sebenarKadarPerJam: number;  // Kadar sebenar dibayar sejam (cth: RM 13.00/jam)
+  sebenarBilanganPekerja?: number;
+  sebenarUpahHarian?: number;
+  sebenarJamSehari?: number;
+  sebenarBilanganHari?: number;
 }
 
 export interface OverheadBerubah {
   id: string;
   nama: string;
-  stdKosPerUnit: number;      // Kos standard per unit (cth: RM 0.40)
-  sebenarKosJumlah: number;   // Jumlah kos sebenar minggu ini (cth: RM 1,000.00)
+  kategori?: OverheadCategory;
+  asasAgihan?: OverheadAllocationBasis; // Lalai: "per_batch" (nilai stdKosPerUnit ialah jumlah per kelompok kecuali per_unit/per_hour)
+  pengelasan?: ExpenseClassification;   // Lalai: "manufacturing"
+  stdKosPerUnit: number;      // Kos standard per kelompok/unit/jam (ikut asasAgihan; lalai kelompok)
+  sebenarKosJumlah: number;   // Jumlah kos sebenar minggu/kelompok ini
 }
 
 export interface OverheadTetap {
   id: string;
   nama: string;
+  kategori?: OverheadCategory;
+  asasAgihan?: OverheadAllocationBasis; // Lalai: "fixed_weekly"
+  pengelasan?: ExpenseClassification;   // Lalai: "operating" (boleh ditukar ke "manufacturing" utk MOH tetap)
   stdKosMingguan: number;      // Anggaran kos tetap standard seminggu (cth: RM 300.00)
   sebenarKosJumlah: number;   // Jumlah kos tetap sebenar seminggu (cth: RM 310.00)
 }
@@ -334,26 +359,26 @@ export interface CompanyDatabaseFile {
 
 export interface VariansBahan {
   nama: string;
-  variansHarga: number;       // (AP - SP) * AQ
-  variansPenggunaan: number;  // (AQ - (SQ per unit * SQ total_actual_units)) * SP
-  variansJumlah: number;      // Varians Harga + Varians Penggunaan
-  keadaanHarga: "F" | "U";    // Favorable (Memuaskan) atau Unfavorable (Tidak Memuaskan)
-  keadaanPenggunaan: "F" | "U";
-  keadaanJumlah: "F" | "U";
+  variansHarga: number;       // (SP - AP) * AQ (Positif = F, Negatif = U, 0 = Z)
+  variansPenggunaan: number;  // (SQ_dibenarkan - AQ) * SP (Positif = F, Negatif = U, 0 = Z)
+  variansJumlah: number;      // Kos Standard - Kos Sebenar
+  keadaanHarga: VarianceStatusCode;
+  keadaanPenggunaan: VarianceStatusCode;
+  keadaanJumlah: VarianceStatusCode;
 }
 
 export interface VariansBuruh {
   nama: string;
-  variansKadar: number;       // (AR - SR) * AH
-  variansKecekapan: number;   // (AH - (SH per unit * SQ total_actual_units)) * SR
-  variansJumlah: number;      // Varians Kadar + Varians Kecekapan
-  keadaanKadar: "F" | "U";
-  keadaanKecekapan: "F" | "U";
-  keadaanJumlah: "F" | "U";
+  variansKadar: number;       // (SR - AR) * AH (Positif = F, Negatif = U, 0 = Z)
+  variansKecekapan: number;   // (SH_dibenarkan - AH) * SR (Positif = F, Negatif = U, 0 = Z)
+  variansJumlah: number;      // Kos Standard - Kos Sebenar
+  keadaanKadar: VarianceStatusCode;
+  keadaanKecekapan: VarianceStatusCode;
+  keadaanJumlah: VarianceStatusCode;
 }
 
 export interface VariansOverhead {
   nama: string;
-  variansSimbahan: number; // Perbezaan kos berubah
-  keadaan: "F" | "U";
+  variansSimbahan: number; // Kos Standard - Kos Sebenar
+  keadaan: VarianceStatusCode;
 }

@@ -795,13 +795,13 @@ export default function CompanyDatabaseModal({
         throw new Error(
           lang === "en"
             ? "Database deletion could not be verified. Please refresh and try again."
-            : "Pemadaman database tidak dapat disahkan. Sila muat semula dan cuba lagi."
+            : "Pemadaman pangkalan data tidak dapat disahkan. Sila muat semula dan cuba lagi."
         );
       }
 
       setFeedback({
         type: "success",
-        msg: respData.message || (lang === "en" ? "Database deleted." : "Database dipadam."),
+        msg: respData.message || (lang === "en" ? "Database deleted." : "Pangkalan data dipadam."),
       });
       setDeleteTarget(null);
       setDeleteConfirmText("");
@@ -859,7 +859,7 @@ export default function CompanyDatabaseModal({
         type: "error",
         msg: lang === "en"
           ? "Please type the exact database name to confirm."
-          : "Sila taip nama database dengan tepat untuk meneruskan.",
+          : "Sila taip nama pangkalan data dengan tepat untuk meneruskan.",
       });
       return;
     }
@@ -869,7 +869,7 @@ export default function CompanyDatabaseModal({
         type: "error",
         msg: lang === "en"
           ? "Default business database requires typing 'PADAM' as extra confirmation."
-          : "Database perniagaan lalai memerlukan anda menaip 'PADAM' sebagai pengesahan tambahan.",
+          : "Pangkalan data perniagaan lalai memerlukan anda menaip 'PADAM' sebagai pengesahan tambahan.",
       });
       return;
     }
@@ -1164,10 +1164,10 @@ export default function CompanyDatabaseModal({
                   const isInfraProtected = isSystemInfrastructureDb(comp);
                   const isDeleteDisabled = !isDeveloper || isInfraProtected;
                   const deleteTooltip = !isDeveloper
-                    ? (lang === "en" ? "Only developers can delete this database." : "Hanya pembangun boleh memadam database.")
+                    ? (lang === "en" ? "Only developers can delete this database." : "Hanya pembangun boleh memadam pangkalan data.")
                     : isInfraProtected
                     ? (lang === "en" ? "Core system infrastructure is protected and cannot be deleted." : "Infrastruktur teras sistem dilindungi dan tidak boleh dipadam.")
-                    : (lang === "en" ? "Delete this business database (developer mode)." : "Padam database perniagaan ini (mod pembangun).");
+                    : (lang === "en" ? "Delete this business database (developer mode)." : "Padam pangkalan data perniagaan ini (mod pembangun).");
 
                   return (
                     <div
@@ -1394,8 +1394,8 @@ export default function CompanyDatabaseModal({
                   </h4>
                   <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
                     {lang === "en"
-                      ? "All products, cost records, and Mr Cost chat history for this database will be permanently removed and cannot be undone."
-                      : "Semua produk, rekod kos, dan sejarah chat Mr Cost bagi database ini akan dipadam secara kekal dan tidak boleh dikembalikan."}
+                      ? "All products, cost records, and Mr. Cost chat history for this database will be permanently removed and cannot be undone."
+                      : "Semua produk, rekod kos, dan sejarah sembang Mr. Cost bagi pangkalan data ini akan dipadam secara kekal dan tidak boleh dikembalikan."}
                   </p>
                 </div>
               </div>
@@ -1426,10 +1426,10 @@ export default function CompanyDatabaseModal({
 
               {isDefaultBusinessDb(deleteTarget) && (
                 <div className="p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 rounded-xl text-[11px] text-amber-900 dark:text-amber-200 font-medium">
-                  <strong>{lang === "en" ? "SPECIAL WARNING (Default Business Database):" : "AMARAN KHAS (Database Perniagaan Lalai):"}</strong>{" "}
+                  <strong>{lang === "en" ? "SPECIAL WARNING (Default Business Database):" : "AMARAN KHAS (Pangkalan Data Perniagaan Lalai):"}</strong>{" "}
                   {lang === "en"
                     ? "This is a default business database (not core system infrastructure). Deleting it will not automatically recreate it. Extra confirmation ('PADAM') is required."
-                    : "Ini ialah database perniagaan lalai (bukan infrastruktur teras sistem). Pemadaman adalah kekal dan tidak akan dicipta semula secara automatik. Pengesahan tambahan ('PADAM') diperlukan."}
+                    : "Ini ialah pangkalan data perniagaan lalai (bukan infrastruktur teras sistem). Pemadaman adalah kekal dan tidak akan dicipta semula secara automatik. Pengesahan tambahan ('PADAM') diperlukan."}
                 </div>
               )}
 
@@ -1447,8 +1447,8 @@ export default function CompanyDatabaseModal({
                   <span className="text-slate-400">{lang === "en" ? "Classification:" : "Klasifikasi:"}</span>
                   <span className="text-slate-700 dark:text-slate-300 font-sans font-semibold text-right">
                     {isDefaultBusinessDb(deleteTarget)
-                      ? (lang === "en" ? "Default Business Database" : "Database Perniagaan Lalai")
-                      : (lang === "en" ? "Business Database" : "Database Perniagaan")}
+                      ? (lang === "en" ? "Default Business Database" : "Pangkalan Data Perniagaan Lalai")
+                      : (lang === "en" ? "Business Database" : "Pangkalan Data Perniagaan")}
                   </span>
                 </div>
                 <div className="flex justify-between gap-2">
@@ -1497,7 +1497,7 @@ export default function CompanyDatabaseModal({
                   <label className="block text-[11px] font-bold text-rose-700 dark:text-rose-300">
                     {lang === "en"
                       ? "Type 'PADAM' as extra confirmation for default business database:"
-                      : "Taip 'PADAM' sebagai pengesahan tambahan database perniagaan lalai:"}
+                      : "Taip 'PADAM' sebagai pengesahan tambahan pangkalan data perniagaan lalai:"}
                   </label>
                   <input
                     type="text"

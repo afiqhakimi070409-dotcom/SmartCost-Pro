@@ -1078,14 +1078,14 @@ export function bootstrapDefaultAdminAccount(params: {
     return {
       success: false,
       status: 400,
-      error: "Format emel tidak sah. Sila masukkan emel yang sah atau biarkan kosong.",
+      error: "Format e-mel tidak sah. Sila masukkan e-mel yang sah atau biarkan kosong.",
     };
   }
   if (email && findUserByEmail(email)) {
     return {
       success: false,
       status: 400,
-      error: "Emel ini sudah digunakan oleh akaun lain.",
+      error: "E-mel ini sudah digunakan oleh akaun lain.",
     };
   }
 
@@ -1181,19 +1181,19 @@ export function registerNewManualUser(params: {
   if (email && (!email.includes("@") || !email.includes(".") || email.length > 128)) {
     return {
       success: false,
-      error: "Format emel tidak sah. Sila masukkan emel yang sah atau biarkan kosong.",
+      error: "Format e-mel tidak sah. Sila masukkan e-mel yang sah atau biarkan kosong.",
     };
   }
 
   const existingByUsername = findUserExactByUsername(displayUsername);
   if (existingByUsername) {
-    return { success: false, error: "Pendaftaran gagal. Nama pengguna atau emel tidak tersedia." };
+    return { success: false, error: "Pendaftaran gagal. Nama pengguna atau e-mel tidak tersedia." };
   }
 
   if (email) {
     const existingByEmail = findUserByEmail(email);
     if (existingByEmail) {
-      return { success: false, error: "Pendaftaran gagal. Nama pengguna atau emel tidak tersedia." };
+      return { success: false, error: "Pendaftaran gagal. Nama pengguna atau e-mel tidak tersedia." };
     }
   }
 
@@ -1284,7 +1284,7 @@ export function authenticateManualLogin(
       success: false,
       status: 400,
       code: "MISSING_FIELDS",
-      error: "Sila masukkan nama pengguna (atau emel) dan kata laluan.",
+      error: "Sila masukkan nama pengguna (atau e-mel) dan kata laluan.",
     };
   }
 
@@ -3624,7 +3624,7 @@ export function enableOptional2FA(userId: string, totpCode: string): {
     return { success: false, error: "Tiada persediaan 2FA aktif. Sila jana kunci persediaan dahulu." };
   }
   if (!verifyTotpCode(pendingSecret, totpCode)) {
-    return { success: false, error: "Kod pengesahan 6-digit tidak tepat atau telah tamat tempoh." };
+    return { success: false, error: "Kod pengesahan 6 digit tidak tepat atau telah tamat tempoh." };
   }
 
   user.twoFactorSecretEnc = user.twoFactorPendingSecretEnc;

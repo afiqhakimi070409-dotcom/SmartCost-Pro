@@ -843,7 +843,7 @@ export default function ServerDatabaseManagement({ isRealDeveloperSuperuser, lan
         <p className="text-xs text-rose-700">
           {lang === "en"
             ? "Access to Server & Database Management is restricted to verified System Developers."
-            : "Akses kepada modul Pengurusan Server & Database terhad kepada Pembangun Sistem yang disahkan sahaja."}
+            : "Akses kepada modul Pengurusan Pelayan & Pangkalan Data terhad kepada Pembangun Sistem yang disahkan sahaja."}
         </p>
       </div>
     );
@@ -878,13 +878,13 @@ export default function ServerDatabaseManagement({ isRealDeveloperSuperuser, lan
             <span>{lang === "en" ? "SERVER & DATABASE MANAGEMENT" : "PENGURUSAN PELAYAN & PANGKALAN DATA"}</span>
             <span className="text-slate-500">/</span>
             <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 font-bold">
-              {lang === "en" ? "ZERO-COST: RM0.00/MONTH" : "KOS SIFAR: RM0.00/BULAN"}
+              {lang === "en" ? "ZERO-COST: RM 0.00/MONTH" : "KOS SIFAR: RM 0.00/BULAN"}
             </span>
           </div>
           <h3 className="text-base sm:text-lg font-bold tracking-tight">
             {lang === "en"
               ? "Zero-Cost Cloud Infrastructure, Free Tier Quota & Safe Backup Console"
-              : "Infrastruktur Awan Kos Sifar (RM0.00), Kuota Free Tier & Pemulihan Data"}
+              : "Infrastruktur Awan Kos Sifar (RM 0.00), Kuota Pelan Percuma & Pemulihan Data"}
           </h3>
           <p className="text-xs text-slate-300">
             {lang === "en"
@@ -1021,7 +1021,7 @@ export default function ServerDatabaseManagement({ isRealDeveloperSuperuser, lan
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 font-mono tabular-nums">
                 <div className="bg-white rounded-xl border border-slate-200 p-3.5">
                   <span className="text-[10px] uppercase text-slate-500 block">
-                    {lang === "en" ? "Healthy Nodes" : "Server Sihat"}
+                    {lang === "en" ? "Healthy Nodes" : "Pelayan Sihat"}
                   </span>
                   <div className="text-xl font-bold text-slate-900 mt-1">
                     {lb?.healthyNodes ?? 0} / {lb?.totalNodes ?? 3}
@@ -1070,7 +1070,7 @@ export default function ServerDatabaseManagement({ isRealDeveloperSuperuser, lan
                 <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                   <div>
                     <h4 className="text-sm font-bold text-slate-900">
-                      {lang === "en" ? "Live Multi-Server & Shared Database Topology" : "Topologi Multi-Server & Pangkalan Data Tunggal"}
+                      {lang === "en" ? "Live Multi-Server & Shared Database Topology" : "Topologi Berbilang Pelayan & Pangkalan Data Tunggal"}
                     </h4>
                     <p className="text-xs text-slate-500">
                       {lang === "en"
@@ -1095,7 +1095,7 @@ export default function ServerDatabaseManagement({ isRealDeveloperSuperuser, lan
                         {lang === "en" ? "Free Edge & Routing" : "Penghalaan & Pinggir Percuma"}
                       </span>
                       <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
-                        RM0.00
+                        RM 0.00
                       </span>
                     </div>
                     <div className="text-xs text-slate-600 space-y-1 font-mono tabular-nums">
@@ -1145,7 +1145,7 @@ export default function ServerDatabaseManagement({ isRealDeveloperSuperuser, lan
                         {lang === "en" ? "Zero-Cost Manual Backup" : "Sandaran Manual Kos Sifar"}
                       </span>
                       <p className="text-[11px] text-slate-600 font-mono mt-0.5">
-                        {dbStats?.backupOverview.storagePath} • {dbStats?.backupOverview.totalSnapshots} {lang === "en" ? "snapshots" : "snapshot"}
+                        {dbStats?.backupOverview.storagePath} • {dbStats?.backupOverview.totalSnapshots} {lang === "en" ? "snapshots" : "salinan sandaran"}
                       </p>
                     </div>
                   </div>
@@ -1156,7 +1156,7 @@ export default function ServerDatabaseManagement({ isRealDeveloperSuperuser, lan
               <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-xs text-slate-700 flex items-start gap-2.5">
                 <Cloud className="w-4 h-4 text-[#0b3c7a] shrink-0 mt-0.5" />
                 <div>
-                  <strong>{lang === "en" ? "Honest Free Tier Scope (RM0.00/mo):" : "Skop Infrastruktur Kos Sifar (RM0.00/bln):"}</strong>{" "}
+                  <strong>{lang === "en" ? "Honest Free Tier Scope (RM 0.00/mo):" : "Skop Infrastruktur Kos Sifar (RM 0.00/bln):"}</strong>{" "}
                   {lang === "en"
                     ? "Running 1 unified runtime with logical application node pools (Server A, B, C on 127.0.0.1 — NOT 3 separate paid physical VMs). Cloudflare Pages + Cloudflare Workers Free edge gateway specs are ready in /wrangler.toml and /workers. Zero paid GCP Load Balancers, zero paid Cloud Run min-instances, and zero paid Managed Backups are enabled."
                     : "Sistem berjalan pada 1 runtime tunggal dengan kolam nod logik (Server A, B, C di 127.0.0.1 — BUKAN 3 pelayan fizikal berbayar). Konfigurasi Cloudflare Pages + Cloudflare Workers Free tersedia di /wrangler.toml & /workers. Tiada Load Balancer berbayar, tiada Cloud Run min-instances berbayar dan tiada perkhidmatan sandaran berbayar diaktifkan."}
@@ -1170,7 +1170,7 @@ export default function ServerDatabaseManagement({ isRealDeveloperSuperuser, lan
                     <div>
                       <h4 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                         <Gauge className="w-4 h-4 text-[#0b3c7a]" />
-                        <span>{lang === "en" ? "FREE TIER USAGE MONITORING (RM0.00 / MONTH)" : "PEMANTAUAN PENGGUNAAN PELAN PERCUMA (RM0.00 / BULAN)"}</span>
+                        <span>{lang === "en" ? "FREE TIER USAGE MONITORING (RM 0.00 / MONTH)" : "PEMANTAUAN PENGGUNAAN PELAN PERCUMA (RM 0.00 / BULAN)"}</span>
                       </h4>
                       <p className="text-xs text-slate-500">
                         {lang === "en" ? "MYT Date:" : "Tarikh MYT:"} <strong className="font-mono">{usageLimits.dateMyt}</strong> • {lang === "en" ? "Month:" : "Bulan:"}{" "}
@@ -1393,8 +1393,8 @@ export default function ServerDatabaseManagement({ isRealDeveloperSuperuser, lan
                       : "Kolam Nod Aplikasi Logik (Simulasi 1 Runtime — Bukan 3 VM Fizikal):"}
                   </strong>{" "}
                   {lang === "en"
-                    ? "Each node listens on a separate loopback port inside a single Express process to track Health Check, Request Count, HTTP Response Status, Error Rate, and Last Heartbeat at RM0.00 cost."
-                    : "Setiap nod mendengar pada port loopback berasingan dalam satu proses Express tunggal untuk memantau Health Check, Request Count, HTTP Response Status, Error Rate, dan Last Heartbeat pada kos RM0.00."}
+                    ? "Each node listens on a separate loopback port inside a single Express process to track Health Check, Request Count, HTTP Response Status, Error Rate, and Last Heartbeat at RM 0.00 cost."
+                    : "Setiap nod mendengar pada port loopback berasingan dalam satu proses Express tunggal untuk memantau Semakan Kesihatan, Bilangan Permintaan, Status Respons HTTP, Kadar Ralat, dan Degupan Terkini pada kos RM 0.00."}
                 </div>
               </div>
 
@@ -1555,12 +1555,12 @@ export default function ServerDatabaseManagement({ isRealDeveloperSuperuser, lan
                     {
                       id: "round_robin" as const,
                       title: "Round Robin",
-                      desc: lang === "en" ? "Rotates traffic evenly across all healthy instances (A → B → C)." : "Mengagihkan trafik secara bergilir sekata ke semua server aktif.",
+                      desc: lang === "en" ? "Rotates traffic evenly across all healthy instances (A → B → C)." : "Mengagihkan trafik secara bergilir sekata ke semua pelayan aktif.",
                     },
                     {
                       id: "least_connections" as const,
                       title: "Least Connections",
-                      desc: lang === "en" ? "Routes to the healthy server with the fewest active connections." : "Menghantar permintaan ke server dengan sambungan aktif paling sedikit.",
+                      desc: lang === "en" ? "Routes to the healthy server with the fewest active connections." : "Menghantar permintaan ke pelayan dengan sambungan aktif paling sedikit.",
                     },
                     {
                       id: "health_based" as const,
@@ -1926,7 +1926,7 @@ export default function ServerDatabaseManagement({ isRealDeveloperSuperuser, lan
                       </button>
                     </div>
                     <div className="font-mono text-slate-800">
-                      {lang === "en" ? "Snapshots:" : "Snapshot:"} <strong>{dbStats.backupOverview.verifiedSnapshots}</strong> {lang === "en" ? "verified /" : "disahkan /"} <strong>{dbStats.backupOverview.totalSnapshots}</strong> {lang === "en" ? "total" : "jumlah"} ({formatBytes(dbStats.backupOverview.totalBackupBytes)})
+                      {lang === "en" ? "Snapshots:" : "Salinan Sandaran:"} <strong>{dbStats.backupOverview.verifiedSnapshots}</strong> {lang === "en" ? "verified /" : "disahkan /"} <strong>{dbStats.backupOverview.totalSnapshots}</strong> {lang === "en" ? "total" : "jumlah"} ({formatBytes(dbStats.backupOverview.totalBackupBytes)})
                     </div>
                     <div className="font-mono text-[11px] text-slate-600">
                       {lang === "en" ? "Latest:" : "Terkini:"} {dbStats.backupOverview.latestSnapshotAt ? formatLocalizedDateTime(dbStats.backupOverview.latestSnapshotAt, lang) : "—"} ({dbStats.backupOverview.latestSnapshotStatus ?? (lang === "en" ? "NONE" : "TIADA")})
@@ -1955,7 +1955,7 @@ export default function ServerDatabaseManagement({ isRealDeveloperSuperuser, lan
                         </>
                       ) : (
                         <>
-                          Pemulihan memerlukan pengesahan SHA-256, penciptaan <em>snapshot pra-pemulihan</em> automatik, serta frasa pengesahan{" "}
+                          Pemulihan memerlukan pengesahan SHA-256, penciptaan <em>salinan sandaran pra-pemulihan</em> automatik, serta frasa pengesahan{" "}
                           <code className="font-mono font-bold">PULIHKAN</code>.
                         </>
                       )}
@@ -1998,7 +1998,7 @@ export default function ServerDatabaseManagement({ isRealDeveloperSuperuser, lan
                     type="text"
                     value={backupNote}
                     onChange={(e) => setBackupNote(e.target.value)}
-                    placeholder={lang === "en" ? "Snapshot note (e.g. Before deployment)..." : "Catatan snapshot (cth. Sebelum kemas kini)..."}
+                    placeholder={lang === "en" ? "Snapshot note (e.g. Before deployment)..." : "Catatan salinan sandaran (cth. Sebelum kemas kini)..."}
                     className="flex-1 px-3 py-2 border border-slate-300 rounded-lg text-xs"
                   />
                   <button
@@ -2019,14 +2019,14 @@ export default function ServerDatabaseManagement({ isRealDeveloperSuperuser, lan
                 {/* Snapshot Table */}
                 {backupsList.length === 0 ? (
                   <div className="p-6 text-center text-xs text-slate-500 border border-slate-200 rounded-lg bg-slate-50">
-                    {lang === "en" ? "No snapshots stored yet." : "Tiada snapshot sandaran lagi."}
+                    {lang === "en" ? "No snapshots stored yet." : "Tiada salinan sandaran lagi."}
                   </div>
                 ) : (
                   <div className="overflow-x-auto border border-slate-200 rounded-lg">
                     <table className="w-full text-left text-xs font-mono tabular-nums">
                       <thead className="bg-slate-50 border-b border-slate-200 text-[10px] text-slate-500 uppercase">
                         <tr>
-                          <th className="py-2 px-3">{lang === "en" ? "Snapshot ID" : "ID Snapshot"}</th>
+                          <th className="py-2 px-3">{lang === "en" ? "Snapshot ID" : "ID Salinan Sandaran"}</th>
                           <th className="py-2 px-3">{lang === "en" ? "Trigger" : "Pencetus"}</th>
                           <th className="py-2 px-3">{lang === "en" ? "Created" : "Dicipta"}</th>
                           <th className="py-2 px-3 text-right">{lang === "en" ? "Size" : "Saiz"}</th>
@@ -2109,14 +2109,14 @@ export default function ServerDatabaseManagement({ isRealDeveloperSuperuser, lan
                   <p className="text-xs text-slate-500 mt-0.5">
                     {lang === "en"
                       ? "Every restore verifies SHA-256 integrity first, saves an automatic pre-restore snapshot, and preserves all user accounts/passwords."
-                      : "Setiap pemulihan mengesahkan checksum SHA-256 dahulu, mencipta snapshot keselamatan pra-pemulihan automatik, dan mengekalkan akaun pengguna."}
+                      : "Setiap pemulihan mengesahkan checksum SHA-256 dahulu, mencipta salinan sandaran keselamatan pra-pemulihan automatik, dan mengekalkan akaun pengguna."}
                   </p>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      {lang === "en" ? "1. Select Verified Snapshot" : "1. Pilih Snapshot Sandaran"}
+                      {lang === "en" ? "1. Select Verified Snapshot" : "1. Pilih Salinan Sandaran"}
                     </label>
                     <select
                       value={selectedRestoreId}
@@ -2170,7 +2170,7 @@ export default function ServerDatabaseManagement({ isRealDeveloperSuperuser, lan
                   <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-3">
                     <div className="flex items-center justify-between text-xs font-bold text-slate-900">
                       <span>{lang === "en" ? "Dry-Run Impact Summary" : "Ringkasan Kesan Pratonton"} (SHA-256: {restorePreview.verificationStatus})</span>
-                      <span className="text-emerald-700">{lang === "en" ? "Pre-Restore Snapshot: MANDATORY" : "Snapshot Pra-Pemulihan: WAJIB"}</span>
+                      <span className="text-emerald-700">{lang === "en" ? "Pre-Restore Snapshot: MANDATORY" : "Salinan Sandaran Pra-Pemulihan: WAJIB"}</span>
                     </div>
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-xs tabular-nums">
                       <div className="bg-white p-2.5 rounded border border-slate-200">
@@ -2227,7 +2227,7 @@ export default function ServerDatabaseManagement({ isRealDeveloperSuperuser, lan
                           <tr>
                             <th className="py-2 px-3">{t.serverDb.timeCol}</th>
                             <th className="py-2 px-3">{lang === "en" ? "Backup" : "Sandaran"}</th>
-                            <th className="py-2 px-3">{lang === "en" ? "Pre-Restore Snap" : "Snap Pra-Pulih"}</th>
+                            <th className="py-2 px-3">{lang === "en" ? "Pre-Restore Snap" : "Sandaran Pra-Pulih"}</th>
                             <th className="py-2 px-3">{lang === "en" ? "Status" : "Status"}</th>
                             <th className="py-2 px-3">{lang === "en" ? "Details" : "Butiran"}</th>
                           </tr>
@@ -2257,7 +2257,7 @@ export default function ServerDatabaseManagement({ isRealDeveloperSuperuser, lan
               <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
                 <div className="border-b border-slate-100 pb-3">
                   <h4 className="text-sm font-bold text-slate-900">
-                    {lang === "en" ? "Per-Server Request Distribution & Latency Analytics" : "Analitik Agihan Trafik & Masa Respons Setiap Server"}
+                    {lang === "en" ? "Per-Server Request Distribution & Latency Analytics" : "Analitik Agihan Trafik & Masa Respons Setiap Pelayan"}
                   </h4>
                   <p className="text-xs text-slate-500">
                     {lang === "en"
@@ -2472,12 +2472,12 @@ export default function ServerDatabaseManagement({ isRealDeveloperSuperuser, lan
             <form onSubmit={handleSaveConfig} className="bg-white rounded-xl border border-slate-200 p-5 space-y-5">
               <div className="border-b border-slate-100 pb-3">
                 <h4 className="text-sm font-bold text-slate-900">
-                  {lang === "en" ? "Zero-Cost Routing, Free Tier Alerts & Manual Backup Config" : "Konfigurasi Kos Sifar (RM0.00), Amaran Kuota & Sandaran"}
+                  {lang === "en" ? "Zero-Cost Routing, Free Tier Alerts & Manual Backup Config" : "Konfigurasi Kos Sifar (RM 0.00), Amaran Kuota & Sandaran"}
                 </h4>
                 <p className="text-xs text-slate-500">
                   {lang === "en"
-                    ? "Strictly enforces RM0.00 Free Tier limits (min instances locked to 0 scale-to-zero, zero paid cloud subscriptions)."
-                    : "Menguatkuasakan had Free Tier RM0.00 (min instances dikunci pada 0 scale-to-zero, tiada langganan berbayar diaktifkan)."}
+                    ? "Strictly enforces RM 0.00 Free Tier limits (min instances locked to 0 scale-to-zero, zero paid cloud subscriptions)."
+                    : "Menguatkuasakan had Pelan Percuma RM 0.00 (instans minimum dikunci pada 0 scale-to-zero, tiada langganan berbayar diaktifkan)."}
                 </p>
               </div>
 
@@ -2539,7 +2539,7 @@ export default function ServerDatabaseManagement({ isRealDeveloperSuperuser, lan
 
                 {/* Free Tier Quota Thresholds */}
                 <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-3">
-                  <div className="font-bold text-slate-900">{lang === "en" ? "Free Tier Quota Alerts (RM0.00)" : "Amaran Kuota Percuma (RM0.00)"}</div>
+                  <div className="font-bold text-slate-900">{lang === "en" ? "Free Tier Quota Alerts (RM 0.00)" : "Amaran Kuota Percuma (RM 0.00)"}</div>
                   <div className="p-2 rounded bg-emerald-50 border border-emerald-200 text-[11px] font-mono text-emerald-800">
                     100%: <strong>{lang === "en" ? "FREE QUOTA EXCEEDED (Auto HTTP 429)" : "KUOTA MELEBIHI HAD (Auto HTTP 429)"}</strong> • Min: <strong>0</strong>
                   </div>
@@ -2597,7 +2597,7 @@ export default function ServerDatabaseManagement({ isRealDeveloperSuperuser, lan
                         })
                       }
                     />
-                    <span>{lang === "en" ? "Local Snapshot Schedule (No Paid Cloud)" : "Jadual Snapshot Tempatan (Tiada Awan Berbayar)"}</span>
+                    <span>{lang === "en" ? "Local Snapshot Schedule (No Paid Cloud)" : "Jadual Salinan Sandaran Tempatan (Tiada Awan Berbayar)"}</span>
                   </label>
                   <div>
                     <label className="block text-slate-600 mb-1">{lang === "en" ? "Schedule Interval (hours)" : "Selang Jadual (jam)"}</label>
@@ -2616,7 +2616,7 @@ export default function ServerDatabaseManagement({ isRealDeveloperSuperuser, lan
                     />
                   </div>
                   <div>
-                    <label className="block text-slate-600 mb-1">{lang === "en" ? "Retention Count (Snapshots)" : "Bilangan Simpanan (Snapshot)"}</label>
+                    <label className="block text-slate-600 mb-1">{lang === "en" ? "Retention Count (Snapshots)" : "Bilangan Simpanan (Salinan Sandaran)"}</label>
                     <input
                       type="number"
                       min={3}
