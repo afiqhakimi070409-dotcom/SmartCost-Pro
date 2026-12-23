@@ -1,0 +1,78 @@
+{
+  "schema": "anti-clone-ab-log-v1",
+  "sourceStoryboardSchema": "anti-clone-storyboard-v2",
+  "safeZone9x16": "77%x62% (top 16%, right 18%, bottom 22%, left 5%)",
+  "baselineAssumptions": {
+    "currency": "USD",
+    "modelTier": "standard",
+    "cacheHitPct": 0,
+    "subscriptionUsdPerMonth": 29,
+    "phase1MvpUsd": 1.2,
+    "totalTokenUsd": 15.6,
+    "tokenMultiplier": "13.0x",
+    "devHours": 4,
+    "devRateUsdPerHour": 35,
+    "allInTotalUsd": 155.6,
+    "monthsOfSubscription": 5.4
+  },
+  "campaign": {
+    "testName": "",
+    "platform": "",
+    "startDate": "",
+    "endDate": "",
+    "targetSampleViewsPerVariant": 1000
+  },
+  "variants": [
+    {
+      "variantId": "HOOK-A",
+      "shortLabel": "Kontras Harga",
+      "hookHeadlineUsd": "Klon app $29.00/bln guna $1.20?",
+      "views": null,
+      "retention3sPct": null,
+      "avgWatchTimeSec": null,
+      "completionRatePct": null,
+      "calculatorClicks": null,
+      "calculatorCtrPct": null,
+      "productionCostUsd": null,
+      "adSpendUsd": null,
+      "actualTotalCostUsd": null,
+      "costPerCalculatorClickUsd": null,
+      "status": "BELUM_DIUJI",
+      "notes": ""
+    },
+    {
+      "variantId": "HOOK-B",
+      "shortLabel": "Amaran Klon / Dead Ends",
+      "hookHeadlineUsd": "3/12 ujian lulus. $1.20 cuma UI.",
+      "views": null,
+      "retention3sPct": null,
+      "avgWatchTimeSec": null,
+      "completionRatePct": null,
+      "calculatorClicks": null,
+      "calculatorCtrPct": null,
+      "productionCostUsd": null,
+      "adSpendUsd": null,
+      "actualTotalCostUsd": null,
+      "costPerCalculatorClickUsd": null,
+      "status": "BELUM_DIUJI",
+      "notes": ""
+    },
+    {
+      "variantId": "HOOK-C",
+      "shortLabel": "Masa & Kos Sebenar",
+      "hookHeadlineUsd": "$1.20 jadi $155.60 lepas 4j dev.",
+      "views": null,
+      "retention3sPct": null,
+      "avgWatchTimeSec": null,
+      "completionRatePct": null,
+      "calculatorClicks": null,
+      "calculatorCtrPct": null,
+      "productionCostUsd": null,
+      "adSpendUsd": null,
+      "actualTotalCostUsd": null,
+      "costPerCalculatorClickUsd": null,
+      "status": "BELUM_DIUJI",
+      "notes": ""
+    }
+  ]
+}

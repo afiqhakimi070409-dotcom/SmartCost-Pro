@@ -1,0 +1,2364 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Studio Audit Video Pendek & Arkitektur Anti-Clone</title>
+  <meta name="description" content="Prototaip interaktif untuk simulasi Safe Zone 9:16 sebelum/selepas, kalkulator kos token & pengganda, serta matriks trade-off pertahanan anti-clone (BLA)." />
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --surface: #ffffff;
+      --surface-muted: #f8fafc;
+      --border: #dde3ec;
+      --border-strong: #c5cedb;
+      --text: #0f172a;
+      --text-secondary: #475569;
+      --text-muted: #64748b;
+      --accent: #0f4c81;
+      --accent-hover: #0a3963;
+      --accent-soft: #e8f1f8;
+      --ok: #15803d;
+      --ok-soft: #ecfdf3;
+      --ok-border: #bbf7d0;
+      --warn: #b45309;
+      --warn-soft: #fffbeb;
+      --warn-border: #fde68a;
+      --bad: #b91c1c;
+      --bad-soft: #fef2f2;
+      --bad-border: #fecaca;
+      --stage-bg: #0b1120;
+      --stage-panel: #131c31;
+      --stage-border: #243047;
+      --stage-text: #f1f5f9;
+      --stage-muted: #94a3b8;
+      --font-sans: "Plus Jakarta Sans", "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --font-mono: "JetBrains Mono", "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --radius-lg: 14px;
+      --radius-md: 10px;
+      --radius-sm: 7px;
+      --ease: cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    button, input, select {
+      font: inherit;
+    }
+
+    button:focus-visible, input:focus-visible, select:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .tabular {
+      font-variant-numeric: tabular-nums;
+      font-family: var(--font-mono);
+    }
+
+    /* Top Bar Contract: 3 clean zones, single-line */
+    .topbar {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 40;
+    }
+
+    .topbar-inner {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 0 24px;
+      height: 60px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 32px;
+    }
+
+    .brand {
+      font-weight: 700;
+      font-size: 15px;
+      letter-spacing: -0.02em;
+      color: var(--text);
+      white-space: nowrap;
+      flex-shrink: 0;
+      text-decoration: none;
+    }
+
+    .nav-tabs {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      overflow-x: auto;
+    }
+
+    .nav-tab {
+      background: transparent;
+      border: 0;
+      color: var(--text-secondary);
+      padding: 8px 14px;
+      border-radius: var(--radius-sm);
+      font-weight: 600;
+      font-size: 13px;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition: background 150ms var(--ease), color 150ms var(--ease);
+    }
+
+    .nav-tab:hover {
+      background: var(--surface-muted);
+      color: var(--text);
+    }
+
+    .nav-tab[aria-selected="true"] {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .top-action {
+      background: var(--text);
+      color: #ffffff;
+      border: 0;
+      padding: 8px 16px;
+      border-radius: var(--radius-sm);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition: background 150ms var(--ease), transform 150ms var(--ease);
+    }
+
+    .top-action:hover {
+      background: #1e293b;
+    }
+
+    .top-action:active {
+      transform: scale(0.98);
+    }
+
+    /* Main Layout */
+    .container {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 28px 24px 64px;
+    }
+
+    .page-intro {
+      margin-bottom: 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .page-intro h1 {
+      margin: 0;
+      font-size: clamp(22px, 2.4vw, 30px);
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      line-height: 1.2;
+      text-wrap: balance;
+    }
+
+    .page-intro p {
+      margin: 6px 0 0;
+      color: var(--text-secondary);
+      max-width: 72ch;
+      font-size: 14px;
+    }
+
+    .meta-line {
+      font-size: 12px;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 22px;
+    }
+
+    .panel-title {
+      margin: 0 0 4px;
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+    }
+
+    .panel-subtitle {
+      margin: 0;
+      font-size: 13px;
+      color: var(--text-secondary);
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    /* Segmented Controls */
+    .segmented {
+      display: inline-flex;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      padding: 3px;
+      border-radius: var(--radius-md);
+      gap: 2px;
+      flex-wrap: wrap;
+    }
+
+    .segmented button {
+      background: transparent;
+      border: 0;
+      padding: 7px 14px;
+      border-radius: var(--radius-sm);
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 150ms var(--ease), color 150ms var(--ease), box-shadow 150ms var(--ease);
+    }
+
+    .segmented button[aria-pressed="true"] {
+      background: var(--surface);
+      color: var(--text);
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+    }
+
+    /* Buttons */
+    .btn {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border-strong);
+      padding: 8px 14px;
+      border-radius: var(--radius-sm);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 36px;
+      transition: background 150ms var(--ease), border-color 150ms var(--ease);
+    }
+
+    .btn:hover {
+      background: var(--surface-muted);
+      border-color: #94a3b8;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: #ffffff;
+      border-color: var(--accent);
+    }
+
+    .btn-primary:hover {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+    }
+
+    /* TAB 1: SIMULATOR 9:16 */
+    .sim-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 18px;
+      margin-bottom: 20px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .sim-toolbar-group {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .hook-ab-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 14px;
+      margin-bottom: 18px;
+      background: var(--surface-muted);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+    }
+
+    .hook-ab-label {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      white-space: nowrap;
+    }
+
+    .hook-ab-note {
+      font-size: 11.5px;
+      color: var(--text-secondary);
+      margin-left: auto;
+    }
+
+    .qa-panel {
+      margin-top: 20px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      background: var(--surface-muted);
+    }
+
+    .qa-panel summary {
+      padding: 12px 16px;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      list-style: none;
+    }
+
+    .qa-panel summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .qa-panel summary span.qa-count {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--accent);
+    }
+
+    .qa-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+      padding: 0 16px 16px;
+      border-top: 1px solid var(--border);
+    }
+
+    .qa-group h3 {
+      margin: 12px 0 8px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-secondary);
+      letter-spacing: 0.01em;
+    }
+
+    .qa-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--text);
+      line-height: 1.4;
+      margin-bottom: 6px;
+      cursor: pointer;
+    }
+
+    .qa-item input {
+      margin-top: 2px;
+      accent-color: var(--ok);
+      flex-shrink: 0;
+    }
+
+    .toggle-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      cursor: pointer;
+      user-select: none;
+      padding: 6px 10px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--surface-muted);
+    }
+
+    .toggle-label input {
+      accent-color: var(--accent);
+      width: 15px;
+      height: 15px;
+      margin: 0;
+    }
+
+    .sim-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 360px;
+      gap: 24px;
+      align-items: start;
+    }
+
+    .stages-wrap {
+      display: flex;
+      justify-content: center;
+      gap: 24px;
+      flex-wrap: wrap;
+      padding: 20px;
+      background: #edf1f6;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border);
+    }
+
+    .stage-column {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .stage-caption {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .stage-caption span.mode-note {
+      font-weight: 500;
+      color: var(--text-secondary);
+    }
+
+    /* 9:16 Phone Viewport Frame (306 x 544 = exact 9:16 scaled from 1080x1920) */
+    .phone-frame {
+      width: 306px;
+      height: 544px;
+      background: var(--stage-bg);
+      border-radius: 26px;
+      border: 4px solid #1e293b;
+      position: relative;
+      overflow: hidden;
+      color: var(--stage-text);
+      box-shadow: 0 18px 40px -18px rgba(15, 23, 42, 0.45);
+      flex-shrink: 0;
+    }
+
+    .phone-progress {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 3px;
+      background: rgba(255, 255, 255, 0.14);
+      z-index: 30;
+    }
+
+    .phone-progress-fill {
+      height: 100%;
+      width: 0%;
+      background: #38bdf8;
+      transform-origin: left center;
+      transition: width 160ms linear;
+    }
+
+    /* Safe Zone Guides: atas >= 10% (16%), kanan >= 18% (18%), bawah >= 17% (22%), kiri >= 5% (5%) => 77% x 62% */
+    .safe-overlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 25;
+      opacity: 0;
+      transition: opacity 180ms var(--ease);
+    }
+
+    .phone-frame.show-safe .safe-overlay {
+      opacity: 1;
+    }
+
+    .safe-top {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 16%;
+      background: rgba(220, 38, 38, 0.24);
+      border-bottom: 1px dashed rgba(252, 165, 165, 0.85);
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      padding-bottom: 8px;
+      font-size: 9px;
+      font-family: var(--font-mono);
+      color: #fecaca;
+    }
+
+    .safe-left-guard {
+      position: absolute;
+      top: 16%;
+      left: 0;
+      width: 5%;
+      bottom: 22%;
+      background: rgba(220, 38, 38, 0.16);
+      border-right: 1px dashed rgba(252, 165, 165, 0.65);
+    }
+
+    .safe-right {
+      position: absolute;
+      top: 16%;
+      right: 0;
+      width: 18%;
+      bottom: 22%;
+      background: rgba(220, 38, 38, 0.24);
+      border-left: 1px dashed rgba(252, 165, 165, 0.85);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 14px;
+      padding: 18px 0;
+      color: rgba(255, 255, 255, 0.88);
+      font-size: 9px;
+      font-family: var(--font-mono);
+    }
+
+    .platform-icon-mock {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: rgba(15, 23, 42, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.3);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+    }
+
+    .safe-bottom {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      height: 22%;
+      background: rgba(220, 38, 38, 0.24);
+      border-top: 1px dashed rgba(252, 165, 165, 0.85);
+      padding: 10px 20% 12px 6%;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      gap: 4px;
+      font-size: 9.5px;
+      line-height: 1.3;
+      color: #fee2e2;
+    }
+
+    .safe-box-outline {
+      position: absolute;
+      top: 16%;
+      left: 5%;
+      right: 18%;
+      bottom: 22%;
+      border: 1.5px solid rgba(74, 222, 128, 0.8);
+      border-radius: 8px;
+    }
+
+    .safe-box-label {
+      position: absolute;
+      top: 4px;
+      left: 6px;
+      font-size: 8px;
+      font-family: var(--font-mono);
+      color: #86efac;
+    }
+
+    /* Scene Content Surfaces */
+    .scene-canvas {
+      position: absolute;
+      display: flex;
+      flex-direction: column;
+      transition: opacity 200ms var(--ease);
+      overflow: hidden;
+    }
+
+    /* Gunakan top/right/bottom/left tepat (bukan padding %) supaya 100% patuh 77% x 62% */
+    .scene-canvas.after {
+      top: 16%;
+      right: 18%;
+      bottom: 22%;
+      left: 5%;
+      padding: 18px 8px 8px 8px;
+      justify-content: center;
+      gap: 9px;
+    }
+
+    .scene-canvas.before {
+      inset: 0;
+      padding: 18px 8px 16px 8px;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .hook-kicker {
+      font-size: 10px;
+      font-family: var(--font-mono);
+      color: #93c5fd;
+      letter-spacing: 0.04em;
+    }
+
+    .hook-title {
+      font-size: 23px;
+      font-weight: 800;
+      line-height: 1.12;
+      letter-spacing: -0.025em;
+      margin: 0;
+      color: #ffffff;
+    }
+
+    .hook-sub {
+      font-size: 12px;
+      color: #cbd5e1;
+      line-height: 1.4;
+      margin: 0;
+    }
+
+    .video-card {
+      background: var(--stage-panel);
+      border: 1px solid var(--stage-border);
+      border-radius: 10px;
+      padding: 12px;
+    }
+
+    .video-card.dense {
+      padding: 8px;
+      font-size: 9px;
+      line-height: 1.25;
+      background: #101727;
+    }
+
+    .dlg-bubble {
+      border-radius: 9px;
+      padding: 9px 11px;
+      font-size: 11.5px;
+      line-height: 1.38;
+      border: 1px solid transparent;
+    }
+
+    .dlg-you {
+      background: #172554;
+      border-color: #1e40af;
+      color: #eff6ff;
+      align-self: flex-end;
+      max-width: 92%;
+    }
+
+    .dlg-claude {
+      background: #1c1917;
+      border-color: #44403c;
+      color: #fafaf9;
+      align-self: flex-start;
+      max-width: 96%;
+    }
+
+    .dlg-speaker {
+      display: block;
+      font-size: 9.5px;
+      font-family: var(--font-mono);
+      color: #94a3b8;
+      margin-bottom: 3px;
+      font-weight: 600;
+    }
+
+    .code-snippet {
+      background: #060a14;
+      border: 1px solid #243047;
+      border-radius: 8px;
+      padding: 9px 10px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      line-height: 1.5;
+      color: #e2e8f0;
+      overflow: hidden;
+    }
+
+    .code-bad {
+      font-size: 7.5px;
+      line-height: 1.3;
+      color: #94a3b8;
+    }
+
+    .c-kw { color: #7dd3fc; }
+    .c-ok { color: #4ade80; }
+    .c-bad { color: #f87171; }
+    .c-num { color: #fbbf24; }
+
+    .metric-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      padding: 6px 0;
+      border-bottom: 1px solid #1e293b;
+      font-size: 11px;
+    }
+
+    .metric-row:last-child {
+      border-bottom: 0;
+      padding-bottom: 0;
+    }
+
+    .cta-button-mock {
+      background: #22c55e;
+      color: #052e16;
+      font-weight: 800;
+      font-size: 12.5px;
+      padding: 10px 14px;
+      border-radius: 9px;
+      text-align: center;
+      margin-top: 4px;
+    }
+
+    /* Playback & Shot List Sidebar */
+    .playback-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 14px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+    }
+
+    .timeline-range {
+      flex: 1;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    .shot-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-top: 14px;
+    }
+
+    .shot-item {
+      width: 100%;
+      text-align: left;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 10px 12px;
+      cursor: pointer;
+      transition: border-color 150ms var(--ease), background 150ms var(--ease);
+    }
+
+    .shot-item:hover {
+      background: var(--surface-muted);
+    }
+
+    .shot-item[aria-current="step"] {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .shot-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 8px;
+      font-weight: 700;
+      font-size: 12.5px;
+      color: var(--text);
+    }
+
+    .shot-time {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+
+    .shot-desc {
+      margin: 3px 0 0;
+      font-size: 12px;
+      color: var(--text-secondary);
+      line-height: 1.4;
+    }
+
+    .defect-list {
+      margin: 14px 0 0;
+      padding: 12px 14px;
+      background: var(--bad-soft);
+      border: 1px solid var(--bad-border);
+      border-radius: var(--radius-sm);
+      font-size: 12px;
+      color: #7f1d1d;
+    }
+
+    .fix-list {
+      margin: 10px 0 0;
+      padding: 12px 14px;
+      background: var(--ok-soft);
+      border: 1px solid var(--ok-border);
+      border-radius: var(--radius-sm);
+      font-size: 12px;
+      color: #14532d;
+    }
+
+    /* TAB 2: CALCULATOR */
+    .calc-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+      gap: 24px;
+      align-items: start;
+    }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+      margin-top: 16px;
+    }
+
+    .field label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      margin-bottom: 5px;
+    }
+
+    .field input, .field select {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 13px;
+    }
+
+    .phase-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 16px;
+      font-size: 12.5px;
+    }
+
+    .phase-table th {
+      text-align: left;
+      padding: 8px 6px;
+      border-bottom: 1px solid var(--border-strong);
+      color: var(--text-secondary);
+      font-weight: 600;
+      font-size: 11.5px;
+    }
+
+    .phase-table th.num, .phase-table td.num {
+      text-align: right;
+    }
+
+    .phase-table td {
+      padding: 8px 6px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .phase-table input[type="number"] {
+      width: 84px;
+      padding: 5px 6px;
+      border: 1px solid var(--border-strong);
+      border-radius: 6px;
+      text-align: right;
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 12px;
+    }
+
+    .kpi-strip {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+
+    .kpi-cell {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 14px;
+      background: var(--surface-muted);
+    }
+
+    .kpi-label {
+      font-size: 11.5px;
+      color: var(--text-secondary);
+      font-weight: 600;
+    }
+
+    .kpi-value {
+      font-size: 22px;
+      font-weight: 700;
+      margin-top: 4px;
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.02em;
+    }
+
+    .kpi-note {
+      font-size: 11.5px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    .consistency-banner {
+      padding: 12px 14px;
+      border-radius: var(--radius-sm);
+      font-size: 12.5px;
+      border: 1px solid var(--ok-border);
+      background: var(--ok-soft);
+      color: #14532d;
+      margin-top: 16px;
+      line-height: 1.45;
+    }
+
+    .consistency-banner.warn {
+      border-color: var(--warn-border);
+      background: var(--warn-soft);
+      color: #78350f;
+    }
+
+    .script-box {
+      margin-top: 14px;
+      background: #0f172a;
+      color: #e2e8f0;
+      border-radius: var(--radius-sm);
+      padding: 12px 14px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      line-height: 1.55;
+      white-space: pre-wrap;
+    }
+
+    /* TAB 3: ANTI-CLONE ARCHITECTURE */
+    .bla-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.7fr);
+      gap: 24px;
+      align-items: start;
+    }
+
+    .defense-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 14px;
+      font-size: 12.5px;
+    }
+
+    .defense-table th {
+      text-align: left;
+      padding: 10px 8px;
+      border-bottom: 1px solid var(--border-strong);
+      font-size: 11.5px;
+      color: var(--text-secondary);
+      font-weight: 600;
+    }
+
+    .defense-table th.num, .defense-table td.num {
+      text-align: right;
+    }
+
+    .defense-table td {
+      padding: 12px 8px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+
+    .defense-table tr:hover td {
+      background: var(--surface-muted);
+    }
+
+    .layer-title {
+      font-weight: 700;
+      color: var(--text);
+      display: block;
+    }
+
+    .layer-note {
+      font-size: 11.5px;
+      color: var(--text-secondary);
+      display: block;
+      margin-top: 2px;
+      line-height: 1.38;
+    }
+
+    .meter-track {
+      height: 10px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      overflow: hidden;
+      margin-top: 6px;
+    }
+
+    .meter-fill {
+      height: 100%;
+      background: var(--accent);
+      transition: width 220ms var(--ease), background 220ms var(--ease);
+    }
+
+    .summary-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      padding: 10px 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 13px;
+    }
+
+    .summary-row:last-child {
+      border-bottom: 0;
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background: var(--text);
+      color: #ffffff;
+      padding: 10px 16px;
+      border-radius: var(--radius-sm);
+      font-size: 12.5px;
+      font-weight: 600;
+      z-index: 60;
+      opacity: 0;
+      transform: translateY(8px);
+      pointer-events: none;
+      transition: opacity 180ms var(--ease), transform 180ms var(--ease);
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    @media (max-width: 980px) {
+      .sim-layout, .calc-grid, .bla-layout, .qa-grid {
+        grid-template-columns: 1fr;
+      }
+      .topbar-inner {
+        padding: 0 14px;
+        gap: 12px;
+      }
+      .brand {
+        font-size: 14px;
+      }
+      .hook-ab-note {
+        margin-left: 0;
+        width: 100%;
+      }
+    }
+
+    @media (max-width: 480px) {
+      .container {
+        padding: 18px 12px 48px;
+      }
+      .panel {
+        padding: 14px;
+      }
+      .stages-wrap {
+        padding: 12px 8px;
+        gap: 16px;
+      }
+      .phone-frame {
+        width: 288px;
+        height: 512px;
+      }
+      .hook-title {
+        font-size: 19px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a href="#simulator" class="brand">Anti-Clone Video Lab</a>
+      <nav class="nav-tabs" role="tablist" aria-label="Mod prototaip">
+        <button class="nav-tab" role="tab" aria-selected="true" data-tab="simulator">Simulator 9:16</button>
+        <button class="nav-tab" role="tab" aria-selected="false" data-tab="calculator">Kalkulator Kos</button>
+        <button class="nav-tab" role="tab" aria-selected="false" data-tab="architecture">Arkitektur BLA</button>
+      </nav>
+      <button class="top-action" id="btnCopyShotList" type="button">Salin Skrip</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="page-intro">
+      <div>
+        <h1>Prototaip Video Pendek & Arkitektur Anti-Clone</h1>
+        <p>Uji perbezaan visual Safe Zone 9:16 sebelum/selepas, sahkan konsistensi angka token dan pengganda kos, serta nilai trade-off kawalan pertahanan aplikasi secara interaktif.</p>
+      </div>
+      <div class="meta-line">
+        <span>Nisbah 9:16 (1080 × 1920)</span>
+        <span aria-hidden="true">·</span>
+        <span>Durasi 42 saat</span>
+        <span aria-hidden="true">·</span>
+        <span>6 Babak Naratif</span>
+      </div>
+    </section>
+
+    <!-- TAB 1: SIMULATOR 9:16 -->
+    <section id="tab-simulator" class="panel" role="tabpanel">
+      <div class="sim-toolbar">
+        <div class="sim-toolbar-group">
+          <div class="segmented" role="group" aria-label="Mod perbandingan">
+            <button type="button" data-compare="split" aria-pressed="true">Sebelah-ke-Sebelah</button>
+            <button type="button" data-compare="after" aria-pressed="false">Selepas Sahaja</button>
+            <button type="button" data-compare="before" aria-pressed="false">Sebelum Sahaja</button>
+          </div>
+          <label class="toggle-label">
+            <input type="checkbox" id="toggleSafeZone" checked />
+            Papar Safe Zone Platform
+          </label>
+        </div>
+        <div class="sim-toolbar-group">
+          <button type="button" class="btn btn-primary" id="btnPlayPause">Main (0s–42s)</button>
+          <button type="button" class="btn" id="btnResetSim">Mula Semula</button>
+          <button type="button" class="btn" id="btnExportJson">Eksport JSON</button>
+          <button type="button" class="btn" id="btnExportCsv">Eksport CSV</button>
+        </div>
+      </div>
+
+      <div class="hook-ab-bar" role="region" aria-label="Varian Hook A/B 0 hingga 3 saat">
+        <span class="hook-ab-label">Varian Hook A/B (0–3s):</span>
+        <div class="segmented" role="group" aria-label="Pilih varian hook">
+          <button type="button" data-hook="A" aria-pressed="true">A · Kontras Harga</button>
+          <button type="button" data-hook="B" aria-pressed="false">B · Amaran Klon / Dead Ends</button>
+          <button type="button" data-hook="C" aria-pressed="false">C · Masa &amp; Kos Sebenar</button>
+        </div>
+        <span class="hook-ab-note" id="hookVariantNote">Berkongsi sumber angka yang sama (auto-segerak USD/MYR)</span>
+      </div>
+
+      <div class="sim-layout">
+        <div>
+          <div class="stages-wrap" id="stagesWrap">
+            <!-- BEFORE FRAME -->
+            <div class="stage-column" id="colBefore">
+              <div class="stage-caption">
+                <span>Sebelum</span>
+                <span class="mode-note">Teks padat &amp; tenggelam oleh UI</span>
+              </div>
+              <div class="phone-frame show-safe" id="frameBefore">
+                <div class="phone-progress"><div class="phone-progress-fill" id="progBefore"></div></div>
+                <div class="scene-canvas before" id="sceneBefore"></div>
+                <div class="safe-overlay" aria-hidden="true">
+                  <div class="safe-top">Atas 16% (≥ 10%) · Terpotong</div>
+                  <div class="safe-left-guard"></div>
+                  <div class="safe-right">
+                    <div class="platform-icon-mock">♥</div>
+                    <div class="platform-icon-mock">💬</div>
+                    <div class="platform-icon-mock">↗</div>
+                    <div class="platform-icon-mock">⋯</div>
+                  </div>
+                  <div class="safe-bottom">
+                    <strong>@akaun_demo</strong>
+                    <span id="beforeCaptionText">Boleh ke Claude klon app $29.00/bln? #ai #coding</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- AFTER FRAME -->
+            <div class="stage-column" id="colAfter">
+              <div class="stage-caption">
+                <span>Selepas</span>
+                <span class="mode-note">Safe Zone 77% × 62% &amp; bacaan 1–2s</span>
+              </div>
+              <div class="phone-frame show-safe" id="frameAfter">
+                <div class="phone-progress"><div class="phone-progress-fill" id="progAfter"></div></div>
+                <div class="scene-canvas after" id="sceneAfter"></div>
+                <div class="safe-overlay" aria-hidden="true">
+                  <div class="safe-top">Atas 16% (≥ 10%)</div>
+                  <div class="safe-left-guard"></div>
+                  <div class="safe-box-outline">
+                    <span class="safe-box-label">Safe Zone 77% × 62%</span>
+                  </div>
+                  <div class="safe-right">
+                    <div class="platform-icon-mock">♥</div>
+                    <div class="platform-icon-mock">💬</div>
+                    <div class="platform-icon-mock">↗</div>
+                    <div class="platform-icon-mock">⋯</div>
+                  </div>
+                  <div class="safe-bottom">
+                    <strong>@akaun_demo</strong>
+                    <span id="afterCaptionText">Klon UI murah. Klon logik pelayan &amp; keselamatan tidak.</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="playback-bar">
+            <span class="tabular" id="timeDisplay" style="min-width:68px;font-size:12px;color:var(--text-secondary);">0.0s / 42s</span>
+            <input type="range" class="timeline-range" id="timelineSlider" min="0" max="42" step="0.5" value="0" aria-label="Garis masa video" />
+            <span id="activeShotLabel" style="font-size:12px;font-weight:600;color:var(--accent);white-space:nowrap;">Babak 1</span>
+          </div>
+        </div>
+
+        <aside>
+          <h2 class="panel-title">Senarai Babak (Shot List)</h2>
+          <p class="panel-subtitle">Pilih babak untuk menyemak perubahan ritma, teks atas skrin, dan konsistensi angka.</p>
+          <div class="shot-list" id="shotList"></div>
+          <div class="defect-list" id="shotDefect"></div>
+          <div class="fix-list" id="shotFix"></div>
+        </aside>
+      </div>
+
+      <details class="qa-panel" id="qaChecklistPanel">
+        <summary>
+          <span>Senarai Semak QA Visual Manual (Desktop &amp; Mudah Alih)</span>
+          <span class="qa-count" id="qaProgressCount">0 / 10 selesai</span>
+        </summary>
+        <div class="qa-grid">
+          <div class="qa-group">
+            <h3>Lebar Desktop (≥ 1024px)</h3>
+            <label class="qa-item"><input type="checkbox" data-qa="d1" /><span>Togol <em>Papar Safe Zone Platform</em> aktif: bingkai hijau 77% × 62% selari tepat dengan margin 16% atas, 18% kanan, 22% bawah, 5% kiri.</span></label>
+            <label class="qa-item"><input type="checkbox" data-qa="d2" /><span>Varian Hook A, B &amp; C (0–3s): tajuk, subteks dan kad angka tidak melimpah atau bertindih dengan ikon kanan (♥ 💬 ↗ ⋯).</span></label>
+            <label class="qa-item"><input type="checkbox" data-qa="d3" /><span>Babak 2 &amp; 3: gelembung dialog dan rajah SVG <em>dead ends</em> terbaca penuh tanpa memotong label nod kanan/bawah.</span></label>
+            <label class="qa-item"><input type="checkbox" data-qa="d4" /><span>Babak 4 &amp; 5: baris kos MYR (nilai lebih panjang) dan kod tepat 3 baris kekal dalam garisan hijau tanpa skrol/terpotong.</span></label>
+            <label class="qa-item"><input type="checkbox" data-qa="d5" /><span>Babak 6 (CTA): butang CTA dan soalan komen berada kemas di atas garisan merah kapsyen bawah (22%).</span></label>
+          </div>
+          <div class="qa-group">
+            <h3>Lebar Mudah Alih (360px–430px)</h3>
+            <label class="qa-item"><input type="checkbox" data-qa="m1" /><span>Bar alat &amp; pemilih Varian Hook A/B membalut baris dengan kemas tanpa skrol mendatar halaman (no horizontal overflow).</span></label>
+            <label class="qa-item"><input type="checkbox" data-qa="m2" /><span>Bingkai 9:16 menskala ke 288 × 512px dengan mengekalkan nisbah tepat 9:16 dan margin peratus Safe Zone yang sama.</span></label>
+            <label class="qa-item"><input type="checkbox" data-qa="m3" /><span>Tukar mod ke <em>Selepas Sahaja</em>: semua teks Hook A/B/C, kad kos USD &amp; MYR, dan graf SVG kekal jelas pada skrin sempit.</span></label>
+            <label class="qa-item"><input type="checkbox" data-qa="m4" /><span>Uji tukar mata wang ke MYR (0% cache: RM 697.09 · 60% cache: RM 678.22): angka panjang tidak terpotong di tepi kanan kad.</span></label>
+            <label class="qa-item"><input type="checkbox" data-qa="m5" /><span>Tatalan garis masa &amp; butang eksport JSON/CSV mudah ditekan (kawasan sentuhan ≥ 36px) dan memuat turun label hook yang betul.</span></label>
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <!-- TAB 2: KALKULATOR KOS -->
+    <section id="tab-calculator" class="panel hidden" role="tabpanel">
+      <div class="calc-grid">
+        <div>
+          <h2 class="panel-title">Parameter Pengiraan Kos & Token</h2>
+          <p class="panel-subtitle">Ubah angka untuk menyemak sama ada dakwaan harga, keputusan ujian fail, dan pengganda kos dalam video kekal konsisten.</p>
+
+          <div class="form-grid">
+            <div class="field">
+              <label for="calcCurrency">Mata Wang Paparan</label>
+              <select id="calcCurrency">
+                <option value="USD" selected>USD ($) — Piawai Video</option>
+                <option value="MYR">MYR (RM) — 1 USD = RM 4.48</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="calcTier">Kadar Harga Model Token</label>
+              <select id="calcTier">
+                <option value="standard" selected>Piawai Kod ($3 in / $15 out per 1M)</option>
+                <option value="economy">Ekonomi ($0.80 in / $4 out per 1M)</option>
+                <option value="flagship">Penaakulan Tinggi ($15 in / $75 out per 1M)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="calcSubPrice">Langganan App Asal (asas USD/bln)</label>
+              <input type="number" id="calcSubPrice" min="1" step="1" value="29" class="tabular" />
+            </div>
+            <div class="field">
+              <label for="calcCacheRate">Kadar Prompt Cache Hit (%)</label>
+              <input type="number" id="calcCacheRate" min="0" max="90" step="5" value="0" class="tabular" />
+            </div>
+            <div class="field">
+              <label for="calcDevHours">Masa Pembangun Manusia (jam)</label>
+              <input type="number" id="calcDevHours" min="0" step="0.5" value="4" class="tabular" />
+            </div>
+            <div class="field">
+              <label for="calcDevRate">Kadar Upah Pembangun (asas USD/jam)</label>
+              <input type="number" id="calcDevRate" min="0" step="5" value="35" class="tabular" />
+            </div>
+          </div>
+
+          <table class="phase-table" aria-label="Pecahan token mengikut fasa">
+            <thead>
+              <tr>
+                <th>Fasa Pembinaan Klon</th>
+                <th class="num">Input (k token)</th>
+                <th class="num">Output (k token)</th>
+                <th class="num">Ujian Lulus</th>
+                <th class="num">Kos Fasa</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>1. UI MVP Sahaja</strong></td>
+                <td class="num"><input type="number" id="p1In" min="0" step="50" value="200" aria-label="Fasa 1 Input k token" /></td>
+                <td class="num"><input type="number" id="p1Out" min="0" step="10" value="40" aria-label="Fasa 1 Output k token" /></td>
+                <td class="num tabular">3 / 12</td>
+                <td class="num tabular" id="p1Cost">$1.20</td>
+              </tr>
+              <tr>
+                <td><strong>2. Baiki Dead Ends</strong></td>
+                <td class="num"><input type="number" id="p2In" min="0" step="50" value="600" aria-label="Fasa 2 Input k token" /></td>
+                <td class="num"><input type="number" id="p2Out" min="0" step="10" value="120" aria-label="Fasa 2 Output k token" /></td>
+                <td class="num tabular">7 / 12</td>
+                <td class="num tabular" id="p2Cost">$3.60</td>
+              </tr>
+              <tr>
+                <td><strong>3. Hardening &amp; Audit</strong></td>
+                <td class="num"><input type="number" id="p3In" min="0" step="100" value="1800" aria-label="Fasa 3 Input k token" /></td>
+                <td class="num"><input type="number" id="p3Out" min="0" step="20" value="360" aria-label="Fasa 3 Output k token" /></td>
+                <td class="num tabular">10 / 12</td>
+                <td class="num tabular" id="p3Cost">$10.80</td>
+              </tr>
+            </tbody>
+          </table>
+          <div style="margin-top:12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-primary" id="btnApplyToVideo">Lihat di Simulator 9:16</button>
+            <button type="button" class="btn" id="btnResetCalc">Reset Angka Piawai</button>
+            <span class="meta-line" id="syncStatusNote">Auto-segerak masa nyata ke semua babak &amp; BLA</span>
+          </div>
+        </div>
+
+        <div>
+          <div class="kpi-strip">
+            <div class="kpi-cell">
+              <div class="kpi-label">Kos Token MVP (Fasa 1)</div>
+              <div class="kpi-value" id="kpiMvp">$1.20</div>
+              <div class="kpi-note">Hanya 3/12 ujian fail lulus (25%)</div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-label">Jumlah Token Penuh (Fasa 1–3)</div>
+              <div class="kpi-value" id="kpiTotalToken">$15.60</div>
+              <div class="kpi-note" id="kpiCacheNote">Tiada diskaun prompt cache</div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-label">Pengganda Kos Sebenar (Token)</div>
+              <div class="kpi-value" id="kpiMultiplier">13.0×</div>
+              <div class="kpi-note">Berbanding kos dakwaan UI MVP</div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-label">Jumlah Token + Masa Pembangun</div>
+              <div class="kpi-value" id="kpiAllIn">$155.60</div>
+              <div class="kpi-note" id="kpiBreakEven">Bersamaan 5.4 bulan langganan</div>
+            </div>
+          </div>
+
+          <h3 class="panel-title" style="font-size:14px;">Perbandingan Kos Bervisual</h3>
+          <svg id="costChart" viewBox="0 0 460 156" width="100%" role="img" aria-label="Carta perbandingan kos" style="margin-top:8px;display:block;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--surface-muted);"></svg>
+
+          <div class="consistency-banner" id="consistencyBanner"></div>
+
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px;">
+            <span style="font-size:12px;font-weight:700;color:var(--text-secondary);">Ringkasan Kad Angka untuk Video (Tersegerak)</span>
+            <button type="button" class="btn" id="btnCopyCardCopy" style="min-height:30px;padding:4px 10px;">Salin Teks Kad</button>
+          </div>
+          <div class="script-box" id="syncScriptBox"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: ARKITEKTUR ANTI-CLONE (BLA) -->
+    <section id="tab-architecture" class="panel hidden" role="tabpanel">
+      <div class="sim-toolbar">
+        <div>
+          <h2 class="panel-title">Matriks Kawalan Pertahanan Anti-Clone (BLA)</h2>
+          <p class="panel-subtitle">Aktifkan lapisan pertahanan realistik untuk melihat trade-off saiz binaan, latensi runtime, kos bulanan, dan rintangan klon.</p>
+        </div>
+        <div class="segmented" role="group" aria-label="Preset profil pertahanan">
+          <button type="button" data-preset="mvp" aria-pressed="false">MVP Ringkas</button>
+          <button type="button" data-preset="balanced" aria-pressed="true">SaaS Komersial</button>
+          <button type="button" data-preset="enterprise" aria-pressed="false">Enterprise Tinggi</button>
+        </div>
+      </div>
+
+      <div class="bla-layout">
+        <div style="overflow-x:auto;">
+          <table class="defense-table" aria-label="Senarai kawalan anti-clone">
+            <thead>
+              <tr>
+                <th style="width:36px;">Aktif</th>
+                <th>Lapisan Kawalan & Had Realistik</th>
+                <th class="num">Saiz Binaan</th>
+                <th class="num">Latensi</th>
+                <th class="num">Kos / Bln</th>
+              </tr>
+            </thead>
+            <tbody id="defenseRows"></tbody>
+          </table>
+        </div>
+
+        <div class="panel" style="background:var(--surface-muted);padding:18px;">
+          <h3 class="panel-title" style="font-size:15px;">Ringkasan Trade-Off Runtime</h3>
+          <p class="panel-subtitle" style="margin-bottom:14px;">Prinsip utama: tiada kod client-side yang 100% mustahil dibaca; matlamat BLA ialah menaikkan kos klon sehingga tidak berbaloi secara ekonomi.</p>
+
+          <div class="summary-row">
+            <span>Pemberat Rintangan Relatif</span>
+            <strong class="tabular" id="blaScore">0 / 100</strong>
+          </div>
+          <div class="meter-track"><div class="meter-fill" id="blaMeter"></div></div>
+
+          <div style="margin-top:16px;">
+            <div class="summary-row">
+              <span>Tambahan Saiz Binaan (Gzip)</span>
+              <strong class="tabular" id="blaSize">0 KB</strong>
+            </div>
+            <div class="summary-row">
+              <span>Tambahan Latensi Permintaan (p95)</span>
+              <strong class="tabular" id="blaLatency">0 ms</strong>
+            </div>
+            <div class="summary-row">
+              <span>Anggaran Kos Operasi Tambahan</span>
+              <strong class="tabular" id="blaCost">$0 / bln</strong>
+            </div>
+            <div class="summary-row">
+              <span>Tahap Cadangan</span>
+              <strong id="blaVerdict">—</strong>
+            </div>
+          </div>
+
+          <div class="fix-list" style="margin-top:16px;" id="blaAdvice"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="toast" id="toast" role="status" aria-live="polite">Disalin ke papan keratan.</div>
+
+  <script>
+    (function () {
+      const USD_TO_MYR = 4.48;
+      const MODEL_RATES = {
+        economy: { label: "Ekonomi", inPerM: 0.80, outPerM: 4.00, cacheFactor: 0.1 },
+        standard: { label: "Piawai Kod", inPerM: 3.00, outPerM: 15.00, cacheFactor: 0.1 },
+        flagship: { label: "Penaakulan Tinggi", inPerM: 15.00, outPerM: 75.00, cacheFactor: 0.1 }
+      };
+
+      const DEFENSE_LAYERS = [
+        {
+          id: "server_logic",
+          name: "1. Pindah Logik Teras & Prompt ke Pelayan",
+          desc: "Formula harga, sistem prompt, dan pengiraan proprietari dijalankan melalui API pelayan berautorisasi — tiada rahsia dihantar ke pelayar.",
+          sizeKb: 0,
+          latencyMs: 35,
+          costUsd: 12,
+          score: 34,
+          presets: { mvp: true, balanced: true, enterprise: true }
+        },
+        {
+          id: "auth_domain",
+          name: "2. Pengikatan Domain, Origin & Sesi Bertanda Tangan",
+          desc: "CORS ketat, kuki HttpOnly/SameSite, token CSRF, dan semakan Origin/App Check bagi menyekat klon yang meminjam endpoint API.",
+          sizeKb: 6,
+          latencyMs: 8,
+          costUsd: 0,
+          score: 16,
+          presets: { mvp: true, balanced: true, enterprise: true }
+        },
+        {
+          id: "rate_anomaly",
+          name: "3. Pemantauan Anomali & Rate Limit Adaptif",
+          desc: "Had kadar per pengguna/IP, pengesanan corak scraping, dan log audit tanpa menyimpan data peribadi pengguna.",
+          sizeKb: 2,
+          latencyMs: 6,
+          costUsd: 10,
+          score: 15,
+          presets: { mvp: false, balanced: true, enterprise: true }
+        },
+        {
+          id: "integrity_check",
+          name: "4. Semakan Integriti Binaan & Aset (SRI / Manifest)",
+          desc: "Subresource Integrity pada skrip kritikal dan tandatangan manifest supaya aset diubah suai dikesan segera di runtime.",
+          sizeKb: 8,
+          latencyMs: 4,
+          costUsd: 0,
+          score: 10,
+          presets: { mvp: false, balanced: true, enterprise: true }
+        },
+        {
+          id: "selective_obf",
+          name: "5. Obfuskasi Selektif Modul Sensitif Client",
+          desc: "Bukan pertahanan mutlak — hanya melambatkan analisis statik pada adaptor lesen/telemetri (bukan keseluruhan bundle) supaya debug dan saiz terkawal.",
+          sizeKb: 28,
+          latencyMs: 12,
+          costUsd: 0,
+          score: 11,
+          presets: { mvp: false, balanced: false, enterprise: true }
+        },
+        {
+          id: "asset_watermark",
+          name: "6. Watermark Output, Kuota Aset & Akses Berperingkat",
+          desc: "Penandaan halimunan pada eksport/PDF/data sampel dan URL bertempoh untuk mengesan kebocoran serta mengehadkan eksfiltrasi pukal.",
+          sizeKb: 14,
+          latencyMs: 18,
+          costUsd: 25,
+          score: 14,
+          presets: { mvp: false, balanced: false, enterprise: true }
+        }
+      ];
+
+      const state = {
+        activeTab: "simulator",
+        compareMode: "split",
+        showSafeZone: true,
+        hookVariant: "A",
+        currentTime: 0,
+        playing: false,
+        playTimer: null,
+        calc: {
+          currency: "USD",
+          tier: "standard",
+          subPrice: 29,
+          cacheRate: 0,
+          devHours: 4,
+          devRate: 35,
+          p1In: 200, p1Out: 40,
+          p2In: 600, p2Out: 120,
+          p3In: 1800, p3Out: 360
+        },
+        selectedLayers: new Set(
+          DEFENSE_LAYERS.filter((l) => l.presets.balanced).map((l) => l.id)
+        )
+      };
+
+      function fmtMoney(usdValue) {
+        const isMyr = state.calc.currency === "MYR";
+        const val = isMyr ? usdValue * USD_TO_MYR : usdValue;
+        const symbol = isMyr ? "RM " : "$";
+        return `${symbol}${val.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      }
+
+      function computeCosts() {
+        const rate = MODEL_RATES[state.calc.tier];
+        const cacheFrac = Math.min(0.9, Math.max(0, state.calc.cacheRate / 100));
+        const inputEffRate = rate.inPerM * (1 - cacheFrac) + rate.inPerM * rate.cacheFactor * cacheFrac;
+
+        const phaseCost = (inK, outK) => (inK / 1000) * inputEffRate + (outK / 1000) * rate.outPerM;
+        const p1 = phaseCost(state.calc.p1In, state.calc.p1Out);
+        const p2 = phaseCost(state.calc.p2In, state.calc.p2Out);
+        const p3 = phaseCost(state.calc.p3In, state.calc.p3Out);
+
+        const totalNoCacheIn = ((state.calc.p1In + state.calc.p2In + state.calc.p3In) / 1000) * rate.inPerM;
+        const totalWithCacheIn = ((state.calc.p1In + state.calc.p2In + state.calc.p3In) / 1000) * inputEffRate;
+        const cacheSavings = Math.max(0, totalNoCacheIn - totalWithCacheIn);
+
+        const totalToken = p1 + p2 + p3;
+        const devCost = state.calc.devHours * state.calc.devRate;
+        const allIn = totalToken + devCost;
+        const multiplier = p1 > 0 ? totalToken / p1 : 0;
+        const subMonths = state.calc.subPrice > 0 ? allIn / state.calc.subPrice : 0;
+
+        return { p1, p2, p3, totalToken, cacheSavings, devCost, allIn, multiplier, subMonths };
+      }
+
+      function getHookVariants(metrics) {
+        const mvpStr = fmtMoney(metrics.p1);
+        const tokStr = fmtMoney(metrics.totalToken);
+        const allInStr = fmtMoney(metrics.allIn);
+        const subStr = fmtMoney(state.calc.subPrice);
+        const multStr = `${metrics.multiplier.toFixed(1)}×`;
+        const subMonthsStr = metrics.subMonths.toFixed(1);
+        const devHoursVal = Number(state.calc.devHours || 0);
+        const devHoursStr = Number.isInteger(devHoursVal) ? String(devHoursVal) : devHoursVal.toFixed(1);
+
+        return [
+          {
+            id: "A",
+            shortLabel: "Kontras Harga",
+            label: "Varian A · Kontras Harga",
+            angle: "Menekankan jurang harga langganan bulanan lwn. dakwaan kos UI MVP.",
+            kicker: "HOOK A · KONTRAS HARGA · 0–3s",
+            headline: `Klon app ${subStr}/bln guna ${mvpStr}?`,
+            subtext: "Jawapan jujur selepas 12 ujian fail — bukan sekadar tangkap layar UI.",
+            metricLabel: "Dakwaan Awal (Fasa 1)",
+            metricValue: mvpStr,
+            metricColor: "#4ade80",
+            fixNote: `Penambahbaikan (Varian A): Terus papar kontras harga (${subStr}/bln lwn. ${mvpStr}) dan cangkuk visual tunggal dalam 1.2 saat.`,
+            caption: `Boleh ke Claude klon app ${subStr}/bln guna ${mvpStr}? #ai #coding`
+          },
+          {
+            id: "B",
+            shortLabel: "Amaran Klon / Dead Ends",
+            label: "Varian B · Amaran Klon / Dead Ends",
+            angle: "Membuka dengan risiko 9/12 ujian gagal dan laluan buntu di belakang UI cantik.",
+            kicker: "HOOK B · AMARAN KLON · 0–3s",
+            headline: `3/12 ujian lulus. ${mvpStr} cuma UI.`,
+            subtext: "Auth, bayaran & PDF masih terputus sebelum audit dan pembaikan fasa 2–3.",
+            metricLabel: "Lulus Awal / Jumlah Token",
+            metricValue: `3/12 · ${tokStr}`,
+            metricColor: "#f87171",
+            fixNote: `Penambahbaikan (Varian B): Buka dengan amaran nyata (3/12 ujian lulus pada ${mvpStr}) supaya penonton faham risiko dead ends dalam 1.5 saat.`,
+            caption: `Amaran klon AI: ${mvpStr} cuma lulus 3/12 ujian fail! #anticlone #dev`
+          },
+          {
+            id: "C",
+            shortLabel: "Masa & Kos Sebenar",
+            label: "Varian C · Masa & Kos Sebenar",
+            angle: "Membandingkan kos MVP awal terus dengan jumlah token penuh + masa pembangun.",
+            kicker: "HOOK C · KOS SEBENAR · 0–3s",
+            headline: `${mvpStr} jadi ${allInStr} lepas ${devHoursStr}j dev.`,
+            subtext: `Termasuk ${tokStr} token (${multStr}) — setara ${subMonthsStr} bln langganan ${subStr}.`,
+            metricLabel: "Jumlah Penuh (All-In)",
+            metricValue: allInStr,
+            metricColor: "#fbbf24",
+            fixNote: `Penambahbaikan (Varian C): Dedah angka sebenar terus (${mvpStr} → ${allInStr} termasuk ${devHoursStr}j dev, ${subMonthsStr} bln langganan).`,
+            caption: `Kos sebenar klon app ${subStr}/bln: ${allInStr} (${multStr} token + ${devHoursStr}j dev). #saas`
+          }
+        ];
+      }
+
+      function getActiveHook(metrics) {
+        const variants = getHookVariants(metrics);
+        return variants.find((v) => v.id === state.hookVariant) || variants[0];
+      }
+
+      function getShots(metrics) {
+        const mvpStr = fmtMoney(metrics.p1);
+        const tokStr = fmtMoney(metrics.totalToken);
+        const allInStr = fmtMoney(metrics.allIn);
+        const subStr = fmtMoney(state.calc.subPrice);
+        const multStr = `${metrics.multiplier.toFixed(1)}×`;
+        const activeHook = getActiveHook(metrics);
+
+        return [
+          {
+            id: 1,
+            start: 0,
+            end: 3,
+            title: `Hook 3 Saat (${activeHook.id})`,
+            summary: `${activeHook.shortLabel} — ${activeHook.angle}`,
+            defect: "Kelemahan asal: 3 saat pertama bermula dengan sapaan perlahan atau skrin kod kecil yang tidak dapat dibaca sebelum penonton menatal keluar.",
+            fix: activeHook.fixNote,
+            hookId: activeHook.id,
+            hookLabel: activeHook.label,
+            hookHeadline: activeHook.headline,
+            renderBefore: () => `
+              <div class="video-card dense" style="margin-top:6px;">
+                <div style="font-size:11px;font-weight:700;color:#e2e8f0;">Hey guys, today I tested whether Claude can clone a paid SaaS app and save money...</div>
+                <div class="code-snippet code-bad" style="margin-top:8px;">
+                  // config.ts (18 baris padat)<br/>
+                  export const pricing = { monthly: 29, annual: 290, seats: 5 };<br/>
+                  function calcDiscount(p, q, c, t) { ... }<br/>
+                  const res = await fetch('/api/v2/billing/checkout');
+                </div>
+              </div>
+              <div style="font-size:10px;color:#94a3b8;text-align:center;">(Skrin penuh — teks bawah tertutup kapsyen platform)</div>
+            `,
+            renderAfter: () => `
+              <span class="hook-kicker">${activeHook.kicker}</span>
+              <h2 class="hook-title" style="font-size:20px;line-height:1.15;">${activeHook.headline}</h2>
+              <p class="hook-sub">${activeHook.subtext}</p>
+              <div class="video-card" style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;">
+                <span style="font-size:10.5px;color:#cbd5e1;">${activeHook.metricLabel}</span>
+                <strong class="tabular" style="font-size:14.5px;color:${activeHook.metricColor};white-space:nowrap;">${activeHook.metricValue}</strong>
+              </div>
+            `
+          },
+          {
+            id: 2,
+            start: 3,
+            end: 9,
+            title: "Dialog YOU lwn. CLAUDE",
+            summary: "Pertukaran pantas 2 gelembung pendek, jelas siapa bercakap dan apa hasilnya.",
+            defect: "Kelemahan asal: Dialog terlalu panjang (3–4 baris kecil setiap giliran) sehingga mata penonton penat membaca sambil mengikuti animasi.",
+            fix: "Penambahbaikan: Maksimum 12 patah perkataan bagi setiap gelembung + label penutur ringkas dan jeda bacaan 1.8 saat.",
+            renderBefore: () => `
+              <div class="dlg-bubble dlg-you" style="font-size:9px;margin-top:46px;">
+                <span class="dlg-speaker">YOU</span>
+                Can you clone this entire SaaS dashboard including auth, billing, dark mode, exports, and analytics in one shot for me under $2?
+              </div>
+              <div class="dlg-bubble dlg-claude" style="font-size:9px;">
+                <span class="dlg-speaker">CLAUDE</span>
+                Sure! I generated 18 files with React, Tailwind, mock arrays, local storage persistence, and chart placeholders. Everything is complete and ready for production!
+              </div>
+              <div style="font-size:9px;color:#fca5a5;">(Gelembung kanan menyentuh ikon Like/Komen)</div>
+            `,
+            renderAfter: () => `
+              <span class="hook-kicker">DIALOG · 3–9s</span>
+              <div class="dlg-bubble dlg-you">
+                <span class="dlg-speaker">YOU</span>
+                Klon app ${subStr}/bln ini siap guna. Berapa kos?
+              </div>
+              <div class="dlg-bubble dlg-claude">
+                <span class="dlg-speaker">CLAUDE</span>
+                UI siap dengan <strong>${mvpStr}</strong>. Ujian logik belum dijalankan.
+              </div>
+            `
+          },
+          {
+            id: 3,
+            start: 9,
+            end: 17,
+            title: "Graf Laluan Buntu (Dead Ends)",
+            summary: "Tunjukkan sebab klon murah gagal: hanya UI hidup, laluan transaksi & auth terputus.",
+            defect: "Kelemahan asal: Blok kod 20 baris ditayang tanpa konteks visual, jadi penonton tidak faham apa sebenarnya yang rosak.",
+            fix: "Penambahbaikan: Ganti dinding kod dengan rajah SVG 3 nod laluan buntu (merah) lwn. alur pelayan sah (hijau) yang difahami dalam 1.5 saat.",
+            renderBefore: () => `
+              <div class="code-snippet code-bad" style="margin-top:44px;flex:1;">
+                01 import { useState, useEffect } from 'react'<br/>
+                02 export function AuthGuard({ children }) {<br/>
+                03 &nbsp;&nbsp;// TODO: connect real OAuth backend<br/>
+                04 &nbsp;&nbsp;return localStorage.getItem('ok') ? children : null<br/>
+                05 }<br/>
+                06 export function exportPdf() { console.log('mock') }<br/>
+                07 export function chargeCard() { return { ok: true } }<br/>
+                08 // ... 140 baris lagi tiada ujian unit<br/>
+                09 const total = items.reduce((a,b) => a+b, 0)
+              </div>
+            `,
+            renderAfter: () => `
+              <span class="hook-kicker">REALITI UJIAN · 9–17s</span>
+              <div class="video-card">
+                <div style="font-size:11px;font-weight:700;margin-bottom:6px;color:#e2e8f0;">Laluan Buntu pada Klon UI (${mvpStr})</div>
+                <svg viewBox="0 0 210 132" width="100%" aria-label="Rajah laluan buntu klon UI">
+                  <rect x="4" y="48" width="58" height="34" rx="6" fill="#1e3a8a" stroke="#60a5fa"/>
+                  <text x="33" y="69" text-anchor="middle" fill="#fff" font-size="9.5" font-weight="700">UI MVP</text>
+                  <line x1="62" y1="58" x2="108" y2="22" stroke="#f87171" stroke-width="2" stroke-dasharray="4 3"/>
+                  <line x1="62" y1="65" x2="108" y2="65" stroke="#4ade80" stroke-width="2"/>
+                  <line x1="62" y1="72" x2="108" y2="108" stroke="#f87171" stroke-width="2" stroke-dasharray="4 3"/>
+                  <rect x="108" y="6" width="96" height="30" rx="6" fill="#450a0a" stroke="#f87171"/>
+                  <text x="156" y="24" text-anchor="middle" fill="#fecaca" font-size="9">Auth / Peranan ✕</text>
+                  <rect x="108" y="50" width="96" height="30" rx="6" fill="#052e16" stroke="#4ade80"/>
+                  <text x="156" y="68" text-anchor="middle" fill="#bbf7d0" font-size="9">Paparan Skrin ✓</text>
+                  <rect x="108" y="94" width="96" height="30" rx="6" fill="#450a0a" stroke="#f87171"/>
+                  <text x="156" y="112" text-anchor="middle" fill="#fecaca" font-size="9">Bayaran / PDF ✕</text>
+                </svg>
+              </div>
+              <p class="hook-sub"><strong>3 / 12 ujian fail lulus</strong> — banyak laluan terhenti pada data olok-olok.</p>
+            `
+          },
+          {
+            id: 4,
+            start: 17,
+            end: 26,
+            title: "Metrik Kos & Pengganda",
+            summary: "Angka selaras dengan Kalkulator Kos: kos fasa, jumlah token, dan pengganda.",
+            defect: "Kelemahan asal: Video menyebut pengganda '10×' tanpa asas, manakala angka fasa lain tidak sama apabila dijumlahkan semula.",
+            fix: `Penambahbaikan: Papar jumlah tepat ${mvpStr} → ${tokStr} (${multStr}) + kos masa pembangun ${allInStr}.`,
+            renderBefore: () => `
+              <div class="video-card dense" style="margin-top:52px;">
+                <div style="font-size:10px;color:#fca5a5;">Kos token: $4.20 → 10x lebih mahal = $19.80?!</div>
+                <div style="font-size:9px;color:#94a3b8;margin-top:4px;">Ujian lulus: 80% (fail mana tak dinyatakan)</div>
+                <div style="font-size:9px;color:#fbbf24;margin-top:4px;">(Bercanggah: 4.20 × 10 bukan 19.80!)</div>
+              </div>
+            `,
+            renderAfter: () => `
+              <span class="hook-kicker">AUDIT KOS · 17–26s</span>
+              <div class="video-card">
+                <div class="metric-row">
+                  <span style="color:#cbd5e1;">Fasa 1 · UI (3/12)</span>
+                  <strong class="tabular" style="color:#f8fafc;">${mvpStr}</strong>
+                </div>
+                <div class="metric-row">
+                  <span style="color:#cbd5e1;">Fasa 1–3 · Token (10/12)</span>
+                  <strong class="tabular" style="color:#fbbf24;">${tokStr} (${multStr})</strong>
+                </div>
+                <div class="metric-row">
+                  <span style="color:#cbd5e1;">+ ${state.calc.devHours}j Masa Dev</span>
+                  <strong class="tabular" style="color:#f87171;">${allInStr}</strong>
+                </div>
+              </div>
+              <p class="hook-sub">${state.calc.cacheRate > 0 ? `Termasuk ${state.calc.cacheRate}% cache hit (${fmtMoney(metrics.cacheSavings)} jimat).` : `Setara ${metrics.subMonths.toFixed(1)} bln langganan ${subStr}.`}</p>
+            `
+          },
+          {
+            id: 5,
+            start: 26,
+            end: 35,
+            title: "Perbezaan Kod Anti-Clone (BLA)",
+            summary: "Papar maksimum 3 baris kod teras pelayan — bukan dakwaan obfuscation mutlak.",
+            defect: "Kelemahan asal: Menjadikan obfuscation client-side sebagai 'pertahanan penuh' walaupun formula masih boleh diekstrak dari rangkaian.",
+            fix: "Penambahbaikan: Had tepat 3 baris kod — pindah logik ke pelayan, sahkan sesi, dan kuatkuasakan had kadar.",
+            renderBefore: () => `
+              <div class="code-snippet code-bad" style="margin-top:48px;">
+                <span class="c-bad">// LEMAH: semua rahsia dalam JS client</span><br/>
+                const formula = (c) =&gt; c * 1.42 + 2.5;<br/>
+                const secret = "sk-live-hardcoded";<br/>
+                // Obfuscate sahajalah... tetap boleh dibaca di DevTools!
+              </div>
+            `,
+            renderAfter: () => `
+              <span class="hook-kicker">ARKITEKTUR · 26–35s</span>
+              <div class="code-snippet" style="border-color:#15803d;">
+                <span class="c-kw">POST</span> /api/price <span class="c-ok">// pelayan</span><br/>
+                verifySession(req)<br/>
+                rateLimit(ip, user)
+              </div>
+              <p class="hook-sub">Obfuskasi cuma melambatkan. Nilai teras mesti kekal di pelayan.</p>
+            `
+          },
+          {
+            id: 6,
+            start: 35,
+            end: 42,
+            title: "CTA Interaktif & Penutup",
+            summary: "Ajak penonton menguji angka sendiri dengan kalkulator, bukan sekadar 'follow'.",
+            defect: "Kelemahan asal: CTA generik ('Like & Follow untuk part 2') tanpa langkah seterusnya yang boleh diukur.",
+            fix: "Penambahbaikan: CTA khusus merujuk demo interaktif di pautan bio dengan soalan debat bernilai tinggi.",
+            renderBefore: () => `
+              <div style="text-align:center;margin-top:160px;font-size:11px;color:#cbd5e1;">
+                Thanks for watching! Like, comment &amp; subscribe for part 2.
+              </div>
+            `,
+            renderAfter: () => `
+              <span class="hook-kicker">LANGKAH SETERUSNYA · 35–42s</span>
+              <h2 class="hook-title" style="font-size:20px;">Uji kos klon anda sendiri.</h2>
+              <p class="hook-sub">Buka kalkulator interaktif &amp; matriks Anti-Clone di pautan demo.</p>
+              <div class="cta-button-mock">Cuba Kalkulator &amp; Banding Kos →</div>
+              <p class="hook-sub" style="font-size:10.5px;color:#94a3b8;">Komen: Berapa masa anda habis baiki "dead ends" AI?</p>
+            `
+          }
+        ];
+      }
+
+      function showToast(msg) {
+        const el = document.getElementById("toast");
+        el.textContent = msg;
+        el.classList.add("show");
+        clearTimeout(showToast._t);
+        showToast._t = setTimeout(() => el.classList.remove("show"), 2000);
+      }
+
+      function getCurrentShot(shots, time) {
+        for (const s of shots) {
+          if (time >= s.start && time < s.end) return s;
+        }
+        return shots[shots.length - 1];
+      }
+
+      function renderSimulator() {
+        const metrics = computeCosts();
+        const activeHook = getActiveHook(metrics);
+        const shots = getShots(metrics);
+        const active = getCurrentShot(shots, state.currentTime);
+        const pct = Math.min(100, (state.currentTime / 42) * 100);
+
+        document.querySelectorAll("[data-hook]").forEach((b) => {
+          b.setAttribute("aria-pressed", String(b.getAttribute("data-hook") === state.hookVariant));
+        });
+        const hookNoteEl = document.getElementById("hookVariantNote");
+        if (hookNoteEl) {
+          hookNoteEl.textContent = `${activeHook.label} — "${activeHook.headline}"`;
+        }
+
+        document.getElementById("sceneBefore").innerHTML = active.renderBefore();
+        document.getElementById("sceneAfter").innerHTML = active.renderAfter();
+        document.getElementById("beforeCaptionText").textContent = activeHook.caption;
+        document.getElementById("progBefore").style.width = `${pct}%`;
+        document.getElementById("progAfter").style.width = `${pct}%`;
+        document.getElementById("timeDisplay").textContent = `${state.currentTime.toFixed(1)}s / 42s`;
+        document.getElementById("timelineSlider").value = state.currentTime;
+        document.getElementById("activeShotLabel").textContent = `Babak ${active.id}: ${active.title}`;
+
+        document.getElementById("colBefore").classList.toggle("hidden", state.compareMode === "after");
+        document.getElementById("colAfter").classList.toggle("hidden", state.compareMode === "before");
+
+        document.getElementById("frameBefore").classList.toggle("show-safe", state.showSafeZone);
+        document.getElementById("frameAfter").classList.toggle("show-safe", state.showSafeZone);
+
+        document.getElementById("shotDefect").textContent = active.defect;
+        document.getElementById("shotFix").textContent = active.fix;
+
+        const listEl = document.getElementById("shotList");
+        listEl.innerHTML = shots
+          .map((s) => `
+            <button type="button" class="shot-item" data-jump="${s.start}" ${s.id === active.id ? 'aria-current="step"' : ""}>
+              <div class="shot-head">
+                <span>${s.id}. ${s.title}</span>
+                <span class="shot-time">${s.start}s–${s.end}s</span>
+              </div>
+              <p class="shot-desc">${s.summary}</p>
+            </button>
+          `)
+          .join("");
+
+        listEl.querySelectorAll("[data-jump]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            stopPlayback();
+            state.currentTime = Number(btn.getAttribute("data-jump"));
+            renderSimulator();
+          });
+        });
+      }
+
+      function stopPlayback() {
+        state.playing = false;
+        if (state.playTimer) {
+          clearInterval(state.playTimer);
+          state.playTimer = null;
+        }
+        document.getElementById("btnPlayPause").textContent = "Main (0s–42s)";
+      }
+
+      function togglePlayback() {
+        if (state.playing) {
+          stopPlayback();
+          return;
+        }
+        if (state.currentTime >= 42) state.currentTime = 0;
+        state.playing = true;
+        document.getElementById("btnPlayPause").textContent = "Henti Seketika";
+        state.playTimer = setInterval(() => {
+          state.currentTime += 0.5;
+          if (state.currentTime >= 42) {
+            state.currentTime = 42;
+            stopPlayback();
+          }
+          renderSimulator();
+        }, 500);
+      }
+
+      function renderCalculator() {
+        const m = computeCosts();
+        document.getElementById("p1Cost").textContent = fmtMoney(m.p1);
+        document.getElementById("p2Cost").textContent = fmtMoney(m.p2);
+        document.getElementById("p3Cost").textContent = fmtMoney(m.p3);
+
+        document.getElementById("kpiMvp").textContent = fmtMoney(m.p1);
+        document.getElementById("kpiTotalToken").textContent = fmtMoney(m.totalToken);
+        document.getElementById("kpiCacheNote").textContent =
+          state.calc.cacheRate > 0
+            ? `Jimat ${fmtMoney(m.cacheSavings)} (${state.calc.cacheRate}% cache hit)`
+            : "Tiada diskaun prompt cache";
+        document.getElementById("kpiMultiplier").textContent = `${m.multiplier.toFixed(1)}×`;
+        document.getElementById("kpiAllIn").textContent = fmtMoney(m.allIn);
+        document.getElementById("kpiBreakEven").textContent =
+          `Bersamaan ${m.subMonths.toFixed(1)} bulan langganan (${fmtMoney(state.calc.subPrice)}/bln)`;
+
+        // Render SVG bar comparison
+        const maxVal = Math.max(state.calc.subPrice, m.p1, m.totalToken, m.allIn, 1);
+        const bars = [
+          { label: "Langganan 1 bln", val: state.calc.subPrice, color: "#0f4c81" },
+          { label: "Token UI MVP", val: m.p1, color: "#15803d" },
+          { label: "Token Penuh", val: m.totalToken, color: "#d97706" },
+          { label: "Token + Masa Dev", val: m.allIn, color: "#b91c1c" }
+        ];
+        const svgEl = document.getElementById("costChart");
+        svgEl.innerHTML = bars.map((b, i) => {
+          const y = 20 + i * 33;
+          const barW = Math.max(4, (b.val / maxVal) * 230);
+          return `
+            <text x="14" y="${y + 13}" font-size="11.5" font-weight="600" fill="#334155" font-family="Plus Jakarta Sans, DM Sans, sans-serif">${b.label}</text>
+            <rect x="136" y="${y + 1}" width="230" height="16" rx="4" fill="#e2e8f0" />
+            <rect x="136" y="${y + 1}" width="${barW.toFixed(1)}" height="16" rx="4" fill="${b.color}" />
+            <text x="446" y="${y + 13}" text-anchor="end" font-size="11" font-weight="700" fill="#0f172a" font-family="ui-monospace, monospace">${fmtMoney(b.val)}</text>
+          `;
+        }).join("");
+
+        const sumDiff = Math.abs((m.p1 + m.p2 + m.p3) - m.totalToken);
+        const banner = document.getElementById("consistencyBanner");
+        if (m.p1 > 0 && sumDiff < 0.001 && m.multiplier >= 1) {
+          banner.className = "consistency-banner";
+          banner.innerHTML = `<strong>Semakan Konsistensi Lulus:</strong> Jumlah fasa (${fmtMoney(m.p1)} + ${fmtMoney(m.p2)} + ${fmtMoney(m.p3)}) = <strong>${fmtMoney(m.totalToken)}</strong> (${m.multiplier.toFixed(1)}× kos MVP). Semua babak &amp; BLA telah disegerakkan.`;
+        } else {
+          banner.className = "consistency-banner warn";
+          banner.textContent = "Semak semula input token Fasa 1 (> 0) supaya pengganda kos kekal sah dan boleh dibahagi.";
+        }
+
+        const activeHook = getActiveHook(m);
+        const scriptText =
+          `Hook (${activeHook.label}): ${activeHook.headline}\n` +
+          `Fasa 1 (UI MVP): ${fmtMoney(m.p1)} → 3/12 ujian fail lulus (25%)\n` +
+          `Fasa 2 (Baiki Dead Ends): ${fmtMoney(m.p2)} → 7/12 lulus (58%)\n` +
+          `Fasa 3 (Hardening & Audit): ${fmtMoney(m.p3)} → 10/12 lulus (83%)\n` +
+          `Jumlah Token: ${fmtMoney(m.totalToken)} (${m.multiplier.toFixed(1)}× kos MVP)\n` +
+          `+ Masa Dev (${state.calc.devHours} jam): ${fmtMoney(m.allIn)} (${m.subMonths.toFixed(1)} bln langganan)`;
+        document.getElementById("syncScriptBox").textContent = scriptText;
+      }
+
+      function renderArchitecture() {
+        const tbody = document.getElementById("defenseRows");
+        tbody.innerHTML = DEFENSE_LAYERS.map((l) => {
+          const checked = state.selectedLayers.has(l.id);
+          return `
+            <tr>
+              <td>
+                <input type="checkbox" data-layer="${l.id}" ${checked ? "checked" : ""} aria-label="${l.name}" style="width:16px;height:16px;accent-color:var(--accent);cursor:pointer;" />
+              </td>
+              <td>
+                <span class="layer-title">${l.name}</span>
+                <span class="layer-note">${l.desc}</span>
+              </td>
+              <td class="num tabular">+${l.sizeKb} KB</td>
+              <td class="num tabular">+${l.latencyMs} ms</td>
+              <td class="num tabular">${l.costUsd === 0 ? fmtMoney(0) : fmtMoney(l.costUsd)}</td>
+            </tr>
+          `;
+        }).join("");
+
+        tbody.querySelectorAll("[data-layer]").forEach((cb) => {
+          cb.addEventListener("change", () => {
+            const id = cb.getAttribute("data-layer");
+            if (cb.checked) state.selectedLayers.add(id);
+            else state.selectedLayers.delete(id);
+            document.querySelectorAll("[data-preset]").forEach((b) => b.setAttribute("aria-pressed", "false"));
+            updateArchitectureSummary();
+          });
+        });
+
+        updateArchitectureSummary();
+      }
+
+      function updateArchitectureSummary() {
+        let size = 0, latency = 0, cost = 0, score = 0;
+        for (const l of DEFENSE_LAYERS) {
+          if (state.selectedLayers.has(l.id)) {
+            size += l.sizeKb;
+            latency += l.latencyMs;
+            cost += l.costUsd;
+            score += l.score;
+          }
+        }
+        const meter = document.getElementById("blaMeter");
+        meter.style.width = `${Math.min(100, score)}%`;
+        meter.style.background = score >= 70 ? "#15803d" : score >= 45 ? "#0f4c81" : "#b91c1c";
+
+        document.getElementById("blaScore").textContent = `${score} / 100`;
+        document.getElementById("blaSize").textContent = `+${size} KB`;
+        document.getElementById("blaLatency").textContent = `+${latency} ms`;
+        document.getElementById("blaCost").textContent = `${fmtMoney(cost)} / bln`;
+
+        let verdict = "Rendah (Mudah Diklon)";
+        let advice = "Minimumkan risiko dengan memindahkan formula harga, prompt AI, dan pengesahan hak akses ke pelayan terlebih dahulu.";
+        if (score >= 85) {
+          verdict = "Enterprise (Kos Tinggi)";
+          advice = "Sesuai untuk SaaS berpendapatan tinggi atau data sensitif. Pastikan obfuskasi hanya dikenakan pada modul kecil supaya debugging tidak melambatkan pasukan.";
+        } else if (score >= 65) {
+          verdict = "Seimbang (Disyorkan)";
+          advice = "Titik optimum bagi SaaS komersial: logik teras terlindung di pelayan, endpoint disekat dengan sesi/origin, dan beban saiz/latensi kekal minimum.";
+        } else if (score >= 45) {
+          verdict = "Asas (MVP Sahaja)";
+          advice = "Mencukupi untuk fasa ujian pasaran, tetapi tambah pemantauan anomali & semakan integriti sebelum skala trafik.";
+        }
+        document.getElementById("blaVerdict").textContent = verdict;
+        document.getElementById("blaAdvice").textContent = advice;
+      }
+
+      // Wire Navigation Tabs
+      document.querySelectorAll(".nav-tab").forEach((tab) => {
+        tab.addEventListener("click", () => {
+          const target = tab.getAttribute("data-tab");
+          state.activeTab = target;
+          document.querySelectorAll(".nav-tab").forEach((t) => {
+            t.setAttribute("aria-selected", String(t.getAttribute("data-tab") === target));
+          });
+          ["simulator", "calculator", "architecture"].forEach((id) => {
+            document.getElementById(`tab-${id}`).classList.toggle("hidden", id !== target);
+          });
+        });
+      });
+
+      // Wire Simulator Controls
+      document.querySelectorAll("[data-compare]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.compareMode = btn.getAttribute("data-compare");
+          document.querySelectorAll("[data-compare]").forEach((b) => {
+            b.setAttribute("aria-pressed", String(b === btn));
+          });
+          renderSimulator();
+        });
+      });
+
+      document.querySelectorAll("[data-hook]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const nextVariant = btn.getAttribute("data-hook");
+          if (!nextVariant) return;
+          state.hookVariant = nextVariant;
+          if (state.currentTime >= 3) {
+            stopPlayback();
+            state.currentTime = 0;
+          }
+          renderAllSynced();
+          const activeHook = getActiveHook(computeCosts());
+          showToast(`Mod ${activeHook.label} diaktifkan (0–3s).`);
+        });
+      });
+
+      document.querySelectorAll("[data-qa]").forEach((cb) => {
+        cb.addEventListener("change", () => {
+          const total = document.querySelectorAll("[data-qa]").length;
+          const done = document.querySelectorAll("[data-qa]:checked").length;
+          const label = document.getElementById("qaProgressCount");
+          if (label) label.textContent = `${done} / ${total} selesai`;
+        });
+      });
+
+      document.getElementById("toggleSafeZone").addEventListener("change", (e) => {
+        state.showSafeZone = e.target.checked;
+        renderSimulator();
+      });
+
+      document.getElementById("btnPlayPause").addEventListener("click", togglePlayback);
+      document.getElementById("btnResetSim").addEventListener("click", () => {
+        stopPlayback();
+        state.currentTime = 0;
+        renderSimulator();
+      });
+
+      document.getElementById("timelineSlider").addEventListener("input", (e) => {
+        stopPlayback();
+        state.currentTime = Number(e.target.value);
+        renderSimulator();
+      });
+
+      function renderAllSynced() {
+        renderCalculator();
+        renderSimulator();
+        renderArchitecture();
+      }
+
+      // Wire Calculator Controls (Single Source of Truth: auto-sync everywhere)
+      const calcIds = ["calcCurrency", "calcTier", "calcSubPrice", "calcCacheRate", "calcDevHours", "calcDevRate", "p1In", "p1Out", "p2In", "p2Out", "p3In", "p3Out"];
+      calcIds.forEach((id) => {
+        const el = document.getElementById(id);
+        const handler = (e) => {
+          const key = id.replace("calc", "");
+          const normKey = key.charAt(0).toLowerCase() + key.slice(1);
+          const raw = e.target.value;
+          state.calc[normKey] = id === "calcCurrency" || id === "calcTier" ? raw : Math.max(0, Number(raw) || 0);
+          renderAllSynced();
+        };
+        el.addEventListener("input", handler);
+        if (el.tagName === "SELECT") {
+          el.addEventListener("change", handler);
+        }
+      });
+
+      document.getElementById("btnApplyToVideo").addEventListener("click", () => {
+        renderAllSynced();
+        document.querySelector('.nav-tab[data-tab="simulator"]').click();
+        showToast("Membuka Simulator 9:16 dengan angka terkini.");
+      });
+
+      document.getElementById("btnResetCalc").addEventListener("click", () => {
+        state.calc = {
+          currency: "USD", tier: "standard", subPrice: 29, cacheRate: 0, devHours: 4, devRate: 35,
+          p1In: 200, p1Out: 40, p2In: 600, p2Out: 120, p3In: 1800, p3Out: 360
+        };
+        document.getElementById("calcCurrency").value = "USD";
+        document.getElementById("calcTier").value = "standard";
+        document.getElementById("calcSubPrice").value = 29;
+        document.getElementById("calcCacheRate").value = 0;
+        document.getElementById("calcDevHours").value = 4;
+        document.getElementById("calcDevRate").value = 35;
+        document.getElementById("p1In").value = 200;
+        document.getElementById("p1Out").value = 40;
+        document.getElementById("p2In").value = 600;
+        document.getElementById("p2Out").value = 120;
+        document.getElementById("p3In").value = 1800;
+        document.getElementById("p3Out").value = 360;
+        renderAllSynced();
+        showToast("Angka dikembalikan ke piawai.");
+      });
+
+      // Wire Architecture Presets
+      document.querySelectorAll("[data-preset]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const preset = btn.getAttribute("data-preset");
+          state.selectedLayers = new Set(
+            DEFENSE_LAYERS.filter((l) => l.presets[preset]).map((l) => l.id)
+          );
+          document.querySelectorAll("[data-preset]").forEach((b) => {
+            b.setAttribute("aria-pressed", String(b === btn));
+          });
+          renderArchitecture();
+        });
+      });
+
+      // Export Shot List JSON / CSV (Single Source of Truth)
+      function buildExportPayload() {
+        const m = computeCosts();
+        const hookVariants = getHookVariants(m);
+        const activeHook = getActiveHook(m);
+        const shots = getShots(m);
+        const activeLayers = DEFENSE_LAYERS.filter((l) => state.selectedLayers.has(l.id));
+        return {
+          schema: "anti-clone-storyboard-v2",
+          generatedAt: new Date().toISOString(),
+          safeZone9x16: {
+            widthPct: 77,
+            heightPct: 62,
+            topPct: 16,
+            rightPct: 18,
+            bottomPct: 22,
+            leftPct: 5
+          },
+          hookABTest: {
+            windowSec: "0-3",
+            activeVariantId: activeHook.id,
+            activeVariantLabel: activeHook.label,
+            variants: hookVariants.map((v) => ({
+              id: v.id,
+              shortLabel: v.shortLabel,
+              label: v.label,
+              isActive: v.id === activeHook.id,
+              angle: v.angle,
+              headline: v.headline,
+              subtext: v.subtext,
+              metricLabel: v.metricLabel,
+              metricValue: v.metricValue,
+              caption: v.caption
+            }))
+          },
+          assumptions: {
+            currency: state.calc.currency,
+            usdToMyr: USD_TO_MYR,
+            modelTier: state.calc.tier,
+            subscriptionUsdPerMonth: state.calc.subPrice,
+            cacheHitPct: state.calc.cacheRate,
+            devHours: state.calc.devHours,
+            devRateUsdPerHour: state.calc.devRate
+          },
+          costs: {
+            phase1Mvp: fmtMoney(m.p1),
+            phase2DeadEnds: fmtMoney(m.p2),
+            phase3Hardening: fmtMoney(m.p3),
+            totalTokens: fmtMoney(m.totalToken),
+            tokenMultiplier: `${m.multiplier.toFixed(1)}x`,
+            cacheSavings: fmtMoney(m.cacheSavings),
+            devLabor: fmtMoney(m.devCost),
+            allInTotal: fmtMoney(m.allIn),
+            monthsOfSubscription: Number(m.subMonths.toFixed(1))
+          },
+          shots: shots.map((s) => ({
+            id: s.id,
+            startSec: s.start,
+            endSec: s.end,
+            durationSec: s.end - s.start,
+            title: s.title,
+            hookVariantId: s.hookId || null,
+            hookVariantLabel: s.hookLabel || null,
+            hookHeadline: s.hookHeadline || null,
+            summary: s.summary,
+            defectBefore: s.defect,
+            fixAfter: s.fix
+          })),
+          blaLayers: activeLayers.map((l) => ({
+            id: l.id,
+            name: l.name,
+            sizeKb: l.sizeKb,
+            latencyMs: l.latencyMs,
+            costUsdMonthly: l.costUsd
+          }))
+        };
+      }
+
+      function csvCell(val) {
+        const str = String(val ?? "");
+        const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+        return `"${safe.replace(/"/g, '""')}"`;
+      }
+
+      function downloadFile(filename, content, mimeType) {
+        const blob = new Blob([content], { type: mimeType });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 500);
+      }
+
+      document.getElementById("btnExportJson").addEventListener("click", () => {
+        const payload = buildExportPayload();
+        downloadFile(
+          `shotlist-anticlone-hook-${payload.hookABTest.activeVariantId.toLowerCase()}-${state.calc.currency.toLowerCase()}.json`,
+          JSON.stringify(payload, null, 2),
+          "application/json;charset=utf-8"
+        );
+        showToast(`Shot list JSON (Hook ${payload.hookABTest.activeVariantId}) dimuat turun.`);
+      });
+
+      document.getElementById("btnExportCsv").addEventListener("click", () => {
+        const payload = buildExportPayload();
+        const header = [
+          "Babak", "Mula (s)", "Tamat (s)", "Durasi (s)", "Tajuk",
+          "Varian Hook", "Label Hook", "Teks Hook (0-3s)", "Status Varian",
+          "Ringkasan", "Kelemahan Asal", "Penambahbaikan",
+          "Mata Wang", "Kos MVP", "Jumlah Token", "Pengganda", "Token + Masa Dev"
+        ];
+        const shotRows = payload.shots.map((s) => [
+          s.id, s.startSec, s.endSec, s.durationSec, s.title,
+          s.hookVariantId || "—", s.hookVariantLabel || "—", s.hookHeadline || "—",
+          s.hookVariantId ? "Aktif" : "—",
+          s.summary, s.defectBefore, s.fixAfter,
+          payload.assumptions.currency, payload.costs.phase1Mvp, payload.costs.totalTokens, payload.costs.tokenMultiplier, payload.costs.allInTotal
+        ]);
+        const hookCompareRows = payload.hookABTest.variants.map((v) => [
+          `HOOK-${v.id}`, 0, 3, 3, `Hook 3 Saat (${v.shortLabel})`,
+          v.id, v.label, v.headline,
+          v.isActive ? "Aktif" : "Alternatif",
+          v.angle, "Sapaan perlahan / kod padat di luar Safe Zone.", `${v.metricLabel}: ${v.metricValue}`,
+          payload.assumptions.currency, payload.costs.phase1Mvp, payload.costs.totalTokens, payload.costs.tokenMultiplier, payload.costs.allInTotal
+        ]);
+        const csv = [header, ...shotRows, ...hookCompareRows].map((r) => r.map(csvCell).join(",")).join("\n");
+        downloadFile(
+          `shotlist-anticlone-hook-${payload.hookABTest.activeVariantId.toLowerCase()}-${state.calc.currency.toLowerCase()}.csv`,
+          `\uFEFF${csv}`,
+          "text/csv;charset=utf-8"
+        );
+        showToast(`Shot list CSV (Hook A/B + ${payload.hookABTest.activeVariantId}) dimuat turun.`);
+      });
+
+      // Copy Buttons
+      async function copyText(text, successMsg) {
+        try {
+          await navigator.clipboard.writeText(text);
+          showToast(successMsg);
+        } catch {
+          showToast("Sila salin teks secara manual.");
+        }
+      }
+
+      document.getElementById("btnCopyShotList").addEventListener("click", () => {
+        const metrics = computeCosts();
+        const activeHook = getActiveHook(metrics);
+        const shots = getShots(metrics);
+        const txt = `[Varian Aktif: ${activeHook.label}]\n` +
+          shots.map((s) => `[${s.start}s–${s.end}s] ${s.title}: ${s.summary}\n- Pembaikan: ${s.fix}`).join("\n\n");
+        copyText(txt, `Skrip & Shot List 42s (Hook ${activeHook.id}) disalin.`);
+      });
+
+      document.getElementById("btnCopyCardCopy").addEventListener("click", () => {
+        copyText(document.getElementById("syncScriptBox").textContent, "Teks kad angka disalin.");
+      });
+
+      // Initial render
+      renderAllSynced();
+    })();
+  </script>
+</body>
+</html>
