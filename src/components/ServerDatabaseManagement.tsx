@@ -783,8 +783,8 @@ export default function ServerDatabaseManagement({ isRealDeveloperSuperuser, lan
       setFeedback({
         type: "success",
         msg: lang === "en"
-          ? `Safe restore complete! Pre-restore snapshot: ${json.preRestoreBackupId}. Restored DB entries: ${json.restoredDatabasesCount}. Users & auth untouched.`
-          : `Pemulihan selamat berjaya! Sandaran pra-pemulihan: ${json.preRestoreBackupId}. Entri DB dipulihkan: ${json.restoredDatabasesCount}. Akaun pengguna dikekalkan.`,
+          ? `Safe restore complete! Pre-restore snapshot: ${json.preRestoreBackupId}. Restored database entries: ${json.restoredDatabasesCount}. Users and account verification untouched.`
+          : `Pemulihan selamat berjaya! Sandaran pra-pemulihan: ${json.preRestoreBackupId}. Rekod pangkalan data dipulihkan: ${json.restoredDatabasesCount}. Akaun pengguna dikekalkan.`,
       });
     } catch (e: any) {
       setFeedback({ type: "error", msg: e?.message || (lang === "en" ? "Restore failed." : "Pemulihan gagal.") });
@@ -888,8 +888,8 @@ export default function ServerDatabaseManagement({ isRealDeveloperSuperuser, lan
           </h3>
           <p className="text-xs text-slate-300">
             {lang === "en"
-              ? "Cloudflare Pages + Workers Free target, Firebase Auth & Firestore Free quota monitoring, logical routing pools (Server A/B/C simulation), and manual SHA-256 backups."
-              : "Sasaran Cloudflare Pages + Workers Free, pemantauan kuota Firebase Auth & Firestore percuma, simulasi logik Server A/B/C pada 1 runtime, dan sandaran SHA-256 manual."}
+              ? "Cloudflare Pages + Workers Free target, Firebase account verification & Firestore Free quota monitoring, logical routing pools (Server A/B/C simulation), and manual integrity backups."
+              : "Sasaran Cloudflare Pages + Workers Free, pemantauan kuota Pengesahan Akaun Firebase & Firestore percuma, simulasi logik Server A/B/C pada 1 persekitaran, dan sandaran integriti manual."}
           </p>
         </div>
 
@@ -1100,7 +1100,7 @@ export default function ServerDatabaseManagement({ isRealDeveloperSuperuser, lan
                     </div>
                     <div className="text-xs text-slate-600 space-y-1 font-mono tabular-nums">
                       <div>{lang === "en" ? "Algorithm:" : "Algoritma:"} <strong>{lb?.algorithm}</strong></div>
-                      <div>{lang === "en" ? "API Today:" : "API Hari Ini:"} <strong>{usageLimits?.metrics.dailyApiRequests.observedCount ?? 0}</strong> / 100k</div>
+                      <div>{lang === "en" ? "Requests Today:" : "Permintaan Hari Ini:"} <strong>{usageLimits?.metrics.dailyApiRequests.observedCount ?? 0}</strong> / 100k</div>
                       <div>{lang === "en" ? "Failover Events:" : "Kejadian Failover:"} <strong>{lb?.totalFailoverEvents ?? 0}</strong></div>
                       <div>Pages + Workers: <strong>{lang === "en" ? "Free Tier" : "Pelan Percuma"}</strong></div>
                     </div>
@@ -1133,10 +1133,10 @@ export default function ServerDatabaseManagement({ isRealDeveloperSuperuser, lan
                     <div>
                       <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
                         <Database className="w-4 h-4 text-[#0b3c7a]" />
-                        {lang === "en" ? "Single Shared DB Layer" : "Lapisan Pangkalan Data Tunggal"}
+                        {lang === "en" ? "Single Shared Database Layer" : "Lapisan Pangkalan Data Tunggal"}
                       </span>
                       <p className="text-[11px] text-slate-600 mt-1">
-                        Firestore (<span className="font-mono">{dbStats?.firestore.projectId}</span>) + {lang === "en" ? "Atomic JSON Registry" : "Daftar JSON Atomik"} (<span className="font-mono">{dbStats?.registeredDatabasesCount} DB</span>)
+                        Firestore (<span className="font-mono">{dbStats?.firestore.projectId}</span>) + {lang === "en" ? "Atomic JSON Registry" : "Daftar JSON Atomik"} (<span className="font-mono">{dbStats?.registeredDatabasesCount} {lang === "en" ? "databases" : "pangkalan data"}</span>)
                       </p>
                     </div>
                     <div className="pt-2 border-t border-slate-200">
@@ -1190,7 +1190,7 @@ export default function ServerDatabaseManagement({ isRealDeveloperSuperuser, lan
                     {/* 1. Daily API Usage */}
                     <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-2">
                       <div className="flex items-center justify-between">
-                        <span className="font-bold text-slate-900">{lang === "en" ? "1. Daily API Usage" : "1. Penggunaan API Harian"}</span>
+                        <span className="font-bold text-slate-900">{lang === "en" ? "1. Daily Service Requests" : "1. Penggunaan Permintaan Harian"}</span>
                         <span className={`text-[10px] font-mono px-2 py-0.5 rounded border ${STATUS_STYLE[usageLimits.metrics.dailyApiRequests.status] || STATUS_STYLE.ACTIVE}`}>
                           {usageLimits.metrics.dailyApiRequests.status}
                         </span>
@@ -1216,7 +1216,7 @@ export default function ServerDatabaseManagement({ isRealDeveloperSuperuser, lan
                     <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-2">
                       <div className="flex items-center justify-between">
                         <span className="font-bold text-slate-900">
-                          {lang === "en" ? `2. Monthly API Usage (${usageLimits.monthMyt})` : `2. Penggunaan API Bulanan (${usageLimits.monthMyt})`}
+                          {lang === "en" ? `2. Monthly Service Requests (${usageLimits.monthMyt})` : `2. Penggunaan Permintaan Bulanan (${usageLimits.monthMyt})`}
                         </span>
                         <span className={`text-[10px] font-mono px-2 py-0.5 rounded border ${STATUS_STYLE[usageLimits.metrics.monthlyApiRequests.status] || STATUS_STYLE.ACTIVE}`}>
                           {usageLimits.metrics.monthlyApiRequests.status}
@@ -1316,7 +1316,7 @@ export default function ServerDatabaseManagement({ isRealDeveloperSuperuser, lan
                         </span>
                       </div>
                       <div className="font-mono tabular-nums text-xs text-slate-800 space-y-0.5">
-                        <div>{lang === "en" ? "API 100% Safety Limit:" : "Had Keselamatan API 100%:"} <strong>{lang === "en" ? "Auto HTTP 429 @ 100,000 req/day" : "Auto HTTP 429 @ 100,000 perm/hari"}</strong></div>
+                        <div>{lang === "en" ? "Daily Safety Limit (100%):" : "Had Keselamatan Permintaan (100%):"} <strong>{lang === "en" ? "Auto-limit at 100,000 requests/day" : "Had automatik pada 100,000 permintaan/hari"}</strong></div>
                         <div>{lang === "en" ? "Node Process CPU:" : "CPU Proses Node:"} <strong>{usageLimits.metrics.cpuUsage.processCpuPercent}%</strong> ({usageLimits.metrics.cpuUsage.cpuCores} {lang === "en" ? "cores" : "teras"}) • {lang === "en" ? "Avg:" : "Purata:"} <strong>{usageLimits.metrics.cpuUsage.avgApiDurationMs} ms</strong></div>
                         <div>{lang === "en" ? "Requests >10ms Today:" : "Permintaan >10ms Hari Ini:"} <strong>{usageLimits.metrics.cpuUsage.slowRequestsOver10MsToday}</strong> ({lang === "en" ? "Worker Free limit:" : "Had Worker Percuma:"} {usageLimits.metrics.cpuUsage.workerCpuBudgetMs}ms)</div>
                       </div>
@@ -1334,7 +1334,7 @@ export default function ServerDatabaseManagement({ isRealDeveloperSuperuser, lan
                         </span>
                       </div>
                       <div className="font-mono tabular-nums text-xs text-slate-800 space-y-0.5">
-                        <div>{lang === "en" ? "Express API Egress Today:" : "Egress API Express Hari Ini:"} <strong>{formatBytes(usageLimits.metrics.bandwidthUsage.observedExpressEgressBytesToday)}</strong></div>
+                        <div>{lang === "en" ? "Outgoing Data Today:" : "Data Keluar Hari Ini:"} <strong>{formatBytes(usageLimits.metrics.bandwidthUsage.observedExpressEgressBytesToday)}</strong></div>
                         <div>{lang === "en" ? "Static Asset Policy:" : "Polisi Aset Statik:"} <strong>{usageLimits.metrics.bandwidthUsage.cloudflarePagesStaticPolicy}</strong></div>
                       </div>
                       <p className="text-[10px] text-slate-700 bg-slate-100 border border-slate-200 rounded px-2 py-1">
@@ -1372,7 +1372,7 @@ export default function ServerDatabaseManagement({ isRealDeveloperSuperuser, lan
                       </span>
                     </div>
                     <div className="text-[11px] font-mono text-slate-600">
-                      {lang === "en" ? "Project:" : "Projek:"} {usageLimits.firestoreAudit.projectId} • DB: {usageLimits.firestoreAudit.databaseId}
+                      {lang === "en" ? "Project:" : "Projek:"} {usageLimits.firestoreAudit.projectId} • {lang === "en" ? "Database Reference:" : "Rujukan Pangkalan Data:"} {usageLimits.firestoreAudit.databaseId}
                     </div>
                     <p className="text-xs text-slate-700">{usageLimits.firestoreAudit.summaryNote}</p>
                   </div>
@@ -1408,7 +1408,7 @@ export default function ServerDatabaseManagement({ isRealDeveloperSuperuser, lan
                             <span className={`w-2.5 h-2.5 rounded-full ${STATUS_DOT[srv.status]}`} />
                             <span>{srv.name}</span>
                           </div>
-                          <div className="text-[10px] font-mono text-slate-500">ID: {srv.id}</div>
+                          <div className="text-[10px] font-mono text-slate-500">{lang === "en" ? "Reference:" : "Rujukan:"} {srv.id}</div>
                           <div className="text-[11px] text-slate-500">{srv.roleLabel}</div>
                         </div>
                         <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border ${STATUS_STYLE[srv.status]}`}>
@@ -1418,7 +1418,7 @@ export default function ServerDatabaseManagement({ isRealDeveloperSuperuser, lan
 
                       <div className="grid grid-cols-2 gap-2 text-xs font-mono tabular-nums pt-1 border-t border-slate-100">
                         <div>
-                          <span className="text-[10px] text-slate-400 block">{lang === "en" ? "ENDPOINT" : "TITIK HUJUNG"}</span>
+                          <span className="text-[10px] text-slate-400 block">{lang === "en" ? "ADDRESS" : "ALAMAT"}</span>
                           <span className="font-bold text-slate-800">{srv.host}:{srv.port ?? "STOP"}</span>
                         </div>
                         <div>
@@ -1427,7 +1427,7 @@ export default function ServerDatabaseManagement({ isRealDeveloperSuperuser, lan
                         </div>
                         <div>
                           <span className="text-[10px] text-slate-400 block">{lang === "en" ? "RESPONSE STATUS" : "STATUS RESPONS"}</span>
-                          <span className="font-bold text-slate-800">HTTP {srv.lastHttpStatus ?? "—"}</span>
+                          <span className="font-bold text-slate-800">{lang === "en" ? "Code" : "Kod"} {srv.lastHttpStatus ?? "—"}</span>
                         </div>
                         <div>
                           <span className="text-[10px] text-slate-400 block">{lang === "en" ? "UPTIME" : "MASA HIDUP"}</span>
@@ -1441,15 +1441,15 @@ export default function ServerDatabaseManagement({ isRealDeveloperSuperuser, lan
                           <MemoryStick className="w-3 h-3 text-slate-400" />
                           <span>RAM: <strong>{srv.memoryUsedMb} MB</strong></span>
                         </div>
-                        <div>{lang === "en" ? "Req:" : "Perm:"} <strong>{srv.totalRequests}</strong></div>
-                        <div>{lang === "en" ? "Conn:" : "Samb:"} <strong>{srv.activeConnections}</strong></div>
-                        <div>{lang === "en" ? "Avg:" : "Purata:"} <strong>{srv.avgResponseMs} ms</strong></div>
-                        <div>{lang === "en" ? "Err:" : "Ralat:"} <strong>{srv.errorCount} ({srv.errorRatePercent}%)</strong></div>
+                        <div>{lang === "en" ? "Requests:" : "Permintaan:"} <strong>{srv.totalRequests}</strong></div>
+                        <div>{lang === "en" ? "Connections:" : "Sambungan:"} <strong>{srv.activeConnections}</strong></div>
+                        <div>{lang === "en" ? "Average:" : "Purata:"} <strong>{srv.avgResponseMs} ms</strong></div>
+                        <div>{lang === "en" ? "Errors:" : "Ralat:"} <strong>{srv.errorCount} ({srv.errorRatePercent}%)</strong></div>
                       </div>
 
                       <div className="text-[10px] text-slate-500 flex items-center justify-between pt-1 border-t border-slate-100 font-mono">
                         <span>{lang === "en" ? "Heartbeat:" : "Degupan:"} {srv.lastHealthCheckAt ? formatLocalizedTime(srv.lastHealthCheckAt, lang) : "—"}</span>
-                        <span>DB: {srv.dbLatencyMs !== null ? `${srv.dbLatencyMs} ms` : "—"}</span>
+                        <span>{lang === "en" ? "Database:" : "Pangkalan Data:"} {srv.dbLatencyMs !== null ? `${srv.dbLatencyMs} ms` : "—"}</span>
                       </div>
                     </div>
 
@@ -1471,7 +1471,7 @@ export default function ServerDatabaseManagement({ isRealDeveloperSuperuser, lan
                         className="px-2 py-1.5 rounded text-[11px] font-semibold bg-amber-600 hover:bg-amber-700 disabled:opacity-40 text-white flex items-center justify-center gap-1 cursor-pointer"
                       >
                         <Wrench className="w-3 h-3" />
-                        <span>{lang === "en" ? "Maint." : "Selenggara"}</span>
+                        <span>{lang === "en" ? "Maintenance" : "Selenggara"}</span>
                       </button>
                       <button
                         type="button"
@@ -1492,7 +1492,7 @@ export default function ServerDatabaseManagement({ isRealDeveloperSuperuser, lan
                 <table className="w-full text-left text-xs font-mono tabular-nums">
                   <thead className="bg-slate-50 border-b border-slate-200 text-[10px] uppercase text-slate-500">
                     <tr>
-                      <th className="py-2.5 px-3">{lang === "en" ? "Node ID / Name" : "ID / Nama Nod"}</th>
+                      <th className="py-2.5 px-3">{lang === "en" ? "Node Reference / Name" : "Rujukan / Nama Nod"}</th>
                       <th className="py-2.5 px-3">{lang === "en" ? "Status" : "Status"}</th>
                       <th className="py-2.5 px-3">{lang === "en" ? "Health Check" : "Kesihatan"}</th>
                       <th className="py-2.5 px-3 text-right">{lang === "en" ? "Requests" : "Permintaan"}</th>
@@ -1686,7 +1686,7 @@ export default function ServerDatabaseManagement({ isRealDeveloperSuperuser, lan
                             <th className="py-2 px-3">{lang === "en" ? "Port" : "Port"}</th>
                             <th className="py-2 px-3">HTTP</th>
                             <th className="py-2 px-3 text-right">{lang === "en" ? "Latency" : "Latensi"}</th>
-                            <th className="py-2 px-3 text-right">{lang === "en" ? "DB Check" : "Semak DB"}</th>
+                            <th className="py-2 px-3 text-right">{lang === "en" ? "Database Check" : "Semak Pangkalan Data"}</th>
                             <th className="py-2 px-3">{lang === "en" ? "Failover" : "Failover"}</th>
                           </tr>
                         </thead>
@@ -1754,9 +1754,9 @@ export default function ServerDatabaseManagement({ isRealDeveloperSuperuser, lan
                       {lang === "en" ? "1. Database Overview" : "1. Gambaran Pangkalan Data"}
                     </div>
                     <div className="font-mono text-slate-900 font-bold">{lang === "en" ? "Project:" : "Projek:"} {dbStats.firestore.projectId}</div>
-                    <div className="font-mono text-slate-600 break-all text-[11px]">DB ID: {dbStats.firestore.databaseId}</div>
+                    <div className="font-mono text-slate-600 break-all text-[11px]">{lang === "en" ? "Database Reference:" : "Rujukan Pangkalan Data:"} {dbStats.firestore.databaseId}</div>
                     <div className="font-mono text-slate-700 pt-1">
-                      {lang === "en" ? "Registered DBs:" : "DB Berdaftar:"} <strong>{dbStats.registeredDatabasesCount}</strong> • {lang === "en" ? "Users:" : "Pengguna:"} <strong>{dbStats.registeredUsersCount}</strong>
+                      {lang === "en" ? "Registered Databases:" : "Pangkalan Data Berdaftar:"} <strong>{dbStats.registeredDatabasesCount}</strong> • {lang === "en" ? "Users:" : "Pengguna:"} <strong>{dbStats.registeredUsersCount}</strong>
                     </div>
                   </div>
 
@@ -1772,7 +1772,7 @@ export default function ServerDatabaseManagement({ isRealDeveloperSuperuser, lan
                       </span>
                     </div>
                     <div className="font-mono flex items-center justify-between">
-                      <span>{lang === "en" ? "Single-DB Invariant:" : "Ketekalan DB Tunggal:"}</span>
+                      <span>{lang === "en" ? "Single Database Consistency:" : "Ketekalan Pangkalan Data Tunggal:"}</span>
                       <span className="font-bold text-emerald-700">
                         {dbStats.singleDatabaseInvariant
                           ? (lang === "en" ? "VERIFIED (NO SPLIT-BRAIN)" : "DISAHKAN (TUNGGAL)")
@@ -2026,7 +2026,7 @@ export default function ServerDatabaseManagement({ isRealDeveloperSuperuser, lan
                     <table className="w-full text-left text-xs font-mono tabular-nums">
                       <thead className="bg-slate-50 border-b border-slate-200 text-[10px] text-slate-500 uppercase">
                         <tr>
-                          <th className="py-2 px-3">{lang === "en" ? "Snapshot ID" : "ID Salinan Sandaran"}</th>
+                          <th className="py-2 px-3">{lang === "en" ? "Snapshot Reference" : "Rujukan Salinan Sandaran"}</th>
                           <th className="py-2 px-3">{lang === "en" ? "Trigger" : "Pencetus"}</th>
                           <th className="py-2 px-3">{lang === "en" ? "Created" : "Dicipta"}</th>
                           <th className="py-2 px-3 text-right">{lang === "en" ? "Size" : "Saiz"}</th>
@@ -2174,7 +2174,7 @@ export default function ServerDatabaseManagement({ isRealDeveloperSuperuser, lan
                     </div>
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-xs tabular-nums">
                       <div className="bg-white p-2.5 rounded border border-slate-200">
-                        <span className="text-[10px] text-slate-400 block">{lang === "en" ? "LIVE DBs" : "DB AKTIF"}</span>
+                        <span className="text-[10px] text-slate-400 block">{lang === "en" ? "ACTIVE DATABASES" : "PANGKALAN DATA AKTIF"}</span>
                         <span className="font-bold">{restorePreview.preview.currentDbCount}</span>
                       </div>
                       <div className="bg-white p-2.5 rounded border border-slate-200">
@@ -2398,8 +2398,8 @@ export default function ServerDatabaseManagement({ isRealDeveloperSuperuser, lan
                   </h4>
                   <p className="text-xs text-slate-500">
                     {lang === "en"
-                      ? "Tracks brute-force lockouts, blocked RBAC requests, and verifies zero secret exposure."
-                      : "Memantau cubaan gagal log masuk, sekatan akses RBAC dan memastikan tiada rahsia/API key terdedah."}
+                      ? "Tracks brute-force lockouts, blocked role-based access requests, and verifies zero exposed secrets."
+                      : "Memantau cubaan gagal log masuk, sekatan kawalan akses mengikut peranan dan memastikan tiada maklumat rahsia terdedah."}
                   </p>
                 </div>
                 <button
@@ -2423,7 +2423,7 @@ export default function ServerDatabaseManagement({ isRealDeveloperSuperuser, lan
                       <span className="text-lg font-bold text-amber-700">{securityData.summary.failedLoginsAndLockouts}</span>
                     </div>
                     <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
-                      <span className="text-[10px] text-slate-500 block">{lang === "en" ? "BLOCKED RBAC" : "SEKATAN RBAC"}</span>
+                      <span className="text-[10px] text-slate-500 block">{lang === "en" ? "ACCESS BLOCKED" : "AKSES DISEKAT"}</span>
                       <span className="text-lg font-bold text-rose-700">{securityData.summary.blockedUnauthorizedRequests}</span>
                     </div>
                     <div className="p-3 bg-emerald-50 rounded-lg border border-emerald-200">
@@ -2541,7 +2541,7 @@ export default function ServerDatabaseManagement({ isRealDeveloperSuperuser, lan
                 <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-3">
                   <div className="font-bold text-slate-900">{lang === "en" ? "Free Tier Quota Alerts (RM 0.00)" : "Amaran Kuota Percuma (RM 0.00)"}</div>
                   <div className="p-2 rounded bg-emerald-50 border border-emerald-200 text-[11px] font-mono text-emerald-800">
-                    100%: <strong>{lang === "en" ? "FREE QUOTA EXCEEDED (Auto HTTP 429)" : "KUOTA MELEBIHI HAD (Auto HTTP 429)"}</strong> • Min: <strong>0</strong>
+                    100%: <strong>{lang === "en" ? "FREE QUOTA EXCEEDED (Auto-limited)" : "KUOTA MELEBIHI HAD (Dihadkan Automatik)"}</strong> • Min: <strong>0</strong>
                   </div>
                   <div>
                     <label className="block text-slate-600 mb-1">{lang === "en" ? "Approaching Limit Alert (%)" : "Amaran Hampir Had (%)"}</label>

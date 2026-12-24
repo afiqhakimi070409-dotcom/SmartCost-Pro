@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import jsPDF from "jspdf";
 import html2canvas from "html2canvas";
+import { buildPdfFilename } from "../utils/pdfReport";
 import { Language, getTranslation, getStoredLanguage, formatLocalizedNumber, formatLocalizedDate } from "../utils/i18n";
 import { formatCurrencyRM } from "../utils/financialColors";
 
@@ -453,7 +454,7 @@ export default function StatementSheet({
     {
       id: "sec-cogs",
       kind: "section",
-      label: isEn ? "Less: Production Costs / Cost of Goods Sold (COGS)" : "Tolak: Kos Barang Dijual (COGS)",
+      label: isEn ? "Less: Production Costs / Cost of Goods Sold" : "Tolak: Kos Barang Dijual",
     },
     {
       id: "vc-materials",
@@ -486,7 +487,7 @@ export default function StatementSheet({
           {
             id: "vc-moh",
             kind: "item" as const,
-            label: isEn ? "Manufacturing overhead (MOH)" : "Overhed pengeluaran (MOH)",
+            label: isEn ? "Manufacturing overhead" : "Overhed pengeluaran",
             calcNote: isEn
               ? "Calculation: Utilities, gas & production overhead allocated"
               : "Kiraan: Elektrik, air, gas & overhed pengeluaran diagihkan",
@@ -501,7 +502,7 @@ export default function StatementSheet({
     {
       id: "cogs-total",
       kind: "subtotal",
-      label: isEn ? "Total Cost of Goods Sold (COGS)" : "Jumlah Kos Barang Dijual (COGS)",
+      label: isEn ? "Total Cost of Goods Sold" : "Jumlah Kos Barang Dijual",
       calcNote: isEn
         ? "Calculation: Direct materials + direct labour + manufacturing overhead"
         : "Kiraan: Kos bahan langsung + kos buruh langsung + overhed pengeluaran",
@@ -515,8 +516,8 @@ export default function StatementSheet({
       kind: "bar",
       label: isEn ? "GROSS PROFIT" : "UNTUNG KASAR",
       calcNote: isEn
-        ? "Calculation: Revenue − Cost of Goods Sold (COGS)"
-        : "Kiraan: Hasil Jualan − Kos Barang Dijual (COGS)",
+        ? "Calculation: Revenue − Cost of Goods Sold"
+        : "Kiraan: Hasil Jualan − Kos Barang Dijual",
       stdVal: grossProfitStd,
       actVal: grossProfitAct,
       diffVal: grossProfitDiff,
@@ -527,8 +528,8 @@ export default function StatementSheet({
       kind: "subtotal",
       label: isEn ? "Contribution Margin (Revenue − Variable Costs)" : "Margin Sumbangan (Jualan − Kos Berubah)",
       calcNote: isEn
-        ? "CVP metric: Funds available to cover fixed overhead and net profit"
-        : "Metrik CVP: Baki hasil untuk menampung kos tetap dan untung bersih",
+        ? "Remaining revenue after variable costs to cover fixed costs and net profit"
+        : "Baki hasil selepas kos berubah untuk menampung kos tetap dan untung bersih",
       stdVal: cmStd,
       actVal: cmAct,
       diffVal: cmDiff,
@@ -735,9 +736,11 @@ export default function StatementSheet({
       const blob = await buildStatementPdfBlob();
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
-      const safeName = currentSyarikat.toLowerCase().replace(/[^a-z0-9]/g, "_");
       link.href = url;
-      link.download = `${t.statement.pdfFilenamePrefix}_${safeName}.pdf`;
+      link.download = buildPdfFilename(
+        isEn ? "financial-statement" : "laporan-penyata-kewangan",
+        currentSyarikat
+      );
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);

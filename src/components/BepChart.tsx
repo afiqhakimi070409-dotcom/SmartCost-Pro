@@ -132,7 +132,7 @@ export default function BepChart({ config, stdSummary, actSummary, systemLang }:
         <div>
           <h2 className="screen-title text-slate-800 dark:text-white flex items-center gap-2">
             <ChartIcon className="w-6 h-6 text-[#0b3c7a] dark:text-sky-400" />
-            {lang === "en" ? "Break-Even Point (BEP) Analysis Chart" : "Carta Analisis Titik Pulang Modal"}
+            {lang === "en" ? "Break-Even Point Analysis Chart" : "Carta Analisis Titik Pulang Modal"}
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
             {lang === "en"

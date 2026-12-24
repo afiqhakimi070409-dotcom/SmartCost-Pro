@@ -641,12 +641,16 @@ export default function ActualSheet({
                 {unitLabel}
               </span>
             </div>
-            <div className="flex flex-wrap items-center gap-2.5 text-xs text-slate-600 font-mono pt-1 border-t border-slate-200/60">
-              <span>{lang === "en" ? "Sold:" : "Dijual:"} <strong className="text-slate-900">{fNum(Q_act)}</strong> {unitLabel}</span>
-              <span className="text-slate-300">|</span>
-              <label htmlFor="act-batch-output-input" className="inline-flex items-center gap-1.5">
-                <span>{lang === "en" ? "Batch Output:" : "Output Batch:"}</span>
-                <span className="inline-flex items-center gap-1 bg-white border border-emerald-200 focus-within:border-emerald-500 rounded-md px-2 py-0.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs text-slate-600 font-mono pt-2 border-t border-slate-200/60">
+              <div className="sm:col-span-2 flex items-center justify-between gap-2 text-xs text-slate-600">
+                <span>{lang === "en" ? "Actual units sold:" : "Jumlah dijual:"}</span>
+                <strong className="text-slate-900">{fNum(Q_act)} {unitLabel}</strong>
+              </div>
+              <label htmlFor="act-batch-output-input" className="flex flex-col gap-1">
+                <span className="text-[11px] font-sans font-semibold text-slate-600">
+                  {lang === "en" ? "Batch Output" : "Keluaran Kelompok"}
+                </span>
+                <span className="inline-flex items-center justify-between gap-1.5 bg-white border border-emerald-300 focus-within:border-emerald-600 focus-within:ring-2 focus-within:ring-emerald-500/20 rounded-xl px-3 py-2 min-h-[44px] sm:min-h-[38px]">
                   <DecimalNumberInput
                     id="act-batch-output-input"
                     min={0}
@@ -656,16 +660,17 @@ export default function ActualSheet({
                     value={batchQtyAct}
                     onChangeValue={(val) => onUpdateSalesConfig?.({ kuantitiPengeluaranSebenar: val })}
                     onKeyDown={(e) => handleInputEnterKey(e)}
-                    className="w-14 bg-transparent font-mono font-bold text-emerald-700 text-xs text-right outline-hidden tabular-nums"
+                    className="w-full min-w-[64px] bg-transparent font-mono font-bold text-emerald-700 text-sm text-right outline-hidden tabular-nums"
                   />
-                  <span className="text-[10px] text-slate-400">{batchUnit}</span>
+                  <span className="text-[11px] text-slate-500 shrink-0">{batchUnit}</span>
                 </span>
               </label>
-              <span className="text-slate-300">|</span>
-              <label htmlFor="act-selling-price-input" className="inline-flex items-center gap-1.5">
-                <span>{lang === "en" ? "Actual Price:" : "Harga Sebenar:"}</span>
-                <span className="inline-flex items-center gap-1 bg-white border border-emerald-200 focus-within:border-emerald-500 rounded-md px-2 py-0.5">
-                  <span className="text-[11px] text-slate-400">{config.currency || "RM"}</span>
+              <label htmlFor="act-selling-price-input" className="flex flex-col gap-1">
+                <span className="text-[11px] font-sans font-semibold text-slate-600">
+                  {lang === "en" ? "Actual Selling Price" : "Harga Jualan Sebenar"}
+                </span>
+                <span className="inline-flex items-center justify-between gap-1.5 bg-white border border-emerald-300 focus-within:border-emerald-600 focus-within:ring-2 focus-within:ring-emerald-500/20 rounded-xl px-3 py-2 min-h-[44px] sm:min-h-[38px]">
+                  <span className="text-xs font-bold text-slate-500 shrink-0">{config.currency || "RM"}</span>
                   <DecimalNumberInput
                     id="act-selling-price-input"
                     min={0}
@@ -676,7 +681,7 @@ export default function ActualSheet({
                     value={hargaJualanSebenar}
                     onChangeValue={(val) => onUpdateSalesConfig?.({ hargaJualanSebenar: val })}
                     onKeyDown={(e) => handleInputEnterKey(e)}
-                    className="w-16 bg-transparent font-mono font-bold text-emerald-700 text-xs text-right outline-hidden tabular-nums"
+                    className="w-full min-w-[72px] bg-transparent font-mono font-bold text-emerald-700 text-sm text-right outline-hidden tabular-nums"
                   />
                 </span>
               </label>
@@ -689,72 +694,150 @@ export default function ActualSheet({
           <span className="text-[11px] font-mono font-bold text-slate-400 uppercase tracking-wider block mb-3">
             {lang === "en" ? "ACTUAL UNIT COST BREAKDOWN & STANDARD VARIANCE" : "PECAHAN KOS SEUNIT SEBENAR & VARIANS PIAWAI"}
           </span>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
-            
-            {/* 1. Bahan Mentah Sebenar Seunit */}
-            <div className="p-4 rounded-2xl bg-slate-50/80 border border-slate-200/70 space-y-1 flex flex-col justify-between">
-              <div className="flex items-center justify-between text-xs text-slate-500 font-mono">
-                <span className="font-semibold">{lang === "en" ? "1. Actual Materials" : "1. Bahan Langsung Sebenar"}</span>
-                <Utensils className="w-3.5 h-3.5 text-blue-600" />
-              </div>
-              <div className="my-1">
-                <span className="text-xl sm:text-2xl font-display font-extrabold text-slate-900 font-mono tabular-nums">
-                  {f(actualBahanPerUnit)}
-                </span>
-                <span className="text-[11px] text-slate-500 font-sans block mt-0.5">/ {unitLabel}</span>
-              </div>
-              <div className="pt-2 border-t border-slate-200/60 text-[10px] text-slate-500 font-mono flex justify-between">
-                <span>{t.actualSheet.totalLabel} {f(totalBahanActual)}</span>
-                <span className={actualBahanPerUnit <= stdBahanPerUnit ? "text-emerald-700 font-bold" : "text-rose-700 font-bold"}>
-                  {t.actualSheet.stdLabel} {f(stdBahanPerUnit)}
-                </span>
-              </div>
-            </div>
+          {(() => {
+            const getStatusBadge = (actualVal: number, stdVal: number) => {
+              const diff = actualVal - stdVal;
+              if (Math.abs(diff) <= 0.00001) {
+                return {
+                  text: lang === "en" ? "Same" : "Sama",
+                  className: "bg-slate-100 text-slate-700 border-slate-200",
+                };
+              }
+              if (diff < 0) {
+                return {
+                  text: lang === "en" ? "Lower cost" : "Lebih jimat",
+                  className: "bg-emerald-50 text-emerald-700 border-emerald-200",
+                };
+              }
+              return {
+                text: lang === "en" ? "Higher cost" : "Lebih mahal",
+                className: "bg-rose-50 text-rose-700 border-rose-200",
+              };
+            };
+            const bahanStatus = getStatusBadge(actualBahanPerUnit, stdBahanPerUnit);
+            const buruhStatus = getStatusBadge(actualBuruhPerUnit, stdBuruhPerUnit);
+            const totalStatus = getStatusBadge(actualVariableCostPerBowl, stdVarCostPerUnit);
+            const unitMargin = hargaJualanSebenar - actualVariableCostPerBowl;
 
-            {/* 2. Buruh Langsung Sebenar Seunit */}
-            <div className="p-4 rounded-2xl bg-slate-50/80 border border-slate-200/70 space-y-1 flex flex-col justify-between">
-              <div className="flex items-center justify-between text-xs text-slate-500 font-mono">
-                <span className="font-semibold">{lang === "en" ? "2. Actual Labour" : "2. Buruh Sebenar"}</span>
-                <HardHat className="w-3.5 h-3.5 text-amber-600" />
-              </div>
-              <div className="my-1">
-                <span className="text-xl sm:text-2xl font-display font-extrabold text-slate-900 font-mono tabular-nums">
-                  {f(actualBuruhPerUnit)}
-                </span>
-                <span className="text-[11px] text-slate-500 font-sans block mt-0.5">/ {unitLabel}</span>
-              </div>
-              <div className="pt-2 border-t border-slate-200/60 text-[10px] text-slate-500 font-mono flex justify-between">
-                <span>{t.actualSheet.totalLabel} {f(totalBuruhActual)}</span>
-                <span className={actualBuruhPerUnit <= stdBuruhPerUnit ? "text-emerald-700 font-bold" : "text-rose-700 font-bold"}>
-                  {t.actualSheet.stdLabel} {f(stdBuruhPerUnit)}
-                </span>
-              </div>
-            </div>
+            return (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+                  {/* 1. Bahan Mentah Sebenar Seunit */}
+                  <div className="p-4 rounded-2xl bg-slate-50/80 border border-slate-200/70 space-y-1 flex flex-col justify-between">
+                    <div className="flex items-center justify-between text-xs text-slate-500 font-mono">
+                      <span className="font-semibold">{lang === "en" ? "1. Actual Materials" : "1. Bahan Langsung Sebenar"}</span>
+                      <Utensils className="w-3.5 h-3.5 text-blue-600" />
+                    </div>
+                    <div className="my-1">
+                      <span className="text-xl sm:text-2xl font-display font-extrabold text-slate-900 font-mono tabular-nums">
+                        {f(actualBahanPerUnit)}
+                      </span>
+                      <span className="text-[11px] text-slate-500 font-sans block mt-0.5">/ {unitLabel}</span>
+                    </div>
+                    <div className="pt-2 border-t border-slate-200/60 text-[10px] text-slate-500 font-mono flex flex-wrap items-center justify-between gap-1.5">
+                      <span>{t.actualSheet.totalLabel} {f(totalBahanActual)}</span>
+                      <div className="flex items-center gap-1.5">
+                        <span className={actualBahanPerUnit <= stdBahanPerUnit ? "text-emerald-700 font-bold" : "text-rose-700 font-bold"}>
+                          {t.actualSheet.stdLabel} {f(stdBahanPerUnit)}
+                        </span>
+                        <span className={`px-1.5 py-0.5 rounded border font-sans font-semibold text-[10px] whitespace-nowrap ${bahanStatus.className}`}>
+                          {bahanStatus.text}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
 
-            {/* Jumlah Kos Berubah Sebenar Seunit */}
-            <div className="p-4 rounded-2xl bg-emerald-50/60 border border-emerald-200/80 space-y-1 flex flex-col justify-between">
-              <div className="flex items-center justify-between text-xs text-emerald-800 font-mono">
-                <span className="font-bold">{lang === "en" ? "Actual Unit Cost" : "Kos Seunit Sebenar"}</span>
-                <Layers className="w-3.5 h-3.5 text-emerald-700" />
-              </div>
-              <div className="my-1">
-                <span className="text-xl sm:text-2xl font-display font-extrabold text-emerald-800 font-mono tabular-nums">
-                  {f(actualVariableCostPerBowl)}
-                </span>
-                <span className="text-[11px] text-emerald-700/80 font-sans block mt-0.5 font-medium">
-                  / {unitLabel} {totalOHBActual > 0 ? `(+ MOH ${f(actualOHBPerUnit)})` : ""}
-                </span>
-              </div>
-              <div className="pt-2 border-t border-emerald-200/60 text-[10px] font-mono flex justify-between items-center">
-                <span className="text-slate-500">{t.actualSheet.vsStd} {f(stdVarCostPerUnit)}</span>
-                <span className={`font-bold flex items-center gap-0.5 ${Math.abs(costDiff) <= 0.00001 ? 'text-slate-600' : costDiff <= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
-                  {Math.abs(costDiff) <= 0.00001 ? '' : costDiff < 0 ? '-' : '+'}{f(Math.abs(costDiff))}
-                  {Math.abs(costDiff) <= 0.00001 ? null : costDiff < 0 ? <ArrowDownRight className="w-3 h-3" /> : <ArrowUpRight className="w-3 h-3" />}
-                </span>
-              </div>
-            </div>
+                  {/* 2. Buruh Langsung Sebenar Seunit */}
+                  <div className="p-4 rounded-2xl bg-slate-50/80 border border-slate-200/70 space-y-1 flex flex-col justify-between">
+                    <div className="flex items-center justify-between text-xs text-slate-500 font-mono">
+                      <span className="font-semibold">{lang === "en" ? "2. Actual Labour" : "2. Buruh Sebenar"}</span>
+                      <HardHat className="w-3.5 h-3.5 text-amber-600" />
+                    </div>
+                    <div className="my-1">
+                      <span className="text-xl sm:text-2xl font-display font-extrabold text-slate-900 font-mono tabular-nums">
+                        {f(actualBuruhPerUnit)}
+                      </span>
+                      <span className="text-[11px] text-slate-500 font-sans block mt-0.5">/ {unitLabel}</span>
+                    </div>
+                    <div className="pt-2 border-t border-slate-200/60 text-[10px] text-slate-500 font-mono flex flex-wrap items-center justify-between gap-1.5">
+                      <span>{t.actualSheet.totalLabel} {f(totalBuruhActual)}</span>
+                      <div className="flex items-center gap-1.5">
+                        <span className={actualBuruhPerUnit <= stdBuruhPerUnit ? "text-emerald-700 font-bold" : "text-rose-700 font-bold"}>
+                          {t.actualSheet.stdLabel} {f(stdBuruhPerUnit)}
+                        </span>
+                        <span className={`px-1.5 py-0.5 rounded border font-sans font-semibold text-[10px] whitespace-nowrap ${buruhStatus.className}`}>
+                          {buruhStatus.text}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
 
-          </div>
+                  {/* Jumlah Kos Berubah Sebenar Seunit */}
+                  <div className="p-4 rounded-2xl bg-emerald-50/60 border border-emerald-200/80 space-y-1 flex flex-col justify-between">
+                    <div className="flex items-center justify-between text-xs text-emerald-800 font-mono">
+                      <span className="font-bold">{lang === "en" ? "Actual Unit Cost" : "Kos Seunit Sebenar"}</span>
+                      <Layers className="w-3.5 h-3.5 text-emerald-700" />
+                    </div>
+                    <div className="my-1">
+                      <span className="text-xl sm:text-2xl font-display font-extrabold text-emerald-800 font-mono tabular-nums">
+                        {f(actualVariableCostPerBowl)}
+                      </span>
+                      <span className="text-[11px] text-emerald-700/80 font-sans block mt-0.5 font-medium">
+                        / {unitLabel} {totalOHBActual > 0 ? `(+ ${lang === "en" ? "Manufacturing Overhead" : "Overhed Pengeluaran"} ${f(actualOHBPerUnit)})` : ""}
+                      </span>
+                    </div>
+                    <div className="pt-2 border-t border-emerald-200/60 text-[10px] font-mono flex flex-wrap justify-between items-center gap-1.5">
+                      <span className="text-slate-500">{t.actualSheet.vsStd} {f(stdVarCostPerUnit)}</span>
+                      <div className="flex items-center gap-1.5">
+                        <span className={`font-bold flex items-center gap-0.5 ${Math.abs(costDiff) <= 0.00001 ? 'text-slate-600' : costDiff <= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
+                          {Math.abs(costDiff) <= 0.00001 ? '' : costDiff < 0 ? '-' : '+'}{f(Math.abs(costDiff))}
+                          {Math.abs(costDiff) <= 0.00001 ? null : costDiff < 0 ? <ArrowDownRight className="w-3 h-3" /> : <ArrowUpRight className="w-3 h-3" />}
+                        </span>
+                        <span className={`px-1.5 py-0.5 rounded border font-sans font-semibold text-[10px] whitespace-nowrap ${totalStatus.className}`}>
+                          {totalStatus.text}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 1 ayat ringkas kiraan automatik dalam bahasa harian */}
+                <div className="mt-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 text-xs sm:text-[13px] text-slate-700 leading-relaxed">
+                  {Q_act <= 0 ? (
+                    <span>
+                      {lang === "en"
+                        ? "Quick summary: Enter actual units sold to see your real cost balance and profit per unit."
+                        : "Ringkasan mudah: Masukkan jumlah jualan sebenar untuk melihat baki wang sebenar bagi setiap unit."}
+                    </span>
+                  ) : hargaJualanSebenar <= 0 ? (
+                    <span>
+                      {lang === "en"
+                        ? "Quick summary: Enter an Actual Selling Price above to see how much balance remains after actual variable costs."
+                        : "Ringkasan mudah: Masukkan Harga Jualan Sebenar di atas untuk melihat baki wang selepas menolak kos bahan dan buruh sebenar."}
+                    </span>
+                  ) : actualVariableCostPerBowl <= 0 ? (
+                    <span>
+                      {lang === "en"
+                        ? `Quick summary: Current actual selling price is ${f(hargaJualanSebenar)} per ${unitLabel}. Record actual materials and labour below to see the true cost balance.`
+                        : `Ringkasan mudah: Harga jualan sebenar ialah ${f(hargaJualanSebenar)} bagi setiap ${unitLabel}. Rekod kos bahan dan buruh sebenar di bawah untuk mengira baki bersih.`}
+                    </span>
+                  ) : hargaJualanSebenar >= actualVariableCostPerBowl ? (
+                    <span>
+                      {lang === "en"
+                        ? `Quick summary: Out of the ${f(hargaJualanSebenar)} actual selling price per ${unitLabel}, ${f(actualVariableCostPerBowl)} covers actual ${totalOHBActual > 0 ? "materials, labour, and manufacturing overhead" : "materials and labour"}, leaving ${f(unitMargin)} toward rent, bills, and profit.`
+                        : `Ringkasan mudah: Daripada harga jualan sebenar ${f(hargaJualanSebenar)} bagi setiap ${unitLabel}, ${f(actualVariableCostPerBowl)} digunakan untuk ${totalOHBActual > 0 ? "bahan, buruh, dan overhed pengeluaran" : "bahan dan buruh"} sebenar, meninggalkan baki ${f(unitMargin)} untuk menampung sewa, bil, dan untung.`}
+                    </span>
+                  ) : (
+                    <span className="text-rose-700 font-medium">
+                      {lang === "en"
+                        ? `Quick summary: Actual cost (${f(actualVariableCostPerBowl)}) exceeds the ${f(hargaJualanSebenar)} selling price per ${unitLabel} by ${f(Math.abs(unitMargin))} before rent and bills.`
+                        : `Ringkasan mudah: Kos sebenar (${f(actualVariableCostPerBowl)}) melebihi harga jualan ${f(hargaJualanSebenar)} bagi setiap ${unitLabel}, iaitu kekurangan ${f(Math.abs(unitMargin))} sebelum menolak sewa dan bil.`}
+                    </span>
+                  )}
+                </div>
+              </>
+            );
+          })()}
         </div>
 
         {/* 3. JALUR PRESTASI KEWANGAN SEBENAR (FINANCIAL REVENUE & ACTUAL NET PROFIT) */}
@@ -1891,7 +1974,7 @@ export default function ActualSheet({
           <div>
             <h3 className="font-display font-bold text-slate-800 flex items-center gap-2">
               <Zap className="w-5 h-5 text-emerald-600" />
-              <span>{lang === "en" ? "Actual Manufacturing Overhead (MOH)" : "Overhed Pengeluaran Sebenar (MOH)"}</span>
+              <span>{lang === "en" ? "Actual Manufacturing Overhead" : "Overhed Pengeluaran Sebenar"}</span>
             </h3>
             <p className="text-xs text-slate-500 font-mono mt-0.5">
               {lang === "en"
@@ -1901,7 +1984,7 @@ export default function ActualSheet({
           </div>
           <div className="flex items-center gap-2">
             <span className="px-2.5 py-0.5 bg-emerald-100 text-emerald-800 rounded-full font-mono font-bold text-xs">
-              {lang === "en" ? "Batch MOH:" : "MOH Batch:"} {f(totalOHBActual)}
+              {lang === "en" ? "Batch Overhead:" : "Overhed Kelompok:"} {f(totalOHBActual)}
             </span>
             <span className="px-2.5 py-0.5 bg-slate-100 text-slate-700 rounded-full font-mono font-semibold text-xs">
               {f(actualOHBPerUnit)} / {batchUnit}

@@ -230,12 +230,12 @@ export default function BepSheet({ config, stdSummary, actSummary, systemLang }:
       <div className="bg-slate-50 rounded-3xl border border-slate-200/80 p-6 sm:p-7">
         <h4 className="text-sm font-display font-bold text-slate-900 mb-3 flex items-center gap-2">
           <HelpCircle className="w-4 h-4 text-[#0b3c7a]" />
-          <span>{lang === "en" ? "How CVP & Break-Even Points are Formulated" : "Bagaimana Titik Pulang Modal dihitung?"}</span>
+          <span>{lang === "en" ? "How Break-Even Points are Formulated" : "Bagaimana Titik Pulang Modal dihitung?"}</span>
         </h4>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs text-slate-600">
           <div className="space-y-1.5 p-4 bg-white rounded-2xl border border-slate-200/60 shadow-2xs">
             <span className="font-bold text-slate-900 block font-mono">
-              {lang === "en" ? "1. UNIT CONTRIBUTION MARGIN (CM)" : "1. MARGIN SUMBANGAN SEUNIT"}
+              {lang === "en" ? "1. UNIT CONTRIBUTION MARGIN" : "1. MARGIN SUMBANGAN SEUNIT"}
             </span>
             <code className="block bg-slate-50 p-2.5 rounded-xl border border-slate-200 font-mono text-[#0b3c7a] font-bold">
               {lang === "en" ? "Contribution Margin = Selling Price - Variable Cost" : "Margin Sumbangan = Harga Jualan - Kos Berubah"}
@@ -251,7 +251,7 @@ export default function BepSheet({ config, stdSummary, actSummary, systemLang }:
               {lang === "en" ? "2. BREAK-EVEN SALES VOLUME" : "2. KUANTITI TITIK PULANG MODAL"}
             </span>
             <code className="block bg-slate-50 p-2.5 rounded-xl border border-slate-200 font-mono text-[#0b3c7a] font-bold">
-              {lang === "en" ? "BEP (Units) = Total Fixed Costs / Unit Contribution Margin" : "Titik Pulang Modal (Unit) = Jumlah Kos Tetap / Margin Sumbangan"}
+              {lang === "en" ? "Break-Even Point (Units) = Total Fixed Costs / Unit Contribution Margin" : "Titik Pulang Modal (Unit) = Jumlah Kos Tetap / Margin Sumbangan"}
             </code>
             <p className="mt-1 leading-relaxed">
               {lang === "en"
@@ -311,7 +311,7 @@ export default function BepSheet({ config, stdSummary, actSummary, systemLang }:
                   {fNum(targetUnitsStd)} <span className="text-xs font-normal font-sans text-slate-500 capitalize">{unitLabel}</span>
                 </>
               ) : (
-                <span className="text-rose-600 text-sm">{lang === "en" ? "N/A (CM ≤ 0)" : "T/A (Margin ≤ 0)"}</span>
+                <span className="text-rose-600 text-sm">{lang === "en" ? "N/A (Margin ≤ 0)" : "T/A (Margin ≤ 0)"}</span>
               )}
             </div>
             <span className="text-[11px] font-mono text-slate-500 block tabular-nums">
@@ -331,7 +331,7 @@ export default function BepSheet({ config, stdSummary, actSummary, systemLang }:
                   {fNum(targetUnitsAct)} <span className="text-xs font-normal font-sans text-emerald-700 capitalize">{unitLabel}</span>
                 </>
               ) : (
-                <span className="text-rose-600 text-sm">{lang === "en" ? "N/A (CM ≤ 0)" : "T/A (Margin ≤ 0)"}</span>
+                <span className="text-rose-600 text-sm">{lang === "en" ? "N/A (Margin ≤ 0)" : "T/A (Margin ≤ 0)"}</span>
               )}
             </div>
             <span className="text-[11px] font-mono text-emerald-700 block tabular-nums">

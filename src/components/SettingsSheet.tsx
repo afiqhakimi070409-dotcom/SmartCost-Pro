@@ -84,6 +84,7 @@ import { validateAndReadImageFile, validateAndReadJsonFile } from "../utils/file
 import { sanitizeConfigForBackup } from "../utils/adminBackup";
 import { formatCurrencyRM } from "../utils/financialColors";
 import DecimalNumberInput from "./DecimalNumberInput";
+import UserProfileManagementSections from "./UserProfileManagementSections";
 
 export type SettingsSubpage =
   | "business-profile"
@@ -647,8 +648,8 @@ export default function SettingsSheet({
     if (!roleDef.canEditSettings) {
       setSaveError(
         currentLang === "en"
-          ? "Only System Administrator (Admin) is allowed to modify system configuration."
-          : "Hanya Pentadbir Sistem (Admin) yang dibenarkan mengubah konfigurasi ini."
+          ? "Only System Administrator is allowed to modify system configuration."
+          : "Hanya Pentadbir Sistem yang dibenarkan mengubah konfigurasi ini."
       );
       return;
     }
@@ -672,8 +673,8 @@ export default function SettingsSheet({
     if (!roleDef.canEditSettings && userRole !== "admin" && userRole !== "developer") {
       setSaveError(
         currentLang === "en"
-          ? "Only System Administrator (Admin) is allowed to modify credentials."
-          : "Hanya Pentadbir Sistem (Admin) yang dibenarkan mengubah kredensial ini."
+          ? "Only System Administrator is allowed to modify credentials."
+          : "Hanya Pentadbir Sistem yang dibenarkan mengubah kredensial ini."
       );
       return;
     }
@@ -905,8 +906,8 @@ export default function SettingsSheet({
     if (!roleDef.canEditSettings) {
       setSaveError(
         currentLang === "en"
-          ? "Only System Administrator (Admin) is allowed to modify business information."
-          : "Hanya Pentadbir Sistem (Admin) yang dibenarkan mengubah maklumat perniagaan."
+          ? "Only System Administrator is allowed to modify business information."
+          : "Hanya Pentadbir Sistem yang dibenarkan mengubah maklumat perniagaan."
       );
       return;
     }
@@ -1561,6 +1562,23 @@ export default function SettingsSheet({
                 </div>
               </div>
             </div>
+            <UserProfileManagementSections
+              currentUserId={currentUser?.id}
+              userRole={userRole}
+              companyId={activeLoadedDbKey || currentUser?.dbKey}
+              lang={currentLang}
+              onSelfUpdated={(updated) => {
+                if (updated.role && onSwitchRole) {
+                  onSwitchRole(updated.role);
+                }
+                if (onCredentialsUpdated && currentUser) {
+                  onCredentialsUpdated({
+                    ...currentUser,
+                    ...(updated.role ? { role: updated.role } : {}),
+                  });
+                }
+              }}
+            />
           </div>
         )}
 
@@ -2170,7 +2188,7 @@ export default function SettingsSheet({
             {renderSubpageHeader(
               t.settings.categories?.costingConfig || "KONFIGURASI PENGEKOSAN",
               t.settings.items?.costingPreferences || "Keutamaan Pengekosan",
-              t.settings.items?.costingPreferencesDesc || "Sasaran margin untung kasar, formula TPM dan amaran kos"
+              t.settings.items?.costingPreferencesDesc || "Sasaran margin untung kasar, formula Titik Pulang Modal dan amaran kos"
             )}
             <div className="bg-white dark:bg-[#061830] rounded-2xl border border-slate-200 dark:border-slate-800 p-6 space-y-4 shadow-xs text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -2496,14 +2514,14 @@ export default function SettingsSheet({
           <div className="space-y-6">
             {renderSubpageHeader(
               t.settings.categories?.securityPrivacy || "KESELAMATAN & PRIVASI",
-              t.settings.items?.accountSecurity || "Keselamatan Akaun (Matriks RBAC)",
+              t.settings.items?.accountSecurity || "Keselamatan Akaun (Matriks Hak Akses)",
               t.settings.items?.accountSecurityDesc || "Kebenaran capaian mengikut peranan, had kuasa dan rekod audit"
             )}
             <div className="bg-white dark:bg-[#061830] rounded-2xl border border-slate-200 dark:border-slate-800 p-6 space-y-4 shadow-xs">
               <div className="p-4 bg-sky-50 dark:bg-sky-950/40 rounded-xl border border-sky-100 dark:border-sky-800 flex items-center justify-between gap-3">
                 <div>
                   <h4 className="text-sm font-bold text-sky-950 dark:text-sky-200">
-                    {currentLang === "en" ? "Role-Based Access Control (RBAC)" : "Kawalan Capaian Berasaskan Peranan (RBAC)"}
+                    {currentLang === "en" ? "Role-Based Access Control" : "Kawalan Akses Mengikut Peranan"}
                   </h4>
                   <p className="text-xs text-sky-700 dark:text-sky-400 mt-0.5">
                     {currentLang === "en"
@@ -2517,7 +2535,7 @@ export default function SettingsSheet({
                   className="px-4 py-2 bg-[#0b3c7a] hover:bg-[#093163] text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer flex items-center gap-1.5 shrink-0"
                 >
                   <Lock className="w-4 h-4" />
-                  <span>{currentLang === "en" ? "Open RBAC Matrix" : "Buka Matriks RBAC"}</span>
+                  <span>{currentLang === "en" ? "Open Access Matrix" : "Buka Matriks Hak Akses"}</span>
                 </button>
               </div>
             </div>
@@ -3252,7 +3270,7 @@ export default function SettingsSheet({
                   {t.settings.items?.costingPreferences || "Keutamaan Pengekosan"}
                 </span>
                 <span className="text-xs text-slate-500 dark:text-slate-400 truncate block">
-                  {t.settings.items?.costingPreferencesDesc || "Sasaran margin untung kasar, formula TPM dan amaran kos"}
+                  {t.settings.items?.costingPreferencesDesc || "Sasaran margin untung kasar, formula Titik Pulang Modal dan amaran kos"}
                 </span>
               </div>
             </div>
@@ -3323,7 +3341,7 @@ export default function SettingsSheet({
               </div>
               <div className="min-w-0">
                 <span className="font-semibold text-sm text-slate-800 dark:text-slate-100 block group-hover:text-[#0b3c7a] dark:group-hover:text-sky-300 transition-colors">
-                  {t.settings.items?.accountSecurity || "Keselamatan Akaun (Matriks RBAC)"}
+                  {t.settings.items?.accountSecurity || "Keselamatan Akaun (Matriks Hak Akses)"}
                 </span>
                 <span className="text-xs text-slate-500 dark:text-slate-400 truncate block">
                   {t.settings.items?.accountSecurityDesc || "Kebenaran capaian mengikut peranan, had kuasa dan rekod audit"}
@@ -3472,7 +3490,7 @@ export default function SettingsSheet({
                   {t.settings.items?.exportData || "Eksport Data"}
                 </span>
                 <span className="text-xs text-slate-500 dark:text-slate-400 truncate block">
-                  {t.settings.items?.exportDataDesc || "Muat turun pangkalan data syarikat lengkap, laporan Excel dan arkib rekod"}
+                  {t.settings.items?.exportDataDesc || "Muat turun laporan PDF dan urus sandaran data teknikal syarikat (JSON)"}
                 </span>
               </div>
             </div>

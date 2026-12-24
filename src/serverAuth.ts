@@ -28,6 +28,8 @@ const SESSION_SECRET_FILE = path.join(DATA_DIR, ".session_secret");
 const DELETED_DATABASES_FILE = path.join(DATA_DIR, "deleted_databases.json");
 
 const AUDIT_LOG_FILE = path.join(DATA_DIR, "security_audit.json");
+const EMPLOYEE_AUDIT_FILE = path.join(DATA_DIR, "employee_change_audit.json");
+const EMAIL_LOGIN_LOGS_FILE = path.join(DATA_DIR, "email_login_logs.json");
 
 export const BCRYPT_COST = 12;
 export const MIN_PASSWORD_LENGTH = 8;
@@ -161,6 +163,7 @@ export interface ServerUserRecord {
   companyName: string;
   email?: string;
   role: ServerUserRole;
+  jobTitle?: string;
   salt: string;
   passwordHash: string;
   dbKey: string;
@@ -171,6 +174,56 @@ export interface ServerUserRecord {
   twoFactorPendingSecretEnc?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export const DEFAULT_JOB_TITLES: Record<ServerUserRole, string> = {
+  admin: "Pentadbir Sistem",
+  developer: "Pembangun Sistem",
+  pengurus: "Pengurus Operasi",
+  penyelia: "Penyelia Pengeluaran",
+  kerani: "Kerani Akaun",
+  staf: "Staf Sistem",
+  auditor: "Auditor",
+};
+
+export function getDefaultJobTitle(role: string): string {
+  const norm = normalizeRoleInput(role);
+  return norm ? DEFAULT_JOB_TITLES[norm] : "Staf Sistem";
+}
+
+export interface EmployeeChangeAuditRecord {
+  id: string;
+  changedAt: string;
+  companyId: string;
+  actorId: string;
+  actorName: string;
+  actorEmail: string;
+  actorRole: string;
+  targetUserId: string;
+  targetName: string;
+  targetEmail: string;
+  oldRole: ServerUserRole;
+  newRole: ServerUserRole;
+  oldJobTitle: string;
+  newJobTitle: string;
+  oldIsActive: boolean;
+  newIsActive: boolean;
+  summary: string;
+}
+
+export interface EmailLoginLogRecord {
+  id: string;
+  companyId: string;
+  userId?: string;
+  email: string;
+  fullName: string;
+  jobTitle: string;
+  role: string;
+  timestamp: string;
+  status: "BERJAYA" | "GAGAL";
+  method: "manual" | "google" | "developer";
+  reason?: string;
+  ipMasked: string;
 }
 
 const ROLE_ALIAS_MAP: Record<string, ServerUserRole> = {
@@ -236,6 +289,8 @@ let resetsCache: PasswordResetRecord[] | null = null;
 let databasesCache: ServerDatabaseRecord[] | null = null;
 let deletedDatabasesCache: Record<string, { databaseId: string; deletedAt: string; deletedBy: string }> | null = null;
 let cachedSessionSecret: string | null = null;
+let employeeAuditCache: EmployeeChangeAuditRecord[] | null = null;
+let emailLoginLogsCache: EmailLoginLogRecord[] | null = null;
 
 function ensureDataDir(): void {
   try {
@@ -762,7 +817,11 @@ export function findUserById(id: string): ServerUserRecord | null {
   return users.find((u) => u.id === id) || null;
 }
 
-export function sanitizeUserForClient(user: ServerUserRecord): Partial<ServerUserRecord> {
+export function sanitizeUserForClient(user: ServerUserRecord): Partial<ServerUserRecord> & {
+  companyId?: string;
+  isActive?: boolean;
+  jobTitle?: string;
+} {
   return {
     id: user.id,
     username: user.username,
@@ -770,10 +829,15 @@ export function sanitizeUserForClient(user: ServerUserRecord): Partial<ServerUse
     companyName: user.companyName,
     email: user.email,
     role: user.role,
+    jobTitle: (user.jobTitle || "").trim() || getDefaultJobTitle(user.role),
     dbKey: user.dbKey,
+    companyId: user.dbKey,
+    isActive: !user.disabled,
+    disabled: Boolean(user.disabled),
     authMethod: user.authMethod,
     twoFactorEnabled: Boolean(user.twoFactorEnabled),
     createdAt: user.createdAt,
+    updatedAt: user.updatedAt,
   };
 }
 
@@ -1363,6 +1427,17 @@ export function authenticateManualLogin(
       status: failRes.newlyLocked ? "DISEKAT" : "GAGAL",
       butiran: "invalid_credentials",
     });
+    recordEmailLoginLog({
+      companyId: "",
+      email: cleanEmail || (cleanUser.includes("@") ? cleanUser.toLowerCase() : lockoutIdentifier),
+      fullName: "Tidak berdaftar",
+      jobTitle: "—",
+      role: "—",
+      status: "GAGAL",
+      method: "manual",
+      reason: failRes.newlyLocked ? "Akaun dikunci sementara" : "E-mel atau kata laluan tidak sah",
+      ip,
+    });
     if (failRes.newlyLocked) {
       return {
         success: false,
@@ -1382,6 +1457,18 @@ export function authenticateManualLogin(
   }
 
   if (user.disabled) {
+    recordEmailLoginLog({
+      companyId: user.dbKey || "",
+      userId: user.id,
+      email: user.email || cleanEmail || cleanUser.toLowerCase(),
+      fullName: user.fullName || user.username,
+      jobTitle: (user.jobTitle || "").trim() || getDefaultJobTitle(user.role),
+      role: user.role,
+      status: "GAGAL",
+      method: "manual",
+      reason: "Akaun dinyahaktifkan",
+      ip,
+    });
     return {
       success: false,
       status: 403,
@@ -1408,6 +1495,18 @@ export function authenticateManualLogin(
       ip,
       status: failRes.newlyLocked ? "DISEKAT" : "GAGAL",
       butiran: "invalid_credentials",
+    });
+    recordEmailLoginLog({
+      companyId: user.dbKey || "",
+      userId: user.id,
+      email: user.email || cleanEmail || cleanUser.toLowerCase(),
+      fullName: user.fullName || user.username,
+      jobTitle: (user.jobTitle || "").trim() || getDefaultJobTitle(user.role),
+      role: user.role,
+      status: "GAGAL",
+      method: "manual",
+      reason: failRes.newlyLocked ? "Akaun dikunci sementara" : "Kata laluan tidak betul",
+      ip,
     });
     if (failRes.newlyLocked) {
       return {
@@ -1443,6 +1542,18 @@ export function authenticateManualLogin(
       ip,
       status: "GAGAL",
       butiran: `role_mismatch:${reqRoleNorm || reqRoleRaw}`,
+    });
+    recordEmailLoginLog({
+      companyId: user.dbKey || "",
+      userId: user.id,
+      email: user.email || cleanEmail || cleanUser.toLowerCase(),
+      fullName: user.fullName || user.username,
+      jobTitle: (user.jobTitle || "").trim() || getDefaultJobTitle(actualRoleNorm),
+      role: actualRoleNorm,
+      status: "GAGAL",
+      method: "manual",
+      reason: "Peranan log masuk tidak sepadan",
+      ip,
     });
     return {
       success: false,
@@ -2405,6 +2516,403 @@ export function updateUserRoleByAdmin(params: {
   revokeAllSessionsForUser(target.id);
 
   return { success: true, user: sanitizeUserForClient(target) };
+}
+
+function cleanPlainAuditText(val: unknown, maxLen: number): string {
+  if (typeof val !== "string") return "";
+  return val
+    .replace(/[\u0000-\u001F\u007F]/g, " ")
+    .replace(/<[^>]*>/g, "")
+    .replace(/javascript\s*:/gi, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, maxLen);
+}
+
+export function loadEmployeeChangeAuditLogs(): EmployeeChangeAuditRecord[] {
+  if (employeeAuditCache) return employeeAuditCache;
+  ensureDataDir();
+  if (fs.existsSync(EMPLOYEE_AUDIT_FILE)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(EMPLOYEE_AUDIT_FILE, "utf-8"));
+      if (Array.isArray(parsed)) {
+        employeeAuditCache = parsed;
+        return employeeAuditCache;
+      }
+    } catch {}
+  }
+  employeeAuditCache = [];
+  return employeeAuditCache;
+}
+
+function saveEmployeeChangeAuditLogs(records: EmployeeChangeAuditRecord[]): void {
+  const bounded = records.slice(-1000);
+  employeeAuditCache = bounded;
+  ensureDataDir();
+  try {
+    const tmp = `${EMPLOYEE_AUDIT_FILE}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(bounded, null, 2), "utf-8");
+    fs.renameSync(tmp, EMPLOYEE_AUDIT_FILE);
+  } catch {}
+}
+
+export function loadEmailLoginLogs(): EmailLoginLogRecord[] {
+  if (emailLoginLogsCache) return emailLoginLogsCache;
+  ensureDataDir();
+  if (fs.existsSync(EMAIL_LOGIN_LOGS_FILE)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(EMAIL_LOGIN_LOGS_FILE, "utf-8"));
+      if (Array.isArray(parsed)) {
+        emailLoginLogsCache = parsed;
+        return emailLoginLogsCache;
+      }
+    } catch {}
+  }
+  emailLoginLogsCache = [];
+  return emailLoginLogsCache;
+}
+
+function saveEmailLoginLogs(records: EmailLoginLogRecord[]): void {
+  const bounded = records.slice(-1000);
+  emailLoginLogsCache = bounded;
+  ensureDataDir();
+  try {
+    const tmp = `${EMAIL_LOGIN_LOGS_FILE}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(bounded, null, 2), "utf-8");
+    fs.renameSync(tmp, EMAIL_LOGIN_LOGS_FILE);
+  } catch {}
+}
+
+export function recordEmailLoginLog(entry: {
+  companyId?: string;
+  userId?: string;
+  email: string;
+  fullName?: string;
+  jobTitle?: string;
+  role?: string;
+  status: "BERJAYA" | "GAGAL";
+  method: "manual" | "google" | "developer";
+  reason?: string;
+  ip?: string | null;
+}): EmailLoginLogRecord {
+  const record: EmailLoginLogRecord = {
+    id: `elog_${Date.now()}_${crypto.randomBytes(4).toString("hex")}`,
+    companyId: cleanPlainAuditText(entry.companyId || "", 128),
+    ...(entry.userId ? { userId: cleanPlainAuditText(entry.userId, 128) } : {}),
+    email: cleanPlainAuditText(entry.email || "—", 128).toLowerCase(),
+    fullName: cleanPlainAuditText(entry.fullName || "—", 100) || "—",
+    jobTitle: cleanPlainAuditText(entry.jobTitle || "—", 80) || "—",
+    role: cleanPlainAuditText(entry.role || "—", 40) || "—",
+    timestamp: new Date().toISOString(),
+    status: entry.status === "BERJAYA" ? "BERJAYA" : "GAGAL",
+    method: entry.method,
+    ...(entry.reason ? { reason: cleanPlainAuditText(entry.reason, 120) } : {}),
+    ipMasked: maskIpAddress(entry.ip),
+  };
+  const existing = loadEmailLoginLogs();
+  existing.push(record);
+  saveEmailLoginLogs(existing);
+  return record;
+}
+
+export function listEmployeesForCompany(params: {
+  actorRole: string;
+  actorDbKey: string;
+  requestedCompanyId?: string;
+  emailQuery?: string;
+}): {
+  companyId: string;
+  employees: Array<Partial<ServerUserRecord> & { companyId?: string; isActive?: boolean; jobTitle?: string }>;
+  auditLogs: EmployeeChangeAuditRecord[];
+} {
+  if (params.actorRole !== "admin" && params.actorRole !== "developer") {
+    return { companyId: "", employees: [], auditLogs: [] };
+  }
+  const effectiveCompanyId =
+    params.actorRole === "developer" && params.requestedCompanyId?.trim()
+      ? params.requestedCompanyId.trim()
+      : params.actorDbKey;
+
+  const emailFilter = (params.emailQuery || "").trim().toLowerCase();
+  const users = loadServerUsers();
+
+  const employees = users
+    .filter((u) => {
+      if (params.actorRole !== "developer" && u.role === "developer") return false;
+      if (u.dbKey !== effectiveCompanyId) return false;
+      if (!emailFilter) return true;
+      const emailVal = (u.email || "").toLowerCase();
+      const userVal = (u.username || "").toLowerCase();
+      const nameVal = (u.fullName || "").toLowerCase();
+      return emailVal.includes(emailFilter) || userVal.includes(emailFilter) || nameVal.includes(emailFilter);
+    })
+    .map((u) => sanitizeUserForClient(u));
+
+  const auditLogs = loadEmployeeChangeAuditLogs()
+    .filter((log) => log.companyId === effectiveCompanyId)
+    .slice(-100)
+    .reverse();
+
+  return { companyId: effectiveCompanyId, employees, auditLogs };
+}
+
+export function updateEmployeeByAdmin(params: {
+  actorId: string;
+  actorName: string;
+  actorEmail?: string;
+  actorRole: string;
+  actorDbKey: string;
+  targetUserId: string;
+  newRole?: string;
+  newJobTitle?: string;
+  newIsActive?: boolean;
+}): {
+  success: boolean;
+  status?: number;
+  error?: string;
+  code?: string;
+  employee?: Partial<ServerUserRecord> & { companyId?: string; isActive?: boolean; jobTitle?: string };
+  auditEntry?: EmployeeChangeAuditRecord;
+  roleChanged?: boolean;
+} {
+  if (params.actorRole !== "admin" && params.actorRole !== "developer") {
+    return {
+      success: false,
+      status: 403,
+      code: "FORBIDDEN",
+      error: "Hanya pentadbir (ADMIN) dibenarkan mengubah jawatan atau status pekerja.",
+    };
+  }
+
+  const users = loadServerUsers();
+  const target = users.find((u) => u.id === params.targetUserId);
+  if (!target) {
+    return { success: false, status: 404, code: "NOT_FOUND", error: "Rekod pekerja tidak ditemui." };
+  }
+
+  if (params.actorRole !== "developer" && target.dbKey !== params.actorDbKey) {
+    return {
+      success: false,
+      status: 403,
+      code: "COMPANY_ISOLATION_DENIED",
+      error: "Akses ditolak: tidak boleh mengubah pekerja daripada syarikat lain.",
+    };
+  }
+
+  if (params.actorRole !== "developer" && target.role === "developer") {
+    return {
+      success: false,
+      status: 403,
+      code: "FORBIDDEN",
+      error: "Tidak dibenarkan mengubah akaun pembangun.",
+    };
+  }
+
+  const oldRole = target.role;
+  const oldJobTitle = (target.jobTitle || "").trim() || getDefaultJobTitle(target.role);
+  const oldIsActive = !target.disabled;
+
+  let nextRole: ServerUserRole = oldRole;
+  if (typeof params.newRole === "string" && params.newRole.trim()) {
+    const normalized = normalizeRoleInput(params.newRole);
+    if (!normalized || !VALID_USER_ROLES.includes(normalized)) {
+      return { success: false, status: 400, code: "INVALID_ROLE", error: "Jawatan / peranan tidak sah." };
+    }
+    if (normalized === "developer" && params.actorRole !== "developer") {
+      return {
+        success: false,
+        status: 403,
+        code: "FORBIDDEN",
+        error: "Hanya pembangun sistem dibenarkan menetapkan peranan pembangun.",
+      };
+    }
+    nextRole = normalized;
+  }
+
+  const requestedTitle = cleanPlainAuditText(params.newJobTitle, 80);
+  const nextJobTitle = requestedTitle || getDefaultJobTitle(nextRole);
+  const nextIsActive = typeof params.newIsActive === "boolean" ? params.newIsActive : oldIsActive;
+
+  if (target.id === params.actorId && !nextIsActive) {
+    return {
+      success: false,
+      status: 400,
+      code: "SELF_DEACTIVATE_BLOCKED",
+      error: "Anda tidak boleh menyahaktifkan akaun pentadbir anda sendiri.",
+    };
+  }
+
+  const roleChanged = nextRole !== oldRole;
+  const activeChanged = nextIsActive !== oldIsActive;
+  const titleChanged = nextJobTitle !== oldJobTitle;
+
+  if (!roleChanged && !activeChanged && !titleChanged) {
+    return {
+      success: true,
+      status: 200,
+      employee: sanitizeUserForClient(target),
+      roleChanged: false,
+    };
+  }
+
+  // Prevent locking out the company by removing/deactivating its last active admin
+  if (oldRole === "admin" && (nextRole !== "admin" || !nextIsActive)) {
+    const remainingAdmins = users.filter(
+      (u) => u.id !== target.id && u.dbKey === target.dbKey && u.role === "admin" && !u.disabled
+    );
+    if (remainingAdmins.length === 0) {
+      return {
+        success: false,
+        status: 400,
+        code: "LAST_ADMIN_REQUIRED",
+        error: "Syarikat mesti mempunyai sekurang-kurangnya seorang ADMIN aktif.",
+      };
+    }
+  }
+
+  target.role = nextRole;
+  target.jobTitle = nextJobTitle;
+  target.disabled = !nextIsActive;
+  target.updatedAt = new Date().toISOString();
+
+  const saved = saveServerUsers(users);
+  if (!saved) {
+    return { success: false, status: 500, code: "SAVE_FAILED", error: "Gagal menyimpan perubahan pekerja." };
+  }
+
+  if (roleChanged || !nextIsActive) {
+    revokeAllSessionsForUser(target.id);
+  }
+
+  const parts: string[] = [];
+  if (roleChanged || titleChanged) {
+    parts.push(`Jawatan: ${oldJobTitle} (${oldRole.toUpperCase()}) → ${nextJobTitle} (${nextRole.toUpperCase()})`);
+  }
+  if (activeChanged) {
+    parts.push(`Status: ${oldIsActive ? "Aktif" : "Tidak Aktif"} → ${nextIsActive ? "Aktif" : "Tidak Aktif"}`);
+  }
+
+  const auditEntry: EmployeeChangeAuditRecord = {
+    id: `eaud_${Date.now()}_${crypto.randomBytes(4).toString("hex")}`,
+    changedAt: target.updatedAt,
+    companyId: target.dbKey,
+    actorId: params.actorId,
+    actorName: cleanPlainAuditText(params.actorName, 100) || "Admin",
+    actorEmail: cleanPlainAuditText(params.actorEmail || "", 128).toLowerCase(),
+    actorRole: params.actorRole,
+    targetUserId: target.id,
+    targetName: target.fullName || target.username,
+    targetEmail: (target.email || target.username || "").toLowerCase(),
+    oldRole,
+    newRole: nextRole,
+    oldJobTitle,
+    newJobTitle: nextJobTitle,
+    oldIsActive,
+    newIsActive: nextIsActive,
+    summary: parts.join(" | "),
+  };
+
+  const existingAudits = loadEmployeeChangeAuditLogs();
+  existingAudits.push(auditEntry);
+  saveEmployeeChangeAuditLogs(existingAudits);
+
+  return {
+    success: true,
+    status: 200,
+    employee: sanitizeUserForClient(target),
+    auditEntry,
+    roleChanged,
+  };
+}
+
+export function listEmailLoginLogsForActor(params: {
+  actorId: string;
+  actorEmail?: string;
+  actorRole: string;
+  actorDbKey: string;
+  requestedCompanyId?: string;
+  scope?: string;
+  emailQuery?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  limit?: number;
+}): {
+  scope: "all" | "company" | "self";
+  logs: EmailLoginLogRecord[];
+  total: number;
+} {
+  const users = loadServerUsers();
+  const userById = new Map(users.map((u) => [u.id, u]));
+  const companyEmails = new Set(
+    users
+      .filter((u) => u.dbKey === params.actorDbKey && u.email)
+      .map((u) => u.email!.trim().toLowerCase())
+  );
+
+  const rawLimit = Number(params.limit) || 100;
+  const maxLimit = Math.min(200, Math.max(1, rawLimit));
+  const emailFilter = (params.emailQuery || "").trim().toLowerCase();
+  const fromMs = params.dateFrom && /^\d{4}-\d{2}-\d{2}$/.test(params.dateFrom)
+    ? Date.parse(`${params.dateFrom}T00:00:00.000Z`)
+    : null;
+  const toMs = params.dateTo && /^\d{4}-\d{2}-\d{2}$/.test(params.dateTo)
+    ? Date.parse(`${params.dateTo}T23:59:59.999Z`)
+    : null;
+
+  const actorEmailNorm = (params.actorEmail || "").trim().toLowerCase();
+  let scope: "all" | "company" | "self" = "self";
+  if (params.actorRole === "developer") {
+    scope = params.scope === "all" ? "all" : "company";
+  } else if (params.actorRole === "admin") {
+    scope = "company";
+  }
+
+  const targetCompanyId =
+    params.actorRole === "developer" && params.requestedCompanyId?.trim()
+      ? params.requestedCompanyId.trim()
+      : params.actorDbKey;
+
+  const allLogs = loadEmailLoginLogs();
+  const filtered = allLogs
+    .filter((entry) => {
+      if (scope === "self") {
+        const matchesUser = Boolean(entry.userId && entry.userId === params.actorId);
+        const matchesEmail = Boolean(actorEmailNorm && entry.email.toLowerCase() === actorEmailNorm);
+        if (!matchesUser && !matchesEmail) return false;
+      } else if (scope === "company") {
+        const inCompany =
+          entry.companyId === targetCompanyId ||
+          (params.actorRole === "admin" && !entry.companyId && companyEmails.has(entry.email.toLowerCase()));
+        if (!inCompany) return false;
+      }
+
+      if (emailFilter && !entry.email.toLowerCase().includes(emailFilter) && !entry.fullName.toLowerCase().includes(emailFilter)) {
+        return false;
+      }
+
+      const ts = Date.parse(entry.timestamp);
+      if (fromMs !== null && Number.isFinite(ts) && ts < fromMs) return false;
+      if (toMs !== null && Number.isFinite(ts) && ts > toMs) return false;
+
+      return true;
+    })
+    .map((entry) => {
+      const liveUser = entry.userId ? userById.get(entry.userId) : undefined;
+      if (!liveUser) return entry;
+      return {
+        ...entry,
+        fullName: liveUser.fullName || entry.fullName,
+        role: liveUser.role || entry.role,
+        jobTitle: (liveUser.jobTitle || "").trim() || getDefaultJobTitle(liveUser.role),
+      };
+    })
+    .reverse();
+
+  return {
+    scope,
+    total: filtered.length,
+    logs: filtered.slice(0, maxLimit),
+  };
 }
 
 export function deleteServerUserByDbKey(dbKey: string): boolean {

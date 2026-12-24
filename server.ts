@@ -606,6 +606,10 @@ import {
   upsertOrFindGoogleUser,
   updateUserRoleByAdmin,
   listUsersForAdmin,
+  listEmployeesForCompany,
+  updateEmployeeByAdmin,
+  recordEmailLoginLog,
+  listEmailLoginLogsForActor,
   bootstrapDefaultAdminAccount,
   needsDefaultDeveloperBootstrap,
   bootstrapDefaultDeveloperAccount,
@@ -1392,6 +1396,18 @@ app.post("/api/auth/login-manual", (req, res) => {
           status: failRes.newlyLocked ? "DISEKAT" : "GAGAL",
           butiran: "invalid_2fa_code",
         });
+        recordEmailLoginLog({
+          companyId: result.user.dbKey || "",
+          userId: result.user.id,
+          email: result.user.email || String(email || username || "").toLowerCase(),
+          fullName: result.user.fullName || result.user.username,
+          jobTitle: (result.user as any).jobTitle || result.user.role,
+          role: result.user.role,
+          status: "GAGAL",
+          method: "manual",
+          reason: failRes.newlyLocked ? "Akaun dikunci sementara (2FA)" : "Kod 2FA tidak sah",
+          ip,
+        });
         if (failRes.newlyLocked) {
           res.setHeader("Retry-After", String(failRes.retryAfterSec));
           res.status(429).json({
@@ -1446,6 +1462,17 @@ app.post("/api/auth/login-manual", (req, res) => {
       status: "BERJAYA",
       butiran: "manual",
     });
+    recordEmailLoginLog({
+      companyId: activeDbKey,
+      userId: result.user.id,
+      email: result.user.email || String(email || username || "").toLowerCase(),
+      fullName: result.user.fullName || result.user.username,
+      jobTitle: (result.user as any).jobTitle || result.user.role,
+      role: result.user.role,
+      status: "BERJAYA",
+      method: "manual",
+      ip,
+    });
 
     res.json({
       success: true,
@@ -1499,6 +1526,18 @@ app.post("/api/auth/session-firebase", async (req, res) => {
         ip,
         status: "DISEKAT",
         butiran: "email_not_verified",
+      });
+      recordEmailLoginLog({
+        companyId: "",
+        userId: payload.uid,
+        email: payload.email || "unknown",
+        fullName: payload.name || "—",
+        jobTitle: "—",
+        role: "—",
+        status: "GAGAL",
+        method: "google",
+        reason: "E-mel belum disahkan",
+        ip,
       });
       res.status(403).json({
         error: "E-mel akaun Google/Firebase belum disahkan.",
@@ -1572,6 +1611,17 @@ app.post("/api/auth/session-firebase", async (req, res) => {
       ip,
       status: "BERJAYA",
       butiran: "google_firebase",
+    });
+    recordEmailLoginLog({
+      companyId: activeDbKey,
+      userId: serverUser.id,
+      email: serverUser.email || payload.email,
+      fullName: serverUser.fullName || serverUser.username,
+      jobTitle: serverUser.jobTitle || role,
+      role,
+      status: "BERJAYA",
+      method: "google",
+      ip,
     });
 
     const isVerifiedDeveloper =
@@ -2408,6 +2458,187 @@ app.post("/api/admin/users/role", async (req, res) => {
     butiran: `target=${String(targetUserId || "").slice(0, 8)}->${newRole}`,
   });
   res.json({ success: true, user: result.user });
+});
+
+// 5a-2. Company Employee Management & Audit Trail (ADMIN / DEVELOPER ONLY)
+app.get("/api/admin/employees", async (req, res) => {
+  if (!checkEndpointRateLimit("admin-employees-list", getClientIp(req), 90)) {
+    res.setHeader("Retry-After", "60");
+    res.status(429).json({ error: "Terlalu banyak permintaan. Sila cuba sebentar lagi." });
+    return;
+  }
+  const actor = await resolveVerifiedActor(req);
+  if (!actor || (actor.role !== "admin" && actor.role !== "developer")) {
+    if (actor) {
+      logSecurityAudit({
+        jenisKejadian: "PERMINTAAN_SEKAT",
+        uid: actor.uid,
+        role: actor.role,
+        ip: getClientIp(req),
+        status: "DISEKAT",
+        butiran: "non_admin_list_employees_blocked",
+      });
+    }
+    res.status(403).json({
+      error: "Akses ditolak: hanya pentadbir (ADMIN) dibenarkan mengurus pekerja syarikat.",
+      code: "ADMIN_ONLY",
+    });
+    return;
+  }
+
+  const emailQuery = typeof req.query?.email === "string" ? req.query.email.slice(0, 128) : "";
+  const requestedCompanyId = typeof req.query?.companyId === "string" ? req.query.companyId.slice(0, 128) : "";
+  const result = listEmployeesForCompany({
+    actorRole: actor.role,
+    actorDbKey: actor.activeDbKey,
+    requestedCompanyId,
+    emailQuery,
+  });
+  res.json(result);
+});
+
+app.patch("/api/admin/employees/:targetUserId", async (req, res) => {
+  if (!checkEndpointRateLimit("admin-employees-update", getClientIp(req), 45)) {
+    res.setHeader("Retry-After", "60");
+    res.status(429).json({ error: "Terlalu banyak permintaan. Sila cuba sebentar lagi." });
+    return;
+  }
+  const actor = await resolveVerifiedActor(req);
+  if (!actor || !verifyCsrfForMutation(req, actor)) {
+    res.status(403).json({ error: DATABASE_ACCESS_DENIED_MESSAGE, code: "FORBIDDEN" });
+    return;
+  }
+
+  if (actor.role !== "admin" && actor.role !== "developer") {
+    logSecurityAudit({
+      jenisKejadian: "PERMINTAAN_SEKAT",
+      uid: actor.uid,
+      role: actor.role,
+      ip: getClientIp(req),
+      status: "DISEKAT",
+      butiran: "non_admin_modify_employee_blocked",
+    });
+    res.status(403).json({
+      error: "Akses ditolak: pengguna bukan ADMIN tidak dibenarkan mengubah jawatan atau status pekerja.",
+      code: "ADMIN_ONLY",
+    });
+    return;
+  }
+
+  const targetUserId = String(req.params?.targetUserId || "").trim().slice(0, 128);
+  const { role, jobTitle, isActive, reauthPassword, reauthIdToken } = req.body || {};
+
+  // Require target ownership / company scope before any privilege/re-auth check
+  const targetRecord = findUserById(targetUserId);
+  if (!targetRecord) {
+    res.status(404).json({ error: "Rekod pekerja tidak ditemui.", code: "NOT_FOUND" });
+    return;
+  }
+  if (actor.role !== "developer" && targetRecord.dbKey !== actor.activeDbKey) {
+    logSecurityAudit({
+      jenisKejadian: "PERMINTAAN_SEKAT",
+      uid: actor.uid,
+      role: actor.role,
+      ip: getClientIp(req),
+      status: "DISEKAT",
+      butiran: "cross_company_employee_update_blocked",
+    });
+    res.status(403).json({
+      error: "Akses ditolak: tidak boleh mengubah pekerja daripada syarikat lain.",
+      code: "COMPANY_ISOLATION_DENIED",
+    });
+    return;
+  }
+
+  // Require recent re-authentication when changing privilege role
+  if (typeof role === "string" && role.trim() && targetRecord.role !== role.trim().toLowerCase()) {
+    const reauthOk = await hasRecentReauth(req, actor, reauthPassword, reauthIdToken);
+    if (!reauthOk) {
+      res.status(403).json({
+        error: "Pengesahan semula kata laluan Admin diperlukan untuk menukar jawatan / peranan pekerja.",
+        code: "REAUTH_REQUIRED",
+      });
+      return;
+    }
+  }
+
+  const actorUser = findUserById(actor.uid);
+  const result = updateEmployeeByAdmin({
+    actorId: actor.uid,
+    actorName: actorUser?.fullName || actor.username,
+    actorEmail: actorUser?.email || actor.email,
+    actorRole: actor.role,
+    actorDbKey: actor.activeDbKey,
+    targetUserId,
+    newRole: typeof role === "string" ? role : undefined,
+    newJobTitle: typeof jobTitle === "string" ? jobTitle : undefined,
+    newIsActive: typeof isActive === "boolean" ? isActive : undefined,
+  });
+
+  if (!result.success) {
+    logSecurityAudit({
+      jenisKejadian: "TUKAR_PERANAN",
+      uid: actor.uid,
+      role: actor.role,
+      ip: getClientIp(req),
+      status: "GAGAL",
+      butiran: `employee_update_failed:${result.code || "err"}`,
+    });
+    res.status(result.status || 400).json({ error: result.error || "Gagal mengemas kini pekerja.", code: result.code });
+    return;
+  }
+
+  if (result.auditEntry) {
+    logSecurityAudit({
+      jenisKejadian: "TUKAR_PERANAN",
+      uid: actor.uid,
+      role: actor.role,
+      ip: getClientIp(req),
+      status: "BERJAYA",
+      butiran: `employee=${targetUserId.slice(0, 8)}:${result.auditEntry.oldRole}->${result.auditEntry.newRole}:active=${result.auditEntry.newIsActive}`,
+    });
+  }
+
+  res.json({
+    success: true,
+    employee: result.employee,
+    auditEntry: result.auditEntry || null,
+  });
+});
+
+// 5a-3. Email Login Access Logs (Row-Level Scoped: Developer / Admin Company / Self)
+app.get("/api/profile/login-logs", async (req, res) => {
+  if (!checkEndpointRateLimit("profile-login-logs", getClientIp(req), 90)) {
+    res.setHeader("Retry-After", "60");
+    res.status(429).json({ error: "Terlalu banyak permintaan. Sila cuba sebentar lagi." });
+    return;
+  }
+  const actor = await resolveVerifiedActor(req);
+  if (!actor) {
+    res.status(401).json({ error: "Sesi tamat tempoh. Sila log masuk semula.", code: "UNAUTHENTICATED" });
+    return;
+  }
+
+  const emailQuery = typeof req.query?.email === "string" ? req.query.email.slice(0, 128) : "";
+  const dateFrom = typeof req.query?.dateFrom === "string" ? req.query.dateFrom.slice(0, 10) : "";
+  const dateTo = typeof req.query?.dateTo === "string" ? req.query.dateTo.slice(0, 10) : "";
+  const scope = typeof req.query?.scope === "string" ? req.query.scope : "company";
+  const requestedCompanyId = typeof req.query?.companyId === "string" ? req.query.companyId.slice(0, 128) : "";
+  const limit = Number(req.query?.limit) || 100;
+
+  const data = listEmailLoginLogsForActor({
+    actorId: actor.uid,
+    actorEmail: actor.email,
+    actorRole: actor.role,
+    actorDbKey: actor.activeDbKey,
+    requestedCompanyId,
+    scope,
+    emailQuery,
+    dateFrom,
+    dateTo,
+    limit,
+  });
+  res.json(data);
 });
 
 // 5b. Active Database Selection, Listing, Inspect, Clone & Registration Endpoints (Server-Authorized)

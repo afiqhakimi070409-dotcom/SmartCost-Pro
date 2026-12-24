@@ -33,7 +33,7 @@ interface DashboardOverviewProps {
   config: KonfigurasiSistem;
   stdSummary: RingkasanKos;
   actSummary: RingkasanKos;
-  onNavigate: (tabId: string) => void;
+  onNavigate: (tabId: string, focusElementId?: string) => void;
   systemLang?: Language;
   bahanMentah?: BahanMentah[];
   buruhLangsung?: BuruhLangsung[];
@@ -118,7 +118,7 @@ export default function DashboardOverview({
         <button
           id="btn-nav-standard"
           onClick={() => onNavigate("standard")}
-          className="group text-left p-4 sm:p-5 bg-white dark:bg-[#132238] border border-slate-200/90 dark:border-slate-800 rounded-[10px] hover:bg-slate-50/80 dark:hover:bg-[#182a44] transition-all focus:outline-hidden cursor-pointer flex flex-col justify-between min-h-[140px]"
+          className="group text-left p-4 sm:p-5 bg-white dark:bg-[#132238] border border-slate-200/90 dark:border-slate-800 rounded-[10px] hover:bg-slate-50/80 dark:hover:bg-[#182a44] transition-all focus:outline-hidden cursor-pointer flex flex-col justify-between min-h-[156px]"
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
@@ -136,6 +136,11 @@ export default function DashboardOverview({
             <span className="text-xs text-slate-400 block mt-0.5">
               {lang === "en" ? `per unit (${unitLabel})` : `seunit (${unitLabel})`}
             </span>
+            <p className="text-[11px] leading-snug text-slate-500 dark:text-slate-400 mt-1">
+              {lang === "en"
+                ? "Variable production cost only (excludes rent and bills)."
+                : "Kos bahan dan buruh sahaja (belum termasuk sewa dan bil)."}
+            </p>
           </div>
           
           <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
@@ -152,8 +157,8 @@ export default function DashboardOverview({
         {/* CARD 2: HARGA JUALAN */}
         <button
           id="btn-nav-sebenar"
-          onClick={() => onNavigate("settings")}
-          className="group text-left p-4 sm:p-5 bg-white dark:bg-[#132238] border border-slate-200/90 dark:border-slate-800 rounded-[10px] hover:bg-slate-50/80 dark:hover:bg-[#182a44] transition-all focus:outline-hidden cursor-pointer flex flex-col justify-between min-h-[140px]"
+          onClick={() => onNavigate("actual", "act-selling-price-input")}
+          className="group text-left p-4 sm:p-5 bg-white dark:bg-[#132238] border border-slate-200/90 dark:border-slate-800 rounded-[10px] hover:bg-slate-50/80 dark:hover:bg-[#182a44] transition-all focus:outline-hidden cursor-pointer flex flex-col justify-between min-h-[156px]"
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
@@ -185,7 +190,7 @@ export default function DashboardOverview({
         <button
           id="btn-nav-bep"
           onClick={() => onNavigate("bep")}
-          className="group text-left p-4 sm:p-5 bg-white dark:bg-[#132238] border border-slate-200/90 dark:border-slate-800 rounded-[10px] hover:bg-slate-50/80 dark:hover:bg-[#182a44] transition-all focus:outline-hidden cursor-pointer flex flex-col justify-between min-h-[140px]"
+          className="group text-left p-4 sm:p-5 bg-white dark:bg-[#132238] border border-slate-200/90 dark:border-slate-800 rounded-[10px] hover:bg-slate-50/80 dark:hover:bg-[#182a44] transition-all focus:outline-hidden cursor-pointer flex flex-col justify-between min-h-[156px]"
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
@@ -212,12 +217,17 @@ export default function DashboardOverview({
             <span className="text-xs text-slate-400 block mt-0.5">
               {f(config.hargaJualanSebenar - actSummary.jumlahKosBerubahSemangkuk)} {lang === "en" ? "/ unit" : "/ unit"}
             </span>
+            <p className="text-[11px] leading-snug text-slate-500 dark:text-slate-400 mt-1">
+              {lang === "en"
+                ? "Amount left after subtracting materials and labour."
+                : "Baki harga jualan selepas tolak kos bahan dan buruh."}
+            </p>
           </div>
           
           <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
             <span>{lang === "en" ? "Target margin:" : "Margin sasaran:"} {marginStd.toFixed(1)}%</span>
             <span className="text-sky-700 dark:text-sky-400 font-medium">
-              {lang === "en" ? "Check BEP →" : "Semak Titik Pulang Modal →"}
+              {lang === "en" ? "Check Break-Even Point →" : "Semak Titik Pulang Modal →"}
             </span>
           </div>
         </button>
@@ -226,7 +236,7 @@ export default function DashboardOverview({
         <button
           id="btn-nav-statement"
           onClick={() => onNavigate("statement")}
-          className="group text-left p-4 sm:p-5 bg-white dark:bg-[#132238] border border-slate-200/90 dark:border-slate-800 rounded-[10px] hover:bg-slate-50/80 dark:hover:bg-[#182a44] transition-all focus:outline-hidden cursor-pointer flex flex-col justify-between min-h-[140px]"
+          className="group text-left p-4 sm:p-5 bg-white dark:bg-[#132238] border border-slate-200/90 dark:border-slate-800 rounded-[10px] hover:bg-slate-50/80 dark:hover:bg-[#182a44] transition-all focus:outline-hidden cursor-pointer flex flex-col justify-between min-h-[156px]"
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-slate-500 dark:text-slate-400">

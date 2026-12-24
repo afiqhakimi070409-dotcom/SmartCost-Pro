@@ -979,7 +979,7 @@ export default function CompanyDatabaseModal({
             </div>
             <p className="text-[11px] text-slate-300 leading-relaxed">
               {lang === "en"
-                ? "Manage individual registered business databases. Authorized Developer accounts can view, rename, archive, or permanently delete any registered business database (active, inactive, idle, or default business DB) with confirmation guardrails. Core system infrastructure and user accounts remain protected."
+                ? "Manage individual registered business databases. Authorized Developer accounts can view, rename, archive, or permanently delete any registered business database (active, inactive, idle, or default business database) with confirmation guardrails. Core system infrastructure and user accounts remain protected."
                 : "Urus pangkalan data perniagaan berasingan. Akaun Pembangun Sistem yang sah dibenarkan melihat, menamakan semula, mengarkib atau memadam sebarang pangkalan data perniagaan (aktif, tidak aktif, terbiar, atau lalai) melalui pengesahan. Infrastruktur teras sistem dan akaun pengguna dilindungi sepenuhnya."}
             </p>
           </div>
@@ -1593,7 +1593,7 @@ export default function CompanyDatabaseModal({
             <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
             <span className="text-[11px] text-slate-600 dark:text-slate-300 font-mono">
               {lang === "en"
-                ? "Protection Status: Core System Infrastructure & User Accounts Protected; Business DBs Managed by Developer"
+                ? "Protection Status: Core System Infrastructure & User Accounts Protected; Business Databases Managed by Developer"
                 : "Status Perlindungan: Infrastruktur Teras Sistem & Akaun Pengguna Dilindungi Sepenuhnya"}
             </span>
           </div>

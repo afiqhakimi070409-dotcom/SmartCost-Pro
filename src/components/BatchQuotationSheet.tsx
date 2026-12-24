@@ -15,6 +15,7 @@ import {
   decMul,
 } from "../utils/costCalculations";
 import { handleInputEnterKey } from "../utils/inputNavigation";
+import { generateFormalPdfReport, PdfReportRow, PdfReportTable } from "../utils/pdfReport";
 import DecimalNumberInput from "./DecimalNumberInput";
 import { 
   Calculator, 
@@ -267,23 +268,187 @@ Enjin Perakaunan Komersial SmartCost`;
     } catch {}
   };
 
-  // Download Bill of Materials as CSV
+  // Download Bill of Materials & Quotation Summary as formal B&W A4 PDF
   const handleDownloadBOM = () => {
-    const headers = lang === "en"
-      ? "Direct Material,Required Quantity,Unit,Unit Price,Total Cost\n"
-      : "Bahan Langsung,Kuantiti Diperlukan,Unit,Harga Seunit,Jumlah Kos\n";
-    const fmtCsvAmt = (n: number) => {
-      const abs = Math.abs(n);
-      return abs > 0.00005 && abs < 0.01 ? roundToPrecision(n, 4).toFixed(4) : roundToPrecision(n, 2).toFixed(2);
-    };
-    const rows = batchBOM.map(b => `"${b.nama}",${b.requiredQty},"${b.unit}",${fmtCsvAmt(b.rate)},${fmtCsvAmt(b.itemCost)}`).join("\n");
-    const csvContent = "data:text/csv;charset=utf-8," + encodeURIComponent(headers + rows);
-    const link = document.createElement("a");
-    link.setAttribute("href", csvContent);
-    link.setAttribute("download", `BOM_Order_${clientName.replace(/[^a-z0-9]/gi, "_")}_${validQty}units.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    const isEn = lang === "en";
+    const totalMaterialCost = batchBOM.reduce((sum, b) => sum + b.itemCost, 0);
+    const totalLaborCost = batchLabor.reduce((sum, l) => sum + l.itemCost, 0);
+
+    const companyAddress = [
+      config.generalSetup?.addressLine1,
+      config.generalSetup?.addressLine2,
+      config.generalSetup?.addressLine3,
+      config.generalSetup?.addressLine4,
+    ].filter(Boolean).join(", ");
+
+    const companySubtitleParts = [
+      config.generalSetup?.businessRegNo
+        ? `${isEn ? "Registration No." : "Nombor Pendaftaran"}: ${config.generalSetup.businessRegNo}`
+        : "",
+      companyAddress,
+    ].filter(Boolean);
+
+    const materialRows: PdfReportRow[] = batchBOM.map((b, idx) => ({
+      kind: "data",
+      cells: [
+        idx + 1,
+        b.nama || "-",
+        b.requiredQty.toFixed(b.requiredQty % 1 === 0 ? 0 : 2),
+        b.unit || "-",
+        f(b.rate),
+        f(b.itemCost),
+      ],
+    }));
+
+    materialRows.push({
+      kind: "total",
+      cells: [
+        "",
+        isEn ? "Total Direct Material Cost" : "Jumlah Kos Bahan Langsung",
+        "",
+        "",
+        "",
+        f(totalMaterialCost),
+      ],
+    });
+
+    const tables: PdfReportTable[] = [
+      {
+        title: isEn ? "1. Required Direct Materials" : "1. Senarai Bahan Langsung Diperlukan",
+        columns: [
+          { header: isEn ? "No." : "Bil.", align: "center", widthWeight: 0.55 },
+          { header: isEn ? "Direct Material" : "Bahan Langsung", align: "left", widthWeight: 2.6 },
+          { header: isEn ? "Required Quantity" : "Kuantiti Diperlukan", align: "right", widthWeight: 1.35 },
+          { header: isEn ? "Unit" : "Unit", align: "center", widthWeight: 0.9 },
+          { header: isEn ? "Unit Price" : "Harga Seunit", align: "right", widthWeight: 1.3 },
+          { header: isEn ? "Total Cost" : "Jumlah Kos", align: "right", widthWeight: 1.35 },
+        ],
+        rows: materialRows,
+      },
+    ];
+
+    if (batchLabor.length > 0) {
+      const laborRows: PdfReportRow[] = batchLabor.map((l, idx) => ({
+        kind: "data",
+        cells: [
+          idx + 1,
+          l.nama || "-",
+          l.requiredHours.toFixed(2),
+          f(l.rate),
+          f(l.itemCost),
+        ],
+      }));
+      laborRows.push({
+        kind: "total",
+        cells: [
+          "",
+          isEn ? "Total Direct Labour Cost" : "Jumlah Kos Buruh Langsung",
+          "",
+          "",
+          f(totalLaborCost),
+        ],
+      });
+      tables.push({
+        title: isEn ? "2. Direct Labour Allocation" : "2. Agihan Buruh Langsung",
+        columns: [
+          { header: isEn ? "No." : "Bil.", align: "center", widthWeight: 0.55 },
+          { header: isEn ? "Labour Task" : "Tugasan Buruh", align: "left", widthWeight: 3.0 },
+          { header: isEn ? "Required Hours" : "Jam Diperlukan", align: "right", widthWeight: 1.4 },
+          { header: isEn ? "Hourly Rate" : "Kadar Sejam", align: "right", widthWeight: 1.4 },
+          { header: isEn ? "Total Cost" : "Jumlah Kos", align: "right", widthWeight: 1.5 },
+        ],
+        rows: laborRows,
+      });
+    }
+
+    const summaryRows: PdfReportRow[] = [
+      {
+        kind: "data" as const,
+        cells: [
+          isEn ? "Recommended Unit Selling Price" : "Harga Jualan Seunit Dicadangkan",
+          f(recommendedUnitPrice),
+        ],
+      },
+      {
+        kind: "data" as const,
+        cells: [
+          isEn ? `Product Subtotal (${validQty} ${unitLabel})` : `Subjumlah Produk (${validQty} ${unitLabel})`,
+          f(subtotalProducts),
+        ],
+      },
+      {
+        kind: "data" as const,
+        cells: [isEn ? "Delivery / Logistics Fee" : "Kos Penghantaran / Logistik", f(deliveryFee)],
+      },
+      {
+        kind: "data" as const,
+        cells: [isEn ? "Custom Event Packaging" : "Pembungkusan Khas Acara", f(customPackagingFee)],
+      },
+      ...(expeditedFee > 0
+        ? [
+            {
+              kind: "data" as const,
+              cells: [isEn ? "Rush Order Surcharge" : "Caj Pesanan Segera", f(expeditedFee)],
+            },
+          ]
+        : []),
+      {
+        kind: "total" as const,
+        cells: [
+          isEn ? "GRAND TOTAL QUOTATION" : "JUMLAH KESELURUHAN SEBUT HARGA",
+          f(grandTotalQuote),
+        ],
+      },
+      {
+        kind: "subtotal" as const,
+        cells: [
+          isEn ? "Estimated Production Cost" : "Anggaran Kos Pengeluaran",
+          f(totalProductionCost),
+        ],
+      },
+      {
+        kind: "subtotal" as const,
+        cells: [
+          isEn ? "Projected Gross Profit" : "Anggaran Untung Kasar",
+          `${f(projectedGrossProfit)} (${effectiveMarginPct.toFixed(1)}%)`,
+        ],
+      },
+    ];
+
+    tables.push({
+      title: isEn
+        ? `${batchLabor.length > 0 ? "3" : "2"}. Quotation Financial Summary`
+        : `${batchLabor.length > 0 ? "3" : "2"}. Ringkasan Kewangan Sebut Harga`,
+      columns: [
+        { header: isEn ? "Item" : "Butiran", align: "left" as const, widthWeight: 3.4 },
+        { header: isEn ? "Amount" : "Jumlah", align: "right" as const, widthWeight: 1.6 },
+      ],
+      rows: summaryRows,
+    });
+
+    generateFormalPdfReport({
+      lang: isEn ? "en" : "ms",
+      companyName: config.namaSyarikat || "SmartCost",
+      companySubtitle: companySubtitleParts.join("  •  "),
+      reportTitle: isEn
+        ? "Bulk Order Materials & Quotation Report"
+        : "Laporan Senarai Bahan & Sebut Harga Pesanan Pukal",
+      reportSubtitle: quotationNotes ? `${isEn ? "Notes:" : "Nota:"} ${quotationNotes}` : undefined,
+      filenamePrefix: isEn
+        ? "bulk-order-quotation"
+        : "laporan-sebut-harga-pesanan",
+      orientation: "portrait",
+      metadata: [
+        { label: isEn ? "Client" : "Pelanggan", value: clientName || "-" },
+        { label: isEn ? "Product" : "Produk", value: config.namaProduk || "-" },
+        { label: isEn ? "Order Quantity" : "Kuantiti Pesanan", value: `${validQty} ${unitLabel}` },
+        { label: isEn ? "Date" : "Tarikh", value: formatLocalizedDate(new Date(), lang) },
+      ],
+      tables,
+      footerNote: isEn
+        ? "Calculated directly from active SmartCost recipe standards and quotation settings."
+        : "Dijana secara terus daripada rekod resipi piawai dan tetapan sebut harga aktif SmartCost.",
+    });
   };
 
   return (
@@ -345,7 +510,7 @@ Enjin Perakaunan Komersial SmartCost`;
             className="px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold border border-slate-200 flex items-center gap-2 transition-all cursor-pointer shadow-2xs"
           >
             <Download className="w-3.5 h-3.5 text-slate-500" />
-            <span>{lang === "en" ? "Export BOM" : "Eksport Resipi"}</span>
+            <span>{lang === "en" ? "Download PDF" : "Muat Turun PDF"}</span>
           </button>
 
           <button

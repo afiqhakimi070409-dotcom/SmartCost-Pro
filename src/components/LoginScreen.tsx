@@ -1391,7 +1391,7 @@ export default function LoginScreen({
                 <div className="p-3 bg-purple-50/80 border border-purple-200 rounded-xl text-purple-900 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <span className="px-2.5 py-1 rounded-lg text-xs font-bold bg-purple-100 text-purple-800 border border-purple-300">
-                      {lang === "en" ? "Admin" : "Pentadbir Sistem (Admin)"}
+                      {lang === "en" ? "System Administrator" : "Pentadbir Sistem"}
                     </span>
                     <span className="text-[11px] text-purple-700 font-medium">
                       ({lang === "en" ? "Full Company Workspace Access" : "Akses Penuh Ruang Kerja Syarikat"})

@@ -298,7 +298,7 @@ export function auditDataPerniagaan({
       item: isEn ? "Standard Target Volume" : "Sasaran Kuantiti Piawai",
       sebab: isEn 
         ? "Standard target volume is 0 or negative, preventing unit cost and break-even calculations." 
-        : "Sasaran kuantiti piawai bernilai 0 atau negatif, menyebabkan pengiraan kos seunit dan BEP tidak dapat dijana.",
+        : "Sasaran kuantiti piawai bernilai 0 atau negatif, menyebabkan pengiraan kos seunit dan Titik Pulang Modal tidak dapat dijana.",
       cadangan: isEn
         ? "Enter a realistic weekly production target (e.g., 500 or 1,000 units)."
         : "Masukkan sasaran kuantiti pengeluaran mingguan yang realistik (cth: 500 atau 1,000 unit).",

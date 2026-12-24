@@ -1125,12 +1125,12 @@ export default function DeveloperConsoleSheet({
           <p className="text-xs text-slate-400 max-w-2xl leading-relaxed">
             {isAdminScoped ? (
               lang === "en"
-                ? `Role simulator (RBAC) and enterprise backup/restore operations for ${currentBusinessName}. Operations are securely isolated.`
-                : `Simulator peranan akses (RBAC) dan pusat sandaran serta pemulihan data khas Admin bagi ${currentBusinessName}.`
+                ? `Role simulator and enterprise backup/restore operations for ${currentBusinessName}. Operations are securely isolated.`
+                : `Simulator kawalan akses mengikut peranan dan pusat sandaran serta pemulihan data khas Pentadbir Sistem bagi ${currentBusinessName}.`
             ) : (
               lang === "en"
-                ? "Dedicated control center for engineers to simulate user roles (RBAC) and manage data backups."
-                : "Ruang khas bagi pentadbir dan jurutera untuk mensimulasikan peranan (RBAC) serta mengurus sandaran data."
+                ? "Dedicated control center for engineers to simulate user roles and manage data backups."
+                : "Ruang khas bagi Pentadbir Sistem dan jurutera untuk mensimulasikan kawalan akses mengikut peranan serta mengurus sandaran data."
             )}
           </p>
         </div>
@@ -1203,7 +1203,7 @@ export default function DeveloperConsoleSheet({
           }`}
         >
           <Sliders className="w-3.5 h-3.5 text-sky-400" />
-          <span>{lang === "en" ? "Role Simulator (RBAC)" : "Simulator Peranan (RBAC)"}</span>
+          <span>{lang === "en" ? "Role Simulator" : "Simulator Kawalan Akses Mengikut Peranan"}</span>
         </button>
 
         <button
@@ -1504,7 +1504,7 @@ export default function DeveloperConsoleSheet({
               <div className="p-2.5 bg-white/90 rounded-lg border border-rose-200/80 text-[11px] font-mono grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                 <div><span className="text-slate-400">{lang === "en" ? "Database:" : "Nama:"}</span> <strong className="text-slate-900 font-sans">{deleteTargetDb.companyName}</strong></div>
                 <div><span className="text-slate-400">Status:</span> <strong className={targetStatusInfo.isActive ? "text-emerald-700" : "text-slate-700"}>{targetStatusInfo.label}</strong></div>
-                <div className="sm:col-span-2 truncate"><span className="text-slate-400">{lang === "en" ? "DB ID:" : "Kunci DB:"}</span> <span className="text-slate-700">{deleteTargetDb.dbKey}</span></div>
+                <div className="sm:col-span-2 truncate"><span className="text-slate-400">{lang === "en" ? "Database Reference:" : "Rujukan Pangkalan Data:"}</span> <span className="text-slate-700">{deleteTargetDb.dbKey}</span></div>
                 <div className="sm:col-span-2"><span className="text-slate-400">{lang === "en" ? "Classification:" : "Klasifikasi:"}</span> <strong className="text-slate-800 font-sans">{isDefaultBusinessDb(deleteTargetDb) ? (lang === "en" ? "Default Business Database" : "Pangkalan Data Perniagaan Lalai") : (lang === "en" ? "Business Database" : "Pangkalan Data Perniagaan")}</strong></div>
                 <div><span className="text-slate-400">{lang === "en" ? "Owner:" : "Pemilik:"}</span> <span className="text-slate-700">{deleteTargetDb.owner}</span></div>
                 <div><span className="text-slate-400">{lang === "en" ? "Products:" : "Produk:"}</span> <span className="text-slate-700">{deleteTargetDb.productCount}</span></div>
@@ -1562,7 +1562,7 @@ export default function DeveloperConsoleSheet({
                       type="text"
                       value={deletePadamInput}
                       onChange={(e) => setDeletePadamInput(e.target.value)}
-                      placeholder={lang === "en" ? "Type 'PADAM' to confirm default DB" : "Taip 'PADAM' untuk sahkan"}
+                      placeholder={lang === "en" ? "Type 'PADAM' to confirm default database" : "Taip 'PADAM' untuk sahkan"}
                       className="flex-1 px-3 py-1.5 bg-white border border-rose-300 focus:border-rose-600 rounded-lg text-xs font-mono font-bold text-slate-900 outline-hidden"
                     />
                   )}
@@ -1718,7 +1718,7 @@ export default function DeveloperConsoleSheet({
               className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all self-start sm:self-auto cursor-pointer border border-slate-200"
             >
               <ShieldCheck className="w-3.5 h-3.5 text-blue-600" />
-              <span>{lang === "en" ? "Open RBAC Matrix" : "Buka Matriks RBAC"}</span>
+              <span>{lang === "en" ? "Open Access Matrix" : "Buka Matriks Hak Akses"}</span>
             </button>
           </div>
 
@@ -2018,7 +2018,7 @@ export default function DeveloperConsoleSheet({
                           <span>
                             {lang === "en"
                               ? `Conflict Warning: ${validationResult.analysis.existingConflictsCount} product(s) overlap with current records.`
-                              : `Amaran Pertindihan: Terdapat ${validationResult.analysis.existingConflictsCount} produk dengan nama/ID yang sama.`}
+                              : `Amaran Pertindihan: Terdapat ${validationResult.analysis.existingConflictsCount} produk dengan nama atau nombor rujukan yang sama.`}
                           </span>
                         </div>
                         <p className="text-amber-800">

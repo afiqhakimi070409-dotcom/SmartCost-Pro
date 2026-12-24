@@ -1794,8 +1794,8 @@ export default function App() {
   const handleUpdateConfig = (newConfig: KonfigurasiSistem) => {
     if (userRole !== "admin" && userRole !== "developer" && !roleDef.canEditSettings) {
       showToast(systemLang === "en"
-        ? "Only System Administrator (Admin) is allowed to modify system configuration or functions!"
-        : "Hanya Pentadbir Sistem (Admin) yang dibenarkan mengubah konfigurasi atau fungsi sistem!", "error");
+        ? "Only System Administrator is allowed to modify system configuration or functions!"
+        : "Hanya Pentadbir Sistem yang dibenarkan mengubah konfigurasi atau fungsi sistem!", "error");
       return;
     }
     const snap = latestStateRef.current;
@@ -2072,8 +2072,8 @@ export default function App() {
   const handleDeleteProduct = (tplId: string) => {
     if (userRole !== "admin" && userRole !== "developer" && !roleDef.canEditSettings) {
       showToast(systemLang === "en" 
-        ? "Only System Administrator (Admin) is allowed to delete product items!" 
-        : "Hanya Pentadbir Sistem (Admin) yang dibenarkan memadam menu produk!", "error");
+        ? "Only System Administrator is allowed to delete product items!" 
+        : "Hanya Pentadbir Sistem yang dibenarkan memadam menu produk!", "error");
       return;
     }
     const snap = latestStateRef.current;
@@ -2184,8 +2184,8 @@ export default function App() {
   const handleAddNewProduct = (name: string) => {
     if (userRole !== "admin" && userRole !== "developer" && !roleDef.canEditSettings) {
       showToast(systemLang === "en"
-        ? "Only System Administrator (Admin) is allowed to add new product items!"
-        : "Hanya Pentadbir Sistem (Admin) yang dibenarkan menambah menu produk baharu!", "error");
+        ? "Only System Administrator is allowed to add new product items!"
+        : "Hanya Pentadbir Sistem yang dibenarkan menambah menu produk baharu!", "error");
       return;
     }
     if (!name.trim()) return;
@@ -2553,7 +2553,7 @@ export default function App() {
                   type="button"
                   onClick={() => setAccessMatrixModalOpen(true)}
                   className="p-1 hover:bg-white/15 text-sky-300 rounded-[6px] transition-colors cursor-pointer"
-                  title={systemLang === "en" ? "View Role-Based Access Control (RBAC) Matrix" : "Lihat Matriks Hak Akses RBAC"}
+                  title={systemLang === "en" ? "View Role-Based Access Control Matrix" : "Lihat Matriks Kawalan Akses Mengikut Peranan"}
                 >
                   <ShieldCheck className="w-3.5 h-3.5" />
                 </button>
@@ -2964,7 +2964,20 @@ export default function App() {
                 config={config}
                 stdSummary={stdSummary}
                 actSummary={actSummary}
-                onNavigate={(tab) => setActiveTab(tab)}
+                onNavigate={(tab, focusElementId) => {
+                  setActiveTab(tab);
+                  if (focusElementId) {
+                    window.setTimeout(() => {
+                      const el = document.getElementById(focusElementId);
+                      if (el) {
+                        el.scrollIntoView({ behavior: "smooth", block: "center" });
+                        if (typeof (el as HTMLElement).focus === "function") {
+                          (el as HTMLElement).focus();
+                        }
+                      }
+                    }, 120);
+                  }
+                }}
                 systemLang={systemLang}
                 bahanMentah={bahanMentah}
                 buruhLangsung={buruhLangsung}

@@ -139,8 +139,8 @@ export default function AccessMatrixModal({
     if (!isAdmin || (roleToAssign === "developer" && currentUserRole !== "developer")) {
       setActionError(
         lang === "en"
-          ? "Only System Administrator (Admin) has authority to reassign roles or access privileges."
-          : "Hanya Pentadbir Sistem (Admin) yang mempunyai kuasa untuk mengubah peranan atau hak akses."
+          ? "Only System Administrator has authority to reassign roles or access privileges."
+          : "Hanya Pentadbir Sistem yang mempunyai kuasa untuk mengubah peranan atau hak akses."
       );
       return;
     }
@@ -233,22 +233,22 @@ export default function AccessMatrixModal({
     setActionError("");
     if (!isAdmin) {
       setActionError(lang === "en"
-        ? "Only System Administrator (Admin) is allowed to modify role functions or permissions."
-        : "Hanya Pentadbir Sistem (Admin) yang dibenarkan mengubah fungsi atau hak akses.");
+        ? "Only System Administrator is allowed to modify role functions or permissions."
+        : "Hanya Pentadbir Sistem yang dibenarkan mengubah fungsi atau hak akses.");
       return;
     }
 
     // Protect Admin and Developer core permissions
     if (roleKey === "admin" && (perm === "canEditSettings" || perm === "canManageDatabase")) {
       setActionError(lang === "en"
-        ? "Administrator (Admin) privileges for Settings and Database Management are protected and cannot be locked."
-        : "Hak akses Pentadbir (Admin) untuk Tetapan dan Pengurusan Pangkalan Data dilindungi dan tidak boleh dikunci.");
+        ? "System Administrator privileges for Settings and Database Management are protected and cannot be locked."
+        : "Hak akses Pentadbir Sistem untuk Tetapan dan Pengurusan Pangkalan Data dilindungi dan tidak boleh dikunci.");
       return;
     }
     if (roleKey === "developer") {
       setActionError(lang === "en"
         ? "System Developer privileges are absolute to maintain system reliability and integrity."
-        : "Hak akses Pembangun Sistem (Developer) adalah mutlak bagi memelihara kestabilan sistem.");
+        : "Hak akses Pembangun Sistem adalah mutlak bagi memelihara kestabilan sistem.");
       return;
     }
 
@@ -311,8 +311,8 @@ export default function AccessMatrixModal({
               <div className="flex items-center gap-2">
                 <h2 className="text-lg font-display font-bold text-white tracking-tight">
                   {lang === "en"
-                    ? "Role-Based Access Control (RBAC) & Security Matrix"
-                    : "Matriks Hak Akses & Keselamatan Sistem (RBAC)"}
+                    ? "Role-Based Access Control & Security Matrix"
+                    : "Matriks Kawalan Akses Mengikut Peranan & Keselamatan Sistem"}
                 </h2>
                 {isAdmin ? (
                   <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-bold">
@@ -327,7 +327,7 @@ export default function AccessMatrixModal({
               <p className="text-xs text-sky-200 mt-0.5">
                 {lang === "en"
                   ? "Organizational role governance. Only Administrator has authority to modify permissions and assign user roles."
-                  : "Kawalan keselamatan berasaskan jawatan mengikut standard organisasi. Hanya Admin yang boleh mengubah fungsi & hak akses."}
+                  : "Kawalan keselamatan berasaskan jawatan mengikut standard organisasi. Hanya Pentadbir Sistem yang boleh mengubah fungsi dan hak akses."}
               </p>
             </div>
           </div>
@@ -383,7 +383,7 @@ export default function AccessMatrixModal({
             ) : (
               <div className="flex items-center gap-2 px-3 py-1.5 bg-slate-800/80 rounded-xl border border-slate-700 text-xs text-slate-400">
                 <Lock className="w-3.5 h-3.5 text-amber-400" />
-                <span>{lang === "en" ? "Permissions managed by Administrator" : "Hak akses ditentukan oleh Admin"}</span>
+                <span>{lang === "en" ? "Permissions managed by System Administrator" : "Hak akses ditentukan oleh Pentadbir Sistem"}</span>
               </div>
             )}
           </div>
@@ -398,8 +398,8 @@ export default function AccessMatrixModal({
                 </p>
                 <p className="text-[11px] text-amber-800 mt-0.5 leading-relaxed">
                   {lang === "en"
-                    ? `You are logged in as ${currentRoleDef.title}. Per corporate security policy, only System Administrator (Admin) has authority to reassign roles or modify permission matrices.`
-                    : `Anda sedang log masuk sebagai ${currentRoleDef.title}. Mengikut polisi keselamatan syarikat, hanya Pentadbir Sistem (Admin) yang mempunyai kuasa untuk mengubah fungsi atau hak akses jawatan dan pengguna.`}
+                    ? `You are logged in as ${currentRoleDef.title}. Per corporate security policy, only System Administrator has authority to reassign roles or modify permission matrices.`
+                    : `Anda sedang log masuk sebagai ${currentRoleDef.title}. Mengikut polisi keselamatan syarikat, hanya Pentadbir Sistem yang mempunyai kuasa untuk mengubah fungsi atau hak akses jawatan dan pengguna.`}
                 </p>
               </div>
             </div>
@@ -412,12 +412,12 @@ export default function AccessMatrixModal({
                 <Sliders className="w-5 h-5 text-[#0b3c7a]" />
                 <div>
                   <h4 className="text-xs font-bold text-slate-800">
-                    {lang === "en" ? "Administrator Controls: Configure Roles & Permissions" : "Kawalan Pentadbir: Ubah Fungsi & Hak Akses"}
+                    {lang === "en" ? "Administrator Controls: Configure Roles & Permissions" : "Kawalan Pentadbir Sistem: Ubah Fungsi & Hak Akses"}
                   </h4>
                   <p className="text-[11px] text-slate-600">
                     {lang === "en"
-                      ? "As Administrator, you can configure allowed actions for each role (e.g., unlocking or locking cost edit, settings, and reporting rights)."
-                      : "Sebagai Admin, anda boleh mengubah fungsi bagi setiap jawatan (cth: membuka atau mengunci akses edit kos, tetapan, laporan)."}
+                      ? "As System Administrator, you can configure allowed actions for each role (for example, unlocking or locking cost edit, settings, and reporting rights)."
+                      : "Sebagai Pentadbir Sistem, anda boleh mengubah fungsi bagi setiap jawatan (contohnya: membuka atau mengunci akses suntingan kos, tetapan, dan laporan)."}
                   </p>
                 </div>
               </div>
@@ -611,7 +611,7 @@ export default function AccessMatrixModal({
                             </span>
                           ) : def.canManageDatabase ? (
                             <span className="inline-flex items-center gap-1 text-purple-700 font-bold text-[10px] bg-purple-100 px-2 py-0.5 rounded-full border border-purple-300">
-                              <CheckCircle2 className="w-3.5 h-3.5 text-purple-600" /> {lang === "en" ? "Allowed (Admin)" : "Boleh (Admin)"}
+                              <CheckCircle2 className="w-3.5 h-3.5 text-purple-600" /> {lang === "en" ? "Allowed (System Administrator)" : "Boleh (Pentadbir Sistem)"}
                             </span>
                           ) : (
                             <span className="inline-flex items-center gap-1 text-slate-400 text-[10px]">
@@ -681,7 +681,7 @@ export default function AccessMatrixModal({
                                 <span>{lang === "en" ? "FREE (ISOLATED SANDBOX)" : "BEBAS (SANDBOX TERASING)"}</span>
                               </span>
                               <span className="text-[9px] text-cyan-700 font-bold mt-0.5">
-                                {lang === "en" ? "Zero Interference with Live DB" : "Sifar Gangguan Pangkalan Data Lain"}
+                                {lang === "en" ? "Zero Interference with Live Database" : "Sifar Gangguan Pangkalan Data Lain"}
                               </span>
                             </div>
                           ) : isRoleAdmin ? (
@@ -691,7 +691,7 @@ export default function AccessMatrixModal({
                                 <span>{lang === "en" ? "Restricted" : "Disekat"}</span>
                               </span>
                               <span className="text-[9px] text-slate-400 mt-0.5">
-                                {lang === "en" ? "Bound to Own Company DB" : "Terikat Pangkalan Data Syarikat Sendiri"}
+                                {lang === "en" ? "Bound to Own Company Database" : "Terikat Pangkalan Data Syarikat Sendiri"}
                               </span>
                             </div>
                           ) : (
@@ -724,7 +724,7 @@ export default function AccessMatrixModal({
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-bold text-white text-xs uppercase tracking-wide">
-                    {lang === "en" ? "Multi-Tenant Data Privacy & Partitioning Principle" : "Prinsip Pengasingan Data & Privasi Organisasi (Multi-Tenant Data Privacy)"}
+                    {lang === "en" ? "Multi-Tenant Data Privacy & Partitioning Principle" : "Prinsip Pengasingan Data & Privasi Organisasi"}
                   </span>
                   <span className="px-2 py-0.5 bg-blue-500/20 text-sky-300 font-mono text-[10px] font-bold rounded-md border border-blue-400/30">
                     {lang === "en" ? "PRIVACY & INTEGRITY ISOLATION" : "ISOLASI PRIVASI & INTEGRITI"}
@@ -733,7 +733,7 @@ export default function AccessMatrixModal({
                 <p className="text-[11px] text-slate-200 leading-relaxed">
                   {lang === "en"
                     ? "Each company partition is isolated from others. Administrators and personnel only manage data within their own business partition to preserve confidential financial integrity."
-                    : "Setiap syarikat dan pengguna terikat secara terasing pada pangkalan data organisasi masing-masing. Pentadbir (Admin) dan kakitangan hanya boleh mengakses dan mengurus maklumat syarikat sendiri bagi memelihara kerahsiaan, privasi, dan integriti data kewangan perniagaan."}
+                    : "Setiap syarikat dan pengguna terikat secara terasing pada pangkalan data organisasi masing-masing. Pentadbir Sistem dan kakitangan hanya boleh mengakses dan mengurus maklumat syarikat sendiri bagi memelihara kerahsiaan, privasi, dan integriti data kewangan perniagaan."}
                 </p>
               </div>
             </div>
@@ -742,7 +742,7 @@ export default function AccessMatrixModal({
               <div className="p-3.5 bg-amber-50 rounded-2xl border border-amber-200/80 text-amber-900 space-y-1">
                 <div className="flex items-center gap-2 text-xs font-bold text-amber-900">
                   <ShieldAlert className="w-4 h-4 text-amber-600" />
-                  <span>{lang === "en" ? "Principle of Least Privilege" : "Asas Akses Minimum (Principle of Least Privilege)"}</span>
+                  <span>{lang === "en" ? "Principle of Least Privilege" : "Asas Akses Minimum"}</span>
                 </div>
                 <p className="text-[11px] text-amber-800 leading-relaxed">
                   {lang === "en"
@@ -754,12 +754,12 @@ export default function AccessMatrixModal({
               <div className="p-3.5 bg-sky-50 rounded-2xl border border-sky-200/80 text-sky-900 space-y-1">
                 <div className="flex items-center gap-2 text-xs font-bold text-sky-900">
                   <ShieldCheck className="w-4 h-4 text-[#0b3c7a]" />
-                  <span>{lang === "en" ? "Administrator Governance" : "Kuasa Pentadbir (Admin Governance)"}</span>
+                  <span>{lang === "en" ? "Administrator Governance" : "Kuasa Pentadbir Sistem"}</span>
                 </div>
                 <p className="text-[11px] text-sky-800 leading-relaxed">
                   {lang === "en"
-                    ? "Only System Administrator (Admin) is authorized to configure role assignments, toggle permissions, or manage databases."
-                    : "Hanya Pentadbir Sistem (Admin) yang dibenarkan melantik peranan, menetapkan had kebenaran fungsi, atau mengasingkan pangkalan data."}
+                    ? "Only System Administrator is authorized to configure role assignments, toggle permissions, or manage databases."
+                    : "Hanya Pentadbir Sistem yang dibenarkan melantik peranan, menetapkan had kebenaran fungsi, atau mengasingkan pangkalan data."}
                 </p>
               </div>
             </div>
@@ -775,8 +775,8 @@ export default function AccessMatrixModal({
                 </h4>
                 <p className="text-[11px] text-slate-500 mt-0.5">
                   {isAdmin
-                    ? (lang === "en" ? "As System Administrator (Admin), you can assign or change roles for each user." : "Sebagai Pentadbir Sistem (Admin), anda boleh melantik dan menukar jawatan serta hak akses bagi setiap pengguna.")
-                    : (lang === "en" ? "Registered user accounts for this business. Access roles are managed by Administrator." : "Senarai pengguna terdaftar dalam syarikat ini. Hak akses hanya boleh diubah oleh Pentadbir Sistem (Admin).")}
+                    ? (lang === "en" ? "As System Administrator, you can assign or change roles for each user." : "Sebagai Pentadbir Sistem, anda boleh melantik dan menukar jawatan serta hak akses bagi setiap pengguna.")
+                    : (lang === "en" ? "Registered user accounts for this business. Access roles are managed by System Administrator." : "Senarai pengguna berdaftar dalam syarikat ini. Hak akses hanya boleh diubah oleh Pentadbir Sistem.")}
                 </p>
               </div>
             </div>
@@ -874,7 +874,7 @@ export default function AccessMatrixModal({
                     type="password"
                     value={reauthPasswordInput}
                     onChange={(e) => setReauthPasswordInput(e.target.value)}
-                    placeholder={lang === "en" ? "Enter current Admin password" : "Masukkan kata laluan Admin semasa"}
+                    placeholder={lang === "en" ? "Enter current System Administrator password" : "Masukkan kata laluan Pentadbir Sistem semasa"}
                     className="flex-1 px-3 py-2 text-xs bg-white border border-amber-300 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0b3c7a]"
                   />
                   <button
@@ -908,8 +908,8 @@ export default function AccessMatrixModal({
         <div className="p-4 bg-slate-50 border-t border-slate-200 flex justify-between items-center shrink-0">
           <p className="text-[11px] text-slate-500">
             {isAdmin 
-              ? (lang === "en" ? "✓ You possess Administrator authority to configure role permissions." : "✓ Anda mempunyai kebenaran Pentadbir untuk mengubah fungsi dan hak akses.")
-              : (lang === "en" ? "🔒 View-Only Mode: Contact System Administrator if role modification is required." : "🔒 Mod Bacaan: Hubungi Pentadbir Sistem (Admin) jika anda memerlukan pertukaran peranan.")}
+              ? (lang === "en" ? "✓ You possess System Administrator authority to configure role permissions." : "✓ Anda mempunyai kebenaran Pentadbir Sistem untuk mengubah fungsi dan hak akses.")
+              : (lang === "en" ? "🔒 View-Only Mode: Contact System Administrator if role modification is required." : "🔒 Mod Bacaan: Hubungi Pentadbir Sistem jika anda memerlukan pertukaran peranan.")}
           </p>
           <button
             type="button"

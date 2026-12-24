@@ -14,6 +14,7 @@ import {
 } from "../types";
 import { getTranslation, formatLocalizedDate, formatLocalizedNumber, formatUnitLabel } from "../utils/i18n";
 import { formatCurrencyRM, roundToPrecision } from "../utils/financialColors";
+import { generateFormalPdfReport } from "../utils/pdfReport";
 import DecimalNumberInput from "./DecimalNumberInput";
 import {
   calculateStoreComparisonAnalysis,
@@ -373,34 +374,46 @@ export const ProcurementSheet: React.FC<ProcurementSheetProps> = ({
     );
   };
 
-  const handleExportCsv = () => {
-    const headers = [
-      "#",
-      isEn ? "Item Description" : "Butiran",
-      isEn ? "Quantity" : "Kuantiti",
-      ...comparisonData.stores.map((s) => `${s.name} (${currency})`),
-      isEn ? "Difference" : "Beza",
-      isEn ? "Cheapest Location" : "Tempat Termurah",
-    ];
-
-    const escapeCsv = (val: string | number) => {
-      const str = String(val ?? "");
-      if (str.includes(",") || str.includes('"') || str.includes("\n")) {
-        return `"${str.replace(/"/g, '""')}"`;
-      }
-      return str;
-    };
-
-    const fmtCsvNum = (val: number) => {
+  const handleExportPdf = () => {
+    const fmtPdfNum = (val: number) => {
       const cleaned = roundToPrecision(val, 6);
       const absVal = Math.abs(cleaned);
       if (absVal > 0.00005 && absVal < 0.01) {
-        return String(roundToPrecision(cleaned, 4));
+        return `${currency} ${roundToPrecision(cleaned, 4).toFixed(4)}`;
       }
-      return roundToPrecision(cleaned, 2).toFixed(2);
+      return `${currency} ${roundToPrecision(cleaned, 2).toFixed(2)}`;
     };
 
-    const rows = analysis.items.map((row, idx) => {
+    const companyAddress = [
+      config.generalSetup?.addressLine1,
+      config.generalSetup?.addressLine2,
+      config.generalSetup?.addressLine3,
+      config.generalSetup?.addressLine4,
+    ].filter(Boolean).join(", ");
+
+    const companySubtitleParts = [
+      config.generalSetup?.businessRegNo
+        ? `${isEn ? "Registration No." : "Nombor Pendaftaran"}: ${config.generalSetup.businessRegNo}`
+        : "",
+      companyAddress,
+    ].filter(Boolean);
+
+    const storeCols = comparisonData.stores.map((s) => ({
+      header: `${s.name} (${currency})`,
+      align: "right" as const,
+      widthWeight: 1.45,
+    }));
+
+    const columns = [
+      { header: isEn ? "No." : "Bil.", align: "center" as const, widthWeight: 0.55 },
+      { header: isEn ? "Item Description" : "Butiran Bahan", align: "left" as const, widthWeight: 2.3 },
+      { header: isEn ? "Quantity" : "Kuantiti", align: "center" as const, widthWeight: 1.15 },
+      ...storeCols,
+      { header: isEn ? "Difference" : "Perbezaan", align: "right" as const, widthWeight: 1.25 },
+      { header: isEn ? "Cheapest Location" : "Tempat Termurah", align: "left" as const, widthWeight: 1.8 },
+    ];
+
+    const dataRows = analysis.items.map((row, idx) => {
       const winnerLabel =
         row.status === "tie"
           ? isEn
@@ -411,66 +424,112 @@ export const ProcurementSheet: React.FC<ProcurementSheetProps> = ({
               .map((id) => comparisonData.stores.find((s) => s.id === id)?.name || "")
               .join(" / ")
           : "-";
-      return [
-        idx + 1,
-        row.item.name || "-",
-        row.item.quantityLabel || "-",
-        ...comparisonData.stores.map((s) => {
-          const c = row.lineCosts[s.id];
-          return c === null ? "" : fmtCsvNum(c);
-        }),
-        fmtCsvNum(row.spreadRM),
-        winnerLabel,
-      ];
+      return {
+        kind: "data" as const,
+        cells: [
+          idx + 1,
+          row.item.name || "-",
+          row.item.quantityLabel || "-",
+          ...comparisonData.stores.map((s) => {
+            const c = row.lineCosts[s.id];
+            return c === null ? "-" : fmtPdfNum(c);
+          }),
+          fmtPdfNum(row.spreadRM),
+          winnerLabel,
+        ],
+      };
     });
 
-    rows.push([
-      "",
-      isEn ? "Items Subtotal" : "Subjumlah Barangan",
-      "",
-      ...analysis.storeSummaries.map((s) => fmtCsvNum(s.itemsSubtotal)),
-      "",
-      "",
-    ]);
-    rows.push([
-      "",
-      isEn ? "Transport / Delivery" : "Kos Pengangkutan / Hantar",
-      "",
-      ...analysis.storeSummaries.map((s) => fmtCsvNum(s.transportCost)),
-      "",
-      "",
-    ]);
-    rows.push([
-      "",
-      isEn ? "GRAND TOTAL" : "JUMLAH KESELURUHAN",
-      "",
-      ...analysis.storeSummaries.map((s) => fmtCsvNum(s.totalWithTransport)),
-      fmtCsvNum(analysis.singleStoreSavingsVsRunnerUpRM),
-      analysis.bestSingleStore?.store.name || "-",
-    ]);
-    rows.push([
-      "",
-      isEn ? "Optimal Mix & Match Total" : "Jumlah Strategi Campuran Optimum",
-      "",
-      fmtCsvNum(analysis.optimalGrandTotal),
-      ...comparisonData.stores.slice(1).map(() => ""),
-      fmtCsvNum(analysis.splitTotalSavingsVsWorstRM),
-      isEn ? "Cheapest Per Item" : "Termurah Setiap Item",
-    ]);
+    const summaryRows = [
+      {
+        kind: "subtotal" as const,
+        cells: [
+          "",
+          isEn ? "Items Subtotal" : "Subjumlah Barangan",
+          "",
+          ...analysis.storeSummaries.map((s) => fmtPdfNum(s.itemsSubtotal)),
+          "",
+          "",
+        ],
+      },
+      {
+        kind: "subtotal" as const,
+        cells: [
+          "",
+          isEn ? "Transport / Delivery Cost" : "Kos Pengangkutan / Penghantaran",
+          "",
+          ...analysis.storeSummaries.map((s) => fmtPdfNum(s.transportCost)),
+          "",
+          "",
+        ],
+      },
+      {
+        kind: "total" as const,
+        cells: [
+          "",
+          isEn ? "GRAND TOTAL" : "JUMLAH KESELURUHAN",
+          "",
+          ...analysis.storeSummaries.map((s) => fmtPdfNum(s.totalWithTransport)),
+          fmtPdfNum(analysis.singleStoreSavingsVsRunnerUpRM),
+          analysis.bestSingleStore?.store.name || "-",
+        ],
+      },
+      {
+        kind: "total" as const,
+        cells: [
+          "",
+          isEn ? "Optimal Mix & Match Total" : "Jumlah Strategi Campuran Optimum",
+          "",
+          fmtPdfNum(analysis.optimalGrandTotal),
+          ...comparisonData.stores.slice(1).map(() => ""),
+          fmtPdfNum(analysis.splitTotalSavingsVsWorstRM),
+          isEn ? "Cheapest Per Item" : "Termurah Setiap Item",
+        ],
+      },
+    ];
 
-    const csvString =
-      "\uFEFF" +
-      [headers, ...rows].map((r) => r.map(escapeCsv).join(",")).join("\r\n");
-
-    const blob = new Blob([csvString], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `SmartCost_Store_Comparison_${new Date().toISOString().slice(0, 10)}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    generateFormalPdfReport({
+      lang: isEn ? "en" : "ms",
+      companyName: config.namaSyarikat || "SmartCost",
+      companySubtitle: companySubtitleParts.join("  •  "),
+      reportTitle: isEn
+        ? "Purchase Location Comparison Report"
+        : "Laporan Perbandingan Tempat Pembelian",
+      reportSubtitle: isEn
+        ? "Full supplier price comparison including delivery cost and optimal purchase strategy."
+        : "Perbandingan harga penuh antara tempat pembelian termasuk kos pengangkutan dan strategi pembelian optimum.",
+      filenamePrefix: isEn
+        ? "purchase-comparison-report"
+        : "laporan-perbandingan-pembelian",
+      orientation: columns.length >= 6 ? "landscape" : "portrait",
+      metadata: [
+        {
+          label: isEn ? "Active Product" : "Produk Aktif",
+          value: config.namaProduk || "-",
+        },
+        {
+          label: isEn ? "Total Items" : "Bilangan Bahan",
+          value: String(analysis.items.length),
+        },
+        {
+          label: isEn ? "Total Locations" : "Bilangan Tempat Pembelian",
+          value: String(comparisonData.stores.length),
+        },
+        {
+          label: isEn ? "Currency" : "Mata Wang",
+          value: currency,
+        },
+      ],
+      tables: [
+        {
+          columns,
+          rows: [...dataRows, ...summaryRows],
+        },
+      ],
+      footerNote: isEn
+        ? "Figures match the SmartCost Purchase Comparison screen at the time this report was generated."
+        : "Semua angka dan jumlah dalam laporan ini sepadan dengan paparan skrin Perbandingan Tempat Pembelian SmartCost semasa dijana.",
+    });
   };
 
   const buildPrintableComparisonHtml = (autoPrintOnLoad: boolean) => {
@@ -1278,11 +1337,11 @@ export const ProcurementSheet: React.FC<ProcurementSheetProps> = ({
               <div className="flex flex-wrap items-center gap-2 ml-auto">
                 <button
                   type="button"
-                  onClick={handleExportCsv}
+                  onClick={handleExportPdf}
                   className="px-3 py-2 rounded-[8px] bg-white dark:bg-[#101c30] hover:bg-slate-50 dark:hover:bg-[#182a44] text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-[#243a5e] text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[38px]"
                 >
                   <Download className="w-3.5 h-3.5 text-[#0b3c7a] dark:text-sky-400" />
-                  <span>{isEn ? "Download CSV" : "Muat Turun CSV"}</span>
+                  <span>{isEn ? "Download PDF" : "Muat Turun PDF"}</span>
                 </button>
                 <button
                   type="button"

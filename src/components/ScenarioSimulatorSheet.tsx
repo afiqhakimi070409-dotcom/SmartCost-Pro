@@ -563,7 +563,7 @@ Dijana oleh Sistem Pengurusan SmartCost`;
 
                   <tr className="hover:bg-slate-50/50">
                     <td className="py-2.5 px-4 font-sans font-semibold text-slate-800">
-                      {lang === "en" ? "Unit Contribution Margin (CM)" : "Margin Sumbangan Seunit"}
+                      {lang === "en" ? "Unit Contribution Margin" : "Margin Sumbangan Seunit"}
                     </td>
                     <td className="py-2.5 px-3 text-right text-slate-600 tabular-nums">{f(baseCM)}</td>
                     <td className="py-2.5 px-3 text-right font-bold text-blue-700 tabular-nums">{f(simCM)}</td>
@@ -585,7 +585,7 @@ Dijana oleh Sistem Pengurusan SmartCost`;
 
                   <tr className="hover:bg-slate-50/50">
                     <td className="py-2.5 px-4 font-sans font-semibold text-slate-800">
-                      {lang === "en" ? "Break-Even Sales Units (BEP)" : "Titik Pulang Modal (Unit)"}
+                      {lang === "en" ? "Break-Even Sales Units" : "Titik Pulang Modal (Unit)"}
                     </td>
                     <td className="py-2.5 px-3 text-right text-slate-600 tabular-nums">
                       {baseBEP.isAttainable ? fNum(baseBEP.bepMangkuk) : (lang === "en" ? "N/A" : "T/A")}

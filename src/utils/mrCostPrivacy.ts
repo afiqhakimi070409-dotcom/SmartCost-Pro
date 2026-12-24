@@ -244,7 +244,7 @@ export function buildSafeBusinessContextBlock(input: SafeBusinessContextInput): 
         `Actual Quantity: ${input.Q_act} | Actual Selling Price: ${safeCurrency} ${fmtDec(input.P_act)}`,
         `Direct Material/Unit: ${safeCurrency} ${fmtDec(input.dmPerUnitStd)} | Direct Labour/Unit: ${safeCurrency} ${fmtDec(input.dlPerUnitStd)} | Variable Overhead/Unit: ${safeCurrency} ${fmtDec(input.vohPerUnitStd)}`,
         `Variable Cost/Unit: ${safeCurrency} ${fmtDec(input.varCostPerUnitStd)} | Weekly Fixed Cost: ${safeCurrency} ${fmtDec(input.totalFohStd)} | Full Cost/Unit: ${safeCurrency} ${fmtDec(input.fullCostPerUnitStd)}`,
-        `Contribution Margin/Unit: ${safeCurrency} ${fmtDec(input.cmPerUnitStd)} (${input.cmRatioStd.toFixed(1)}%) | BEP: ${input.bepUnitsStd !== null ? Math.ceil(input.bepUnitsStd) : "N/A"} ${safeUnitLabel}${input.bepRevenueStd !== null ? ` (${safeCurrency} ${fmtDec(input.bepRevenueStd)})` : ""}`,
+        `Contribution Margin/Unit: ${safeCurrency} ${fmtDec(input.cmPerUnitStd)} (${input.cmRatioStd.toFixed(1)}%) | Break-Even Point: ${input.bepUnitsStd !== null ? Math.ceil(input.bepUnitsStd) : "N/A"} ${safeUnitLabel}${input.bepRevenueStd !== null ? ` (${safeCurrency} ${fmtDec(input.bepRevenueStd)})` : ""}`,
       ]
     : [
         `<data_perniagaan>`,
@@ -253,7 +253,7 @@ export function buildSafeBusinessContextBlock(input: SafeBusinessContextInput): 
         `Kuantiti Sebenar: ${input.Q_act} | Harga Jualan Sebenar: ${safeCurrency} ${fmtDec(input.P_act)}`,
         `Kos Bahan/Unit: ${safeCurrency} ${fmtDec(input.dmPerUnitStd)} | Kos Buruh/Unit: ${safeCurrency} ${fmtDec(input.dlPerUnitStd)} | Overhed Berubah/Unit: ${safeCurrency} ${fmtDec(input.vohPerUnitStd)}`,
         `Kos Berubah/Unit: ${safeCurrency} ${fmtDec(input.varCostPerUnitStd)} | Kos Tetap Mingguan: ${safeCurrency} ${fmtDec(input.totalFohStd)} | Kos Penuh/Unit: ${safeCurrency} ${fmtDec(input.fullCostPerUnitStd)}`,
-        `Margin Sumbangan/Unit: ${safeCurrency} ${fmtDec(input.cmPerUnitStd)} (${input.cmRatioStd.toFixed(1)}%) | BEP: ${input.bepUnitsStd !== null ? Math.ceil(input.bepUnitsStd) : "T/B"} ${safeUnitLabel}${input.bepRevenueStd !== null ? ` (${safeCurrency} ${fmtDec(input.bepRevenueStd)})` : ""}`,
+        `Margin Sumbangan/Unit: ${safeCurrency} ${fmtDec(input.cmPerUnitStd)} (${input.cmRatioStd.toFixed(1)}%) | Titik Pulang Modal: ${input.bepUnitsStd !== null ? Math.ceil(input.bepUnitsStd) : "T/B"} ${safeUnitLabel}${input.bepRevenueStd !== null ? ` (${safeCurrency} ${fmtDec(input.bepRevenueStd)})` : ""}`,
       ];
 
   // Include margin target prices only when question involves pricing/margin/profit

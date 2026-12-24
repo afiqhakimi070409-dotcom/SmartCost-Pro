@@ -42,7 +42,8 @@ import {
   Sliders,
   X,
   Loader2,
-  Zap
+  Zap,
+  AlertTriangle
 } from "lucide-react";
 import {
   Language,
@@ -731,6 +732,36 @@ export default function StandardSheet({
                     ? `Standard budgeted costs based on standard recipe for ${config.namaProduk} (set Estimated Sales under Fixed Overhead to compute unit fixed cost).`
                     : `Kos piawai yang dianggarkan berdasarkan resipi piawai bagi ${config.namaProduk} (masukkan Anggaran Jualan di bawah Kos Tetap untuk mengira beban tetap seunit).`)}
             </p>
+            <div className="flex flex-wrap items-center gap-1.5 pt-2">
+              {[
+                {
+                  label: lang === "en" ? "Step 1: Fill materials" : "Langkah 1: Isi bahan",
+                  targetId: "std-section-materials",
+                },
+                {
+                  label: lang === "en" ? "Step 2: Fill labour" : "Langkah 2: Isi buruh",
+                  targetId: "std-section-labour",
+                },
+                {
+                  label: lang === "en" ? "Step 3: Check profit" : "Langkah 3: Semak untung",
+                  targetId: "std-section-fixed",
+                },
+              ].map((step, index) => (
+                <React.Fragment key={step.targetId}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const el = document.getElementById(step.targetId);
+                      el?.scrollIntoView({ behavior: "smooth", block: "start" });
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-[#0b3c7a] border border-blue-200/70 text-[11px] font-semibold transition-colors cursor-pointer"
+                  >
+                    {step.label}
+                  </button>
+                  {index < 2 && <span className="text-slate-300 text-xs" aria-hidden="true">→</span>}
+                </React.Fragment>
+              ))}
+            </div>
           </div>
 
           {/* Kad Maklumat Produk Terpilih */}
@@ -777,6 +808,35 @@ export default function StandardSheet({
             </div>
           </div>
         </div>
+
+        {/* Amaran apabila Anggaran Jualan masih kosong */}
+        {estimatedSalesQty <= 0 && (
+          <div className="p-3.5 sm:p-4 rounded-2xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-900">
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <p className="leading-relaxed">
+                {lang === "en"
+                  ? "Estimated Sales is still empty, so fixed cost per unit is currently RM 0.00. Fill in Estimated Sales below to calculate your full unit cost accurately."
+                  : "Anggaran Jualan masih kosong, jadi beban kos tetap seunit buat masa ini ialah RM 0.00. Sila isi Anggaran Jualan di bawah supaya kiraan kos penuh seunit menjadi tepat."}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const input = document.getElementById("std-estimated-sales-input");
+                if (input) {
+                  input.scrollIntoView({ behavior: "smooth", block: "center" });
+                  input.focus();
+                } else {
+                  document.getElementById("std-section-fixed")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                }
+              }}
+              className="px-3 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-semibold whitespace-nowrap transition-colors cursor-pointer shrink-0"
+            >
+              {lang === "en" ? "Fill Estimated Sales →" : "Isi Anggaran Jualan →"}
+            </button>
+          </div>
+        )}
 
         {/* 2. RINGKASAN PECAHAN KOS SEUNIT (COST WATERFALL SUMMARY) */}
         <div>
@@ -833,11 +893,40 @@ export default function StandardSheet({
               </div>
               <div className="pt-2 border-t border-blue-200/60 text-[10px] text-[#0b3c7a] font-mono font-bold">
                 {kosOHBSeunit > 0
-                  ? `${lang === "en" ? "Sum:" : "Hasil:"} 1 + 2 + MOH (${f(kosOHBSeunit)})`
+                  ? `${lang === "en" ? "Sum:" : "Hasil:"} 1 + 2 + ${lang === "en" ? "Manufacturing Overhead" : "Overhed Pengeluaran"} (${f(kosOHBSeunit)})`
                   : `${lang === "en" ? "Sum:" : "Hasil:"} 1 + 2`}
               </div>
             </div>
 
+          </div>
+
+          {/* 1 ayat ringkas kiraan automatik dalam bahasa harian */}
+          <div className="mt-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 text-xs sm:text-[13px] text-slate-700 leading-relaxed">
+            {hargaJualan <= 0 ? (
+              <span>
+                {lang === "en"
+                  ? "Quick summary: Enter a unit Selling Price below to see how much balance remains after variable costs."
+                  : "Ringkasan mudah: Masukkan Harga Jualan seunit di bawah untuk melihat baki wang selepas menolak kos bahan dan buruh."}
+              </span>
+            ) : kosBerubahSeunit <= 0 ? (
+              <span>
+                {lang === "en"
+                  ? `Quick summary: Current selling price is ${f(hargaJualan)} per ${unitLabel}. Add materials and labour below to calculate remaining balance.`
+                  : `Ringkasan mudah: Harga jualan semasa ialah ${f(hargaJualan)} bagi setiap ${unitLabel}. Tambah maklumat bahan dan buruh di bawah untuk mengira baki bersih.`}
+              </span>
+            ) : hargaJualan >= kosBerubahSeunit ? (
+              <span>
+                {lang === "en"
+                  ? `Quick summary: Out of a ${f(hargaJualan)} selling price per ${unitLabel}, ${f(kosBerubahSeunit)} covers ${kosOHBSeunit > 0 ? "materials, labour, and manufacturing overhead" : "materials and labour"}, leaving ${f(marginCarumanSeunit)} toward rent, bills, and profit.`
+                  : `Ringkasan mudah: Daripada harga jualan ${f(hargaJualan)} bagi setiap ${unitLabel}, ${f(kosBerubahSeunit)} digunakan untuk ${kosOHBSeunit > 0 ? "bahan, buruh, dan overhed pengeluaran" : "bahan dan buruh"}, meninggalkan baki ${f(marginCarumanSeunit)} untuk menampung sewa, bil, dan untung.`}
+              </span>
+            ) : (
+              <span className="text-rose-700 font-medium">
+                {lang === "en"
+                  ? `Quick summary: Variable cost (${f(kosBerubahSeunit)}) exceeds the ${f(hargaJualan)} selling price per ${unitLabel} by ${f(Math.abs(marginCarumanSeunit))} before rent and bills.`
+                  : `Ringkasan mudah: Kos ${kosOHBSeunit > 0 ? "bahan, buruh, dan overhed pengeluaran" : "bahan dan buruh"} (${f(kosBerubahSeunit)}) melebihi harga jualan ${f(hargaJualan)} bagi setiap ${unitLabel}, iaitu kekurangan ${f(Math.abs(marginCarumanSeunit))} sebelum menolak sewa dan bil.`}
+              </span>
+            )}
           </div>
         </div>
 
@@ -1134,7 +1223,7 @@ export default function StandardSheet({
       </div>
 
       {/* SECTION 1: BAHAN MENTAH LANGSUNG */}
-      <div className="bg-white rounded-2xl border border-slate-100 shadow-xs overflow-hidden">
+      <div id="std-section-materials" className="bg-white rounded-2xl border border-slate-100 shadow-xs overflow-hidden scroll-mt-20">
         <div className="p-5 border-b border-slate-100 bg-slate-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h3 className="font-display font-bold text-slate-800 flex items-center gap-2">
@@ -1709,7 +1798,7 @@ export default function StandardSheet({
       </div>
 
       {/* SECTION 2: BURUH LANGSUNG */}
-      <div className="bg-white rounded-2xl border border-slate-100 shadow-xs overflow-hidden">
+      <div id="std-section-labour" className="bg-white rounded-2xl border border-slate-100 shadow-xs overflow-hidden scroll-mt-20">
           <div className="p-5 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between">
             <h3 className="font-display font-bold text-slate-800 flex items-center gap-2">
               <HardHat className="w-5 h-5 text-[#0b3c7a]" />
@@ -2285,7 +2374,7 @@ export default function StandardSheet({
           <div>
             <h3 className="font-display font-bold text-slate-800 flex items-center gap-2">
               <Zap className="w-5 h-5 text-[#0b3c7a]" />
-              <span>{lang === "en" ? "Manufacturing Overhead (MOH)" : "Overhed Pengeluaran (MOH)"}</span>
+              <span>{lang === "en" ? "Manufacturing Overhead" : "Overhed Pengeluaran"}</span>
             </h3>
             <p className="text-xs text-slate-500 font-mono mt-0.5">
               {lang === "en"
@@ -2295,7 +2384,7 @@ export default function StandardSheet({
           </div>
           <div className="flex items-center gap-2">
             <span className="px-2.5 py-0.5 bg-blue-100 text-blue-800 rounded-full font-mono font-bold text-xs">
-              {lang === "en" ? "Batch MOH:" : "MOH Batch:"} {f(totalOHB)}
+              {lang === "en" ? "Batch Overhead:" : "Overhed Kelompok:"} {f(totalOHB)}
             </span>
             <span className="px-2.5 py-0.5 bg-slate-100 text-slate-700 rounded-full font-mono font-semibold text-xs">
               {f(kosOHBSeunit)} / {batchUnit}
@@ -2477,7 +2566,7 @@ export default function StandardSheet({
       </div>
 
       {/* SECTION 3: KOS TETAP MINGGUAN */}
-      <div className="bg-white rounded-2xl border border-slate-100 shadow-xs overflow-hidden">
+      <div id="std-section-fixed" className="bg-white rounded-2xl border border-slate-100 shadow-xs overflow-hidden scroll-mt-20">
         <div className="p-5 border-b border-slate-100 bg-slate-50/50 flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-display font-bold text-slate-800 flex items-center gap-2">
             <Building className="w-5 h-5 text-[#0b3c7a]" />
