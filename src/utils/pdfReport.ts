@@ -60,6 +60,24 @@ function slugifyPart(input: string): string {
     .slice(0, 48) || "syarikat";
 }
 
+function sanitizePdfCellText(raw: string | number | null | undefined): string {
+  if (raw === null || raw === undefined) return "";
+  if (typeof raw === "number") {
+    if (!Number.isFinite(raw)) return "-";
+    return Object.is(raw, -0) ? "0" : String(raw);
+  }
+  const str = String(raw);
+  if (!str) return "";
+  if (/^(?:nan|infinity|-infinity|undefined|null)$/i.test(str.trim())) {
+    return "-";
+  }
+  return str
+    .replace(/\b(?:NaN|Infinity|-Infinity|undefined)\b/g, "-")
+    .replace(/(^|[\s(])-0(\.0+)\b/g, "$10$2")
+    .replace(/([A-Za-z]+)\s*-0(\.0+)\b/g, "$1 0$2")
+    .replace(/-\s*([A-Za-z]+)\s+0(\.0+)\b/g, "$1 0$2");
+}
+
 function formatIsoDateLocal(date: Date): string {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, "0");
@@ -214,7 +232,7 @@ export function generateFormalPdfReport(options: PdfReportOptions): void {
       doc.setFont("helvetica", "normal");
       doc.setTextColor(0, 0, 0);
       const maxValW = Math.max(10, cellW - lblW - 5);
-      const valText = doc.splitTextToSize(item.value || "-", maxValW)[0] || "-";
+      const valText = doc.splitTextToSize(sanitizePdfCellText(item.value) || "-", maxValW)[0] || "-";
       doc.text(valText, cellX + lblW, cellY);
     });
 
@@ -310,7 +328,7 @@ export function generateFormalPdfReport(options: PdfReportOptions): void {
       const kind: PdfReportRowKind = row.kind || "data";
 
       if (kind === "section") {
-        const secText = String(row.cells[0] ?? "");
+        const secText = sanitizePdfCellText(row.cells[0]);
         const secH = 6.2;
         if (y + secH > usableBottom) {
           startNewPage();
@@ -333,8 +351,8 @@ export function generateFormalPdfReport(options: PdfReportOptions): void {
       doc.setFontSize(bodyFontSize);
 
       const cellLinesList = tbl.columns.map((_, idx) => {
-        const raw = row.cells[idx] ?? "";
-        return doc.splitTextToSize(String(raw), Math.max(8, colWidths[idx] - padX * 2));
+        const raw = sanitizePdfCellText(row.cells[idx]);
+        return doc.splitTextToSize(raw, Math.max(8, colWidths[idx] - padX * 2));
       });
       const maxLines = Math.max(1, ...cellLinesList.map((lines) => lines.length));
       const rowH = maxLines * lineHeight + padY * 2;

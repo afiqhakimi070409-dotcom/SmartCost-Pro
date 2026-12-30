@@ -7,7 +7,7 @@
  * - Minimum 10-character passwords & common-password blacklist
  * - Progressive brute-force lockout (5 failures / 15 min -> 15m / 30m / 60m)
  * - Stateful server session store with 30-minute idle timeout, 12-hour max lifetime & revocation
- * - Lowest-privilege default role ("staf") for new manual & Google accounts
+ * - Manual company registration assigns "admin" strictly for its own new isolated DB (ignores client role); Google accounts default to "staf"
  * - Single-use hashed password reset tokens (30-min TTL)
  * - Developer Sandbox & Alt+D developer authentication backed by server user records
  * - Privacy-safe structured security audit logging
@@ -1597,22 +1597,36 @@ export function authenticateManualLogin(
   return { success: true, status: 200, user: sanitized };
 }
 
-const DEFAULT_DEVELOPER_ALLOWLIST_EMAILS = new Set([
-  "afiqhakimi070409@gmail.com",
-]);
+function getConfiguredDevAdminEmails(): string[] {
+  const raw = [
+    String(process.env.DEV_ADMIN_EMAIL || ""),
+    String(process.env.DEV_ALLOWLIST_EMAILS || ""),
+  ].join(",");
+  return Array.from(
+    new Set(
+      raw
+        .split(/[\s,;]+/)
+        .map((s) => s.trim().toLowerCase())
+        .filter((s) => s.includes("@"))
+    )
+  );
+}
+
+function getConfiguredDevAdminUsername(): string {
+  return String(process.env.DEV_ADMIN_USERNAME || process.env.DEV_USERNAME || "")
+    .trim()
+    .toLowerCase();
+}
 
 /**
  * Checks whether a verified email is permitted for developer access
- * via existing 'developer' server user records or configured developer allowlist.
+ * via configured DEV_ADMIN_EMAIL / DEV_ALLOWLIST_EMAILS env vars or existing 'developer' server user records.
+ * Fails closed (returns false) when no developer email is configured.
  */
 export function isEmailWhitelistedForDeveloper(email?: string | null): boolean {
   const cleanEmail = (email || "").trim().toLowerCase();
   if (!cleanEmail) return false;
-  if (DEFAULT_DEVELOPER_ALLOWLIST_EMAILS.has(cleanEmail)) return true;
-  const envAllow = String(process.env.DEV_ALLOWLIST_EMAILS || "")
-    .split(/[\s,]+/)
-    .map((s) => s.trim().toLowerCase())
-    .filter(Boolean);
+  const envAllow = getConfiguredDevAdminEmails();
   if (envAllow.includes(cleanEmail)) return true;
   const existing = findUserByEmail(cleanEmail);
   return Boolean(existing && existing.role === "developer");
@@ -1703,7 +1717,7 @@ export function bootstrapDefaultDeveloperAccount(params: {
     return { success: false, status: 400, error: strength.error };
   }
 
-  const email = (params.email || "").trim().toLowerCase() || "afiqhakimi070409@gmail.com";
+  const email = (params.email || "").trim().toLowerCase() || getConfiguredDevAdminEmails()[0] || "";
   const { salt, hash } = hashPassword(params.password);
   const nowIso = new Date().toISOString();
 
@@ -1830,14 +1844,16 @@ export function authenticateDeveloperEntry(params: {
     };
   }
 
-  // Verify against DEV_ACCESS_SECRET env var if configured (always overrides local claimed fallback)
+  // Verify against DEV_ACCESS_SECRET env var if configured (fails closed if DEV_ADMIN_USERNAME/DEV_USERNAME is unset)
   const envDevSecret = String(process.env.DEV_ACCESS_SECRET || "").trim();
   if (envDevSecret) {
-    const expectedDevUser = String(process.env.DEV_USERNAME || "afiqhakimi070409").trim().toLowerCase();
+    const expectedDevUser = getConfiguredDevAdminUsername();
+    const envDevEmails = getConfiguredDevAdminEmails();
     const userMatches =
-      cleanUser === expectedDevUser ||
-      cleanUser === "developer" ||
-      (expectedDevUser === "afiqhakimi070409" && cleanUser === "afiqhakimi070409@gmail.com");
+      Boolean(expectedDevUser) &&
+      (cleanUser === expectedDevUser ||
+        cleanUser === "developer" ||
+        envDevEmails.includes(cleanUser));
     if (userMatches) {
       const actualDigest = crypto.createHash("sha256").update(passkey, "utf-8").digest();
       const expectedDigest = crypto.createHash("sha256").update(envDevSecret, "utf-8").digest();
@@ -1853,7 +1869,7 @@ export function authenticateDeveloperEntry(params: {
             fullName: "System Developer",
             companyName: "DEVELOPER SANDBOX",
             role: "developer",
-            email: "afiqhakimi070409@gmail.com",
+            ...(envDevEmails[0] ? { email: envDevEmails[0] } : {}),
             dbKey: DEV_SANDBOX_DB_ID,
           },
         };
@@ -2446,7 +2462,7 @@ export function setOrLinkManualCredentialsForUser(
     companyName: user.companyName,
     ownerId: user.id,
     ownerUsername: user.username,
-    isProtected: user.id === "admin-default" || user.id === "usr_developer_afiq",
+    isProtected: user.id === "admin-default" || user.role === "developer",
   });
 
   if (!options?.deferSessionRotation) {
@@ -3707,8 +3723,8 @@ export function loadServerDatabases(): ServerDatabaseRecord[] {
     {
       databaseId: DEV_SANDBOX_DB_ID,
       companyName: "DEVELOPER SANDBOX",
-      ownerId: "usr_developer_afiq",
-      ownerUsername: "afiqhakimi070409",
+      ownerId: "usr_developer_secret",
+      ownerUsername: getConfiguredDevAdminUsername() || "developer",
       isProtected: true,
       createdAt: new Date().toISOString(),
     },

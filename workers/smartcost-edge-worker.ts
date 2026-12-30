@@ -27,6 +27,9 @@ export interface Env {
   DEV_ACCESS_SECRET?: string;
   DEV_PASSKEY?: string;
   DEV_USERNAME?: string;
+  DEV_ADMIN_USERNAME?: string;
+  DEV_ADMIN_EMAIL?: string;
+  DEV_ALLOWLIST_EMAILS?: string;
 }
 
 interface EdgeSessionPayload {
@@ -47,8 +50,17 @@ interface EdgeSessionPayload {
 const LOGICAL_POOLS = ["server-a", "server-b", "server-c"] as const;
 const SESSION_COOKIE_NAME = "smartcost_session";
 const SESSION_TTL_SEC = 12 * 60 * 60;
-const DEVELOPER_EMAIL_ALLOWLIST = new Set(["afiqhakimi070409@gmail.com"]);
 const VALID_CLIENT_ROLES = new Set(["admin", "kerani", "pengurus", "penyelia", "staf", "auditor"]);
+
+function getEdgeDeveloperEmailAllowlist(env: Env): Set<string> {
+  const raw = [cleanEnvValue(env.DEV_ADMIN_EMAIL), cleanEnvValue(env.DEV_ALLOWLIST_EMAILS)].join(",");
+  return new Set(
+    raw
+      .split(/[\s,;]+/)
+      .map((s) => s.trim().toLowerCase())
+      .filter((s) => s.includes("@"))
+  );
+}
 const FIREBASE_JWKS_URL =
   "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
 
@@ -281,7 +293,7 @@ async function resolveEdgeActor(request: Request, env: Env): Promise<EdgeSession
     const fbUser = await verifyFirebaseIdTokenEdge(fbToken, env);
     if (fbUser) {
       const email = (fbUser.email || "").toLowerCase();
-      const isDev = Boolean(email && fbUser.emailVerified && DEVELOPER_EMAIL_ALLOWLIST.has(email));
+      const isDev = Boolean(email && fbUser.emailVerified && getEdgeDeveloperEmailAllowlist(env).has(email));
       const nowSec = Math.floor(Date.now() / 1000);
       return {
         sid: `fb_${fbUser.uid.slice(0, 12)}`,
@@ -675,14 +687,9 @@ export default {
         }
 
         const email = (verified.email || "").toLowerCase();
-        const isDev = Boolean(email && verified.emailVerified && DEVELOPER_EMAIL_ALLOWLIST.has(email));
+        const isDev = Boolean(email && verified.emailVerified && getEdgeDeveloperEmailAllowlist(env).has(email));
         const role = isDev ? "developer" : "staf";
-        const dbKey =
-          isDev
-            ? "pengekosan_dev_sandbox_db"
-            : typeof body.dbKey === "string" && body.dbKey.trim()
-              ? body.dbKey.trim()
-              : `pengekosan_userdb_${verified.uid}`;
+        const dbKey = isDev ? "pengekosan_dev_sandbox_db" : `pengekosan_userdb_${verified.uid}`;
         const companyName = isDev
           ? "DEVELOPER SANDBOX"
           : typeof body.companyName === "string" && body.companyName.trim()
@@ -873,7 +880,7 @@ export default {
 
       // 4f. Standalone Developer Authentication (Alt+D) & Reauthentication
       // Supports:
-      //  (a) Verified Firebase Google Developer ID Token (RS256 verified against Google JWKS + DEVELOPER_EMAIL_ALLOWLIST)
+      //  (a) Verified Firebase Google Developer ID Token (RS256 verified against Google JWKS + env allowlist)
       //  (b) Cloudflare Worker Encrypted Secret (DEV_ACCESS_SECRET / DEV_PASSKEY + optional DEV_USERNAME)
       if (
         (url.pathname === "/api/auth/session-dev" || url.pathname === "/api/auth/reauthenticate") &&
@@ -894,7 +901,8 @@ export default {
         if (idToken) {
           const verified = await verifyFirebaseIdTokenEdge(idToken, env);
           const email = (verified?.email || "").trim().toLowerCase();
-          if (!verified || !verified.emailVerified || !email || !DEVELOPER_EMAIL_ALLOWLIST.has(email)) {
+          const devAllowlist = getEdgeDeveloperEmailAllowlist(env);
+          if (!verified || !verified.emailVerified || !email || !devAllowlist.has(email)) {
             return jsonResponse(
               {
                 error: "Akaun Google ini tidak dibenarkan untuk akses Pembangun (Developer).",
@@ -911,7 +919,7 @@ export default {
           const sessionPayload: EdgeSessionPayload = {
             sid: `edge_dev_${randomTokenHex(8)}`,
             uid: verified.uid,
-            username: email.split("@")[0] || "afiqhakimi070409",
+            username: email.split("@")[0] || "developer",
             fullName: verified.name || "System Developer",
             role: "developer",
             companyName: "DEVELOPER SANDBOX",
@@ -976,11 +984,15 @@ export default {
         }
 
         if (configuredDevSecret) {
-          const expectedUsername = (cleanEnvValue(env.DEV_USERNAME) || "afiqhakimi070409").toLowerCase();
+          const expectedUsername = (
+            cleanEnvValue(env.DEV_ADMIN_USERNAME) || cleanEnvValue(env.DEV_USERNAME)
+          ).toLowerCase();
+          const devEmailAllow = Array.from(getEdgeDeveloperEmailAllowlist(env));
           const usernameOk =
-            inputUsername === expectedUsername ||
-            inputUsername === "developer" ||
-            (expectedUsername === "afiqhakimi070409" && inputUsername === "afiqhakimi070409@gmail.com");
+            Boolean(expectedUsername) &&
+            (inputUsername === expectedUsername ||
+              inputUsername === "developer" ||
+              devEmailAllow.includes(inputUsername));
           const passkeyOk = await constantTimeTextEqual(inputPasskey, configuredDevSecret);
           if (!usernameOk || !passkeyOk) {
             return jsonResponse(
@@ -1004,7 +1016,7 @@ export default {
             role: "developer",
             companyName: "DEVELOPER SANDBOX",
             dbKey: "pengekosan_dev_sandbox_db",
-            email: "afiqhakimi070409@gmail.com",
+            ...(devEmailAllow[0] ? { email: devEmailAllow[0] } : {}),
             isVerifiedDeveloper: true,
             csrfToken,
             iat: nowSec,

@@ -184,16 +184,49 @@ export function validateBackupContent(
       };
     }
 
+    const isValidNonNegNum = (v: unknown): boolean => {
+      if (v === undefined || v === null || v === "") return true;
+      if (typeof v !== "number" && typeof v !== "string") return false;
+      const n = Number(v);
+      return Number.isFinite(n) && n >= 0;
+    };
+    const badNumErr =
+      effectiveLang === "en"
+        ? `Product #${i + 1} (${tpl.namaProduk}) contains negative or invalid numeric cost/price/quantity values. Existing data was not changed.`
+        : `Produk #${i + 1} (${tpl.namaProduk}) mengandungi nilai kos, harga atau kuantiti negatif atau tidak sah. Data sedia ada tidak diubah.`;
+
+    if (tpl.konfigurasi && typeof tpl.konfigurasi === "object") {
+      const cfg = tpl.konfigurasi as unknown as Record<string, unknown>;
+      const cfgKeys = ["kuantitiPengeluaranPiawai", "kuantitiPengeluaranSebenar", "sasaranKuantitiStandard", "hargaJualanStandard", "kuantitiSebenarDijual", "hargaJualanSebenar"];
+      if (cfgKeys.some((k) => k in cfg && !isValidNonNegNum(cfg[k]))) {
+        return { valid: false, error: badNumErr, warnings: [badNumErr] };
+      }
+    }
+
     if (Array.isArray(tpl.bahanMentah)) {
+      const mKeys = ["stdKuantitiPerUnit", "stdHargaPerUnit", "stdBelianKuantiti", "stdJumlahHarga", "sebenarKuantitiJumlah", "sebenarHargaPerUnit", "sebenarBelianKuantiti", "sebenarJumlahHarga"];
+      if (tpl.bahanMentah.some((m: any) => !m || typeof m !== "object" || mKeys.some((k) => k in m && !isValidNonNegNum(m[k])))) {
+        return { valid: false, error: badNumErr, warnings: [badNumErr] };
+      }
       totalMaterials += tpl.bahanMentah.length;
     }
     if (Array.isArray(tpl.buruhLangsung)) {
+      const lKeys = ["stdJamPerUnit", "stdKadarPerJam", "stdBilanganPekerja", "stdUpahHarian", "stdJamSehari", "stdBilanganHari", "sebenarJamJumlah", "sebenarKadarPerJam", "sebenarBilanganPekerja", "sebenarUpahHarian", "sebenarJamSehari", "sebenarBilanganHari"];
+      if (tpl.buruhLangsung.some((l: any) => !l || typeof l !== "object" || lKeys.some((k) => k in l && !isValidNonNegNum(l[k])))) {
+        return { valid: false, error: badNumErr, warnings: [badNumErr] };
+      }
       totalLabor += tpl.buruhLangsung.length;
     }
     if (Array.isArray(tpl.overheadBerubah)) {
+      if (tpl.overheadBerubah.some((o: any) => !o || typeof o !== "object" || !isValidNonNegNum(o.stdKosPerUnit) || !isValidNonNegNum(o.sebenarKosJumlah))) {
+        return { valid: false, error: badNumErr, warnings: [badNumErr] };
+      }
       totalOverhead += tpl.overheadBerubah.length;
     }
     if (Array.isArray(tpl.overheadTetap)) {
+      if (tpl.overheadTetap.some((o: any) => !o || typeof o !== "object" || !isValidNonNegNum(o.stdKosMingguan) || !isValidNonNegNum(o.sebenarKosJumlah))) {
+        return { valid: false, error: badNumErr, warnings: [badNumErr] };
+      }
       totalOverhead += tpl.overheadTetap.length;
     }
   }

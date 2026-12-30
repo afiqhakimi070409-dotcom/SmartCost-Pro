@@ -675,6 +675,7 @@ export interface CadanganSimulasi {
     untungMingguan: number;
     marginPercent: number;
     bepUnit: number;
+    bepAttainable?: boolean;
   };
   dataSimulasi: {
     hargaJualan: number;
@@ -683,6 +684,7 @@ export interface CadanganSimulasi {
     untungMingguan: number;
     marginPercent: number;
     bepUnit: number;
+    bepAttainable?: boolean;
   };
   perbezaan: {
     bezaUntungMingguan: number;
@@ -733,7 +735,9 @@ export function janaSimulasiBerasingan({
   const kosJumlahAsal = (kosBerubahStd * Q_std) + kosTetapStd;
   const untungAsal = hasilAsal - kosJumlahAsal;
   const marginAsal = P_std > 0 ? ((P_std - kosBerubahStd) / P_std) * 100 : 0;
-  const bepUnitAsal = (P_std - kosBerubahStd) > 0 ? kosTetapStd / (P_std - kosBerubahStd) : 0;
+  const cmAsal = P_std - kosBerubahStd;
+  const bepAttainableAsal = cmAsal > 0.00001;
+  const bepUnitAsal = bepAttainableAsal ? (kosTetapStd > 0 ? kosTetapStd / cmAsal : 0) : 0;
 
   const P_sim = perubahanHargaJualan !== undefined ? perubahanHargaJualan : P_std;
   const Q_sim = perubahanKuantitiJualan !== undefined ? perubahanKuantitiJualan : Q_std;
@@ -746,7 +750,9 @@ export function janaSimulasiBerasingan({
   const kosJumlahSim = (kosBerubahSim * Q_sim) + kosTetapStd;
   const untungSim = hasilSim - kosJumlahSim;
   const marginSim = P_sim > 0 ? ((P_sim - kosBerubahSim) / P_sim) * 100 : 0;
-  const bepUnitSim = (P_sim - kosBerubahSim) > 0 ? kosTetapStd / (P_sim - kosBerubahSim) : 0;
+  const cmSim = P_sim - kosBerubahSim;
+  const bepAttainableSim = cmSim > 0.00001;
+  const bepUnitSim = bepAttainableSim ? (kosTetapStd > 0 ? kosTetapStd / cmSim : 0) : 0;
 
   return {
     id: `sim-${Date.now()}`,
@@ -765,7 +771,8 @@ export function janaSimulasiBerasingan({
       kosTetapMingguan: Number(kosTetapStd.toFixed(2)),
       untungMingguan: Number(untungAsal.toFixed(2)),
       marginPercent: Number(marginAsal.toFixed(1)),
-      bepUnit: Math.ceil(bepUnitAsal),
+      bepUnit: bepAttainableAsal ? Math.ceil(bepUnitAsal) : 0,
+      bepAttainable: bepAttainableAsal,
     },
     dataSimulasi: {
       hargaJualan: P_sim,
@@ -773,12 +780,14 @@ export function janaSimulasiBerasingan({
       kosTetapMingguan: Number(kosTetapStd.toFixed(2)),
       untungMingguan: Number(untungSim.toFixed(2)),
       marginPercent: Number(marginSim.toFixed(1)),
-      bepUnit: Math.ceil(bepUnitSim),
+      bepUnit: bepAttainableSim ? Math.ceil(bepUnitSim) : 0,
+      bepAttainable: bepAttainableSim,
     },
     perbezaan: {
       bezaUntungMingguan: Number((untungSim - untungAsal).toFixed(2)),
       bezaMarginPercent: Number((marginSim - marginAsal).toFixed(1)),
-      bezaBepUnit: Math.ceil(bepUnitSim) - Math.ceil(bepUnitAsal),
+      bezaBepUnit:
+        bepAttainableSim && bepAttainableAsal ? Math.ceil(bepUnitSim) - Math.ceil(bepUnitAsal) : 0,
     },
     cadanganTindakan: [
       untungSim >= untungAsal

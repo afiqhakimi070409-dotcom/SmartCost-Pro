@@ -133,7 +133,7 @@ export default function SalesOverheadPanel({
 
             {/* Standard Cost Inputs */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1">
+              <div className="space-y-1 scroll-mt-28">
                 <label
                   htmlFor={stdQtyInputId}
                   className="text-[10px] font-mono font-bold uppercase text-slate-500 dark:text-slate-400 block"
@@ -150,7 +150,7 @@ export default function SalesOverheadPanel({
                     value={qStd}
                     onChangeValue={(val) => onUpdateSalesConfig?.({ sasaranKuantitiStandard: val })}
                     onKeyDown={(e) => handleInputEnterKey(e)}
-                    className="w-full bg-transparent font-mono font-bold text-slate-900 dark:text-white text-sm text-right outline-hidden tabular-nums"
+                    className="scroll-mt-28 w-full bg-transparent font-mono font-bold text-slate-900 dark:text-white text-sm text-right outline-hidden tabular-nums"
                   />
                   <span className="text-[11px] font-mono font-semibold text-slate-500 dark:text-slate-400 whitespace-nowrap">
                     {unitLabel}/{lang === "en" ? "wk" : "minggu"}

@@ -258,7 +258,7 @@ export async function edgeRegisterManual(params: {
         : "Nama pengguna mestilah 3–64 aksara dan hanya boleh mengandungi huruf, nombor, jarak tunggal, titik (.), garis bawah (_) atau sempang (-).",
     };
   }
-  if (cleanLower === "admin" || cleanLower === "afiqhakimi070409" || cleanLower === "developer") {
+  if (cleanLower === "admin" || cleanLower === "administrator" || cleanLower === "developer" || cleanLower === "root") {
     return {
       success: false,
       status: 400,
@@ -555,7 +555,7 @@ export async function edgeLinkManual(params: {
       error: isEn ? "Invalid username format." : "Format nama pengguna tidak sah.",
     };
   }
-  if (cleanLower === "admin" || cleanLower === "afiqhakimi070409" || cleanLower === "developer") {
+  if (cleanLower === "admin" || cleanLower === "administrator" || cleanLower === "developer" || cleanLower === "root") {
     return {
       success: false,
       status: 400,

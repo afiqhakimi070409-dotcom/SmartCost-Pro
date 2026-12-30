@@ -3221,7 +3221,7 @@ app.post("/api/auth/delete-company-db", async (req, res) => {
           role: "developer",
           ip,
           status: "DISEKAT",
-          butiran: `dbKey=${bodyDbKey || "none"} dbHash=${hashDatabaseIdShort(bodyDbKey)} reason=SESSION_EXPIRED`,
+          butiran: `dbHash=${hashDatabaseIdShort(bodyDbKey)} reason=SESSION_EXPIRED`,
         });
         res.status(401).json({
           error: formatDevReject("SESSION_EXPIRED"),
@@ -3238,7 +3238,7 @@ app.post("/api/auth/delete-company-db", async (req, res) => {
         role: "none",
         ip,
         status: "DISEKAT",
-        butiran: `dbKey=${bodyDbKey || "none"} dbHash=${hashDatabaseIdShort(bodyDbKey)} reason=NOT_DEVELOPER`,
+        butiran: `dbHash=${hashDatabaseIdShort(bodyDbKey)} reason=NOT_DEVELOPER`,
       });
       res.status(403).json({ error: "Padam ditolak oleh pelayan." });
       return;
@@ -3253,7 +3253,7 @@ app.post("/api/auth/delete-company-db", async (req, res) => {
         role: actor.role,
         ip,
         status: "DISEKAT",
-        butiran: `dbKey=${bodyDbKey || "none"} dbHash=${hashDatabaseIdShort(bodyDbKey)} reason=CSRF_FAILED`,
+        butiran: `dbHash=${hashDatabaseIdShort(bodyDbKey)} reason=CSRF_FAILED`,
       });
       if (isDevAuthorized) {
         res.status(403).json({
@@ -4786,7 +4786,8 @@ app.post("/api/admin/backup/import", async (req, res) => {
       mode = "insert_only",
       companyName: rawCompanyName = "SMARTCOST",
     } = req.body;
-    const companyName = sanitizePlainText(rawCompanyName, 128) || "SMARTCOST";
+    const actorDbMeta = actor.activeDbKey ? findServerDatabaseById(actor.activeDbKey) : null;
+    const companyName = sanitizePlainText(actorDbMeta?.companyName || rawCompanyName, 128) || "SMARTCOST";
 
     const sanitized = sanitizeBackupContentPayload(rawBackupContent);
     if (!sanitized.valid || !sanitized.cleaned) {

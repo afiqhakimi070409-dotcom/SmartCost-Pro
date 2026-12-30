@@ -107,12 +107,12 @@ export default function BepSheet({ config, stdSummary, actSummary, systemLang }:
               </div>
             </div>
           ) : (
-            <div className="p-4 bg-rose-50 border border-rose-200 rounded-2xl text-rose-900 space-y-1">
+            <div className="p-4 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-2xl text-rose-900 dark:text-rose-200 space-y-1">
               <div className="flex items-center gap-2 font-bold text-xs">
-                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
                 <span>{lang === "en" ? "Break-Even Point Unattainable" : "Titik Pulang Modal Tidak Dapat Dicapai"}</span>
               </div>
-              <p className="text-[11px] leading-relaxed text-rose-700">{stdBEP.statusMessage}</p>
+              <p className="text-[11px] leading-relaxed text-rose-700 dark:text-rose-300">{stdBEP.statusMessage}</p>
             </div>
           )}
 
@@ -123,25 +123,27 @@ export default function BepSheet({ config, stdSummary, actSummary, systemLang }:
               <span className="font-semibold text-slate-800 font-mono tabular-nums">{f(stdBEP.hargaJualanMangkuk)}</span>
             </div>
             <div className="flex justify-between items-center">
-              <span className="text-slate-500 font-medium">{lang === "en" ? "Variable Cost per Unit (V)" : "Kos Berubah Seunit (B)"}</span>
+              <span className="text-slate-500 font-medium">{lang === "en" ? "Variable Cost per Unit (materials, labour & variable overhead)" : "Kos Berubah Seunit (bahan, buruh & overhed berubah)"}</span>
               <span className="font-semibold text-slate-800 font-mono tabular-nums">{f(stdBEP.kosBerubahMangkuk)}</span>
             </div>
             <div className="flex justify-between items-center pt-2 border-t border-dashed border-slate-200">
-              <span className="text-slate-700 font-bold">{lang === "en" ? "Contribution Margin (P - V)" : "Margin Sumbangan Seunit (A - B)"}</span>
+              <span className="text-slate-700 font-bold">{lang === "en" ? "Contribution Margin per Unit (A − B)" : "Margin Sumbangan Seunit (A − B)"}</span>
               <span className={`font-extrabold font-mono tabular-nums ${stdBEP.marginCarumanMangkuk > 0 ? "text-[#0b3c7a]" : "text-rose-600"}`}>
                 {f(stdBEP.marginCarumanMangkuk)}
               </span>
             </div>
             <div className="flex justify-between items-center">
-              <span className="text-slate-500 font-medium">{lang === "en" ? "Total Weekly Fixed Costs (FC)" : "Jumlah Kos Tetap Mingguan (C)"}</span>
+              <span className="text-slate-500 font-medium">{lang === "en" ? "Total Weekly Fixed Costs (C)" : "Jumlah Kos Tetap Mingguan (C)"}</span>
               <span className="font-semibold text-slate-800 font-mono tabular-nums">{f(stdBEP.kosTetap)}</span>
             </div>
             <div className="flex justify-between items-center pt-2 border-t border-dashed border-slate-200">
               <span className="text-slate-700 font-bold">{t.bep.marginOfSafety}</span>
-              <span className="font-extrabold text-emerald-600 font-mono tabular-nums">
-                {stdBEP.isAttainable 
+              <span className={`font-extrabold font-mono tabular-nums ${stdBEP.isAttainable ? "text-emerald-600" : "text-rose-600"}`}>
+                {stdBEP.isAttainable
                   ? `${stdBEP.marginKeselamatanPeratus.toFixed(1)}% (${fNum(stdBEP.marginKeselamatanUnit)} ${unitLabel})`
-                  : (lang === "en" ? "N/A (Deficit Margin)" : "T/A (Margin Defisit)")}
+                  : stdBEP.status === "zero_margin"
+                    ? (lang === "en" ? "N/A (Zero Margin)" : "T/A (Margin Sifar)")
+                    : (lang === "en" ? "N/A (Negative Margin)" : "T/A (Margin Negatif)")}
               </span>
             </div>
           </div>
@@ -175,12 +177,12 @@ export default function BepSheet({ config, stdSummary, actSummary, systemLang }:
               </div>
             </div>
           ) : (
-            <div className="p-4 bg-rose-50 border border-rose-200 rounded-2xl text-rose-900 space-y-1">
+            <div className="p-4 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-2xl text-rose-900 dark:text-rose-200 space-y-1">
               <div className="flex items-center gap-2 font-bold text-xs">
-                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
                 <span>{lang === "en" ? "Break-Even Point Unattainable" : "Titik Pulang Modal Tidak Dapat Dicapai"}</span>
               </div>
-              <p className="text-[11px] leading-relaxed text-rose-700">{actBEP.statusMessage}</p>
+              <p className="text-[11px] leading-relaxed text-rose-700 dark:text-rose-300">{actBEP.statusMessage}</p>
             </div>
           )}
 
@@ -191,15 +193,15 @@ export default function BepSheet({ config, stdSummary, actSummary, systemLang }:
               <span className="font-semibold text-slate-800 font-mono tabular-nums">{f(actBEP.hargaJualanMangkuk)}</span>
             </div>
             <div className="flex justify-between items-center">
-              <span className="text-slate-500 font-medium">{lang === "en" ? "Variable Cost per Unit (V)" : "Kos Berubah Seunit (B)"}</span>
+              <span className="text-slate-500 font-medium">{lang === "en" ? "Variable Cost per Unit (materials, labour & variable overhead)" : "Kos Berubah Seunit (bahan, buruh & overhed berubah)"}</span>
               <span className="font-semibold text-slate-800 font-mono tabular-nums">{f(actBEP.kosBerubahMangkuk)}</span>
             </div>
             <div className="flex justify-between items-center pt-2 border-t border-dashed border-slate-200">
-              <span className="text-slate-700 font-bold">{lang === "en" ? "Contribution Margin (P - V)" : "Margin Sumbangan Seunit (A - B)"}</span>
+              <span className="text-slate-700 font-bold">{lang === "en" ? "Contribution Margin per Unit (A − B)" : "Margin Sumbangan Seunit (A − B)"}</span>
               <span className={`font-extrabold font-mono tabular-nums ${actBEP.marginCarumanMangkuk > 0 ? "text-emerald-700" : "text-rose-600"}`}>{f(actBEP.marginCarumanMangkuk)}</span>
             </div>
             <div className="flex justify-between items-center">
-              <span className="text-slate-500 font-medium">{lang === "en" ? "Total Weekly Fixed Costs (FC)" : "Jumlah Kos Tetap Mingguan (C)"}</span>
+              <span className="text-slate-500 font-medium">{lang === "en" ? "Total Weekly Fixed Costs (C)" : "Jumlah Kos Tetap Mingguan (C)"}</span>
               <span className="font-semibold text-slate-800 font-mono tabular-nums">{f(actBEP.kosTetap)}</span>
             </div>
             <div className="flex justify-between items-center pt-2 border-t border-dashed border-slate-200">
@@ -218,7 +220,9 @@ export default function BepSheet({ config, stdSummary, actSummary, systemLang }:
               >
                 {actBEP.isAttainable
                   ? `${actBEP.marginKeselamatanPeratus.toFixed(1)}% (${fNum(actBEP.marginKeselamatanUnit)} ${unitLabel})`
-                  : (lang === "en" ? "N/A (Deficit Margin)" : "T/A (Margin Defisit)")}
+                  : actBEP.status === "zero_margin"
+                    ? (lang === "en" ? "N/A (Zero Margin)" : "T/A (Margin Sifar)")
+                    : (lang === "en" ? "N/A (Negative Margin)" : "T/A (Margin Negatif)")}
               </span>
             </div>
           </div>
@@ -241,9 +245,9 @@ export default function BepSheet({ config, stdSummary, actSummary, systemLang }:
               {lang === "en" ? "Contribution Margin = Selling Price - Variable Cost" : "Margin Sumbangan = Harga Jualan - Kos Berubah"}
             </code>
             <p className="mt-1 leading-relaxed">
-              {lang === "en" 
-                ? "The revenue retained from each unit sold after paying direct materials, direct labour, and variable overheads that directly funds weekly fixed rent and utilities."
-                : "Wang hasil jualan yang disumbang untuk membayar overhed / kos tetap dan menjana untung bersih."}
+              {lang === "en"
+                ? "The revenue retained from each unit sold after paying variable costs (materials, labour & variable overhead) that directly covers weekly fixed costs and net profit."
+                : "Baki hasil jualan bagi setiap unit selepas menolak kos berubah (bahan, buruh & overhed berubah) untuk menampung kos tetap mingguan dan menjana untung bersih."}
             </p>
           </div>
           <div className="space-y-1.5 p-4 bg-white rounded-2xl border border-slate-200/60 shadow-2xs">
@@ -311,7 +315,9 @@ export default function BepSheet({ config, stdSummary, actSummary, systemLang }:
                   {fNum(targetUnitsStd)} <span className="text-xs font-normal font-sans text-slate-500 capitalize">{unitLabel}</span>
                 </>
               ) : (
-                <span className="text-rose-600 text-sm">{lang === "en" ? "N/A (Margin ≤ 0)" : "T/A (Margin ≤ 0)"}</span>
+                <span className="text-rose-600 text-sm">
+                  {lang === "en" ? "Unattainable (Margin ≤ 0)" : "Tidak dapat dicapai (Margin ≤ 0)"}
+                </span>
               )}
             </div>
             <span className="text-[11px] font-mono text-slate-500 block tabular-nums">
@@ -331,7 +337,9 @@ export default function BepSheet({ config, stdSummary, actSummary, systemLang }:
                   {fNum(targetUnitsAct)} <span className="text-xs font-normal font-sans text-emerald-700 capitalize">{unitLabel}</span>
                 </>
               ) : (
-                <span className="text-rose-600 text-sm">{lang === "en" ? "N/A (Margin ≤ 0)" : "T/A (Margin ≤ 0)"}</span>
+                <span className="text-rose-600 text-sm">
+                  {lang === "en" ? "Unattainable (Margin ≤ 0)" : "Tidak dapat dicapai (Margin ≤ 0)"}
+                </span>
               )}
             </div>
             <span className="text-[11px] font-mono text-emerald-700 block tabular-nums">

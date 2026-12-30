@@ -68,7 +68,10 @@ export default function BepChart({ config, stdSummary, actSummary, systemLang }:
 
   const hasData = price > 0 || summary.jumlahKosTetapMingguan > 0 || summary.jumlahKosBerubahSemangkuk > 0;
 
-  const safeBepUnits = bepResult.isAttainable ? bepResult.bepMangkuk : 0;
+  const safeBepUnits =
+    bepResult.isAttainable && Number.isFinite(bepResult.bepMangkuk) && bepResult.bepMangkuk > 0
+      ? bepResult.bepMangkuk
+      : 0;
   const maxUnits = Math.max(salesQty * 1.3, safeBepUnits * 1.6, 500);
   const step = Math.ceil(maxUnits / 10);
 
@@ -180,11 +183,7 @@ export default function BepChart({ config, stdSummary, actSummary, systemLang }:
                 {lang === "en" ? "Break-Even Point Unattainable" : "Titik Pulang Modal Tidak Tercapai"}
               </p>
               <p className="text-xs text-amber-800 dark:text-amber-300 mt-1">
-                {bepResult.statusMessage || (
-                  lang === "en"
-                    ? "Selling price does not exceed variable cost per unit. Every unit sold results in a loss."
-                    : "Harga jualan tidak melebihi kos berubah seunit. Margin sumbangan adalah sifar atau negatif."
-                )}
+                {bepResult.statusMessage}
               </p>
             </div>
           </div>

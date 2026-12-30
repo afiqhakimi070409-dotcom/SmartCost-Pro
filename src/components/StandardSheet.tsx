@@ -905,26 +905,26 @@ export default function StandardSheet({
             {hargaJualan <= 0 ? (
               <span>
                 {lang === "en"
-                  ? "Quick summary: Enter a unit Selling Price below to see how much balance remains after variable costs."
-                  : "Ringkasan mudah: Masukkan Harga Jualan seunit di bawah untuk melihat baki wang selepas menolak kos bahan dan buruh."}
+                  ? "Quick summary: Enter a unit Selling Price below to see how much balance remains after variable costs (materials, labour & variable overhead)."
+                  : "Ringkasan mudah: Masukkan Harga Jualan seunit di bawah untuk melihat baki wang selepas menolak kos berubah (bahan, buruh & overhed berubah)."}
               </span>
             ) : kosBerubahSeunit <= 0 ? (
               <span>
                 {lang === "en"
-                  ? `Quick summary: Current selling price is ${f(hargaJualan)} per ${unitLabel}. Add materials and labour below to calculate remaining balance.`
-                  : `Ringkasan mudah: Harga jualan semasa ialah ${f(hargaJualan)} bagi setiap ${unitLabel}. Tambah maklumat bahan dan buruh di bawah untuk mengira baki bersih.`}
+                  ? `Quick summary: Current selling price is ${f(hargaJualan)} per ${unitLabel}. Add materials, labour, and variable overhead below to calculate remaining balance.`
+                  : `Ringkasan mudah: Harga jualan semasa ialah ${f(hargaJualan)} bagi setiap ${unitLabel}. Tambah maklumat bahan, buruh, dan overhed berubah di bawah untuk mengira baki bersih.`}
               </span>
             ) : hargaJualan >= kosBerubahSeunit ? (
               <span>
                 {lang === "en"
-                  ? `Quick summary: Out of a ${f(hargaJualan)} selling price per ${unitLabel}, ${f(kosBerubahSeunit)} covers ${kosOHBSeunit > 0 ? "materials, labour, and manufacturing overhead" : "materials and labour"}, leaving ${f(marginCarumanSeunit)} toward rent, bills, and profit.`
-                  : `Ringkasan mudah: Daripada harga jualan ${f(hargaJualan)} bagi setiap ${unitLabel}, ${f(kosBerubahSeunit)} digunakan untuk ${kosOHBSeunit > 0 ? "bahan, buruh, dan overhed pengeluaran" : "bahan dan buruh"}, meninggalkan baki ${f(marginCarumanSeunit)} untuk menampung sewa, bil, dan untung.`}
+                  ? `Quick summary: Out of a ${f(hargaJualan)} selling price per ${unitLabel}, ${f(kosBerubahSeunit)} covers variable costs (${kosOHBSeunit > 0 ? "materials, labour & variable overhead" : "materials & labour"}), leaving ${f(marginCarumanSeunit)} toward fixed costs and profit.`
+                  : `Ringkasan mudah: Daripada harga jualan ${f(hargaJualan)} bagi setiap ${unitLabel}, ${f(kosBerubahSeunit)} digunakan untuk kos berubah (${kosOHBSeunit > 0 ? "bahan, buruh & overhed berubah" : "bahan & buruh"}), meninggalkan baki ${f(marginCarumanSeunit)} untuk menampung kos tetap dan untung.`}
               </span>
             ) : (
               <span className="text-rose-700 font-medium">
                 {lang === "en"
-                  ? `Quick summary: Variable cost (${f(kosBerubahSeunit)}) exceeds the ${f(hargaJualan)} selling price per ${unitLabel} by ${f(Math.abs(marginCarumanSeunit))} before rent and bills.`
-                  : `Ringkasan mudah: Kos ${kosOHBSeunit > 0 ? "bahan, buruh, dan overhed pengeluaran" : "bahan dan buruh"} (${f(kosBerubahSeunit)}) melebihi harga jualan ${f(hargaJualan)} bagi setiap ${unitLabel}, iaitu kekurangan ${f(Math.abs(marginCarumanSeunit))} sebelum menolak sewa dan bil.`}
+                  ? `Quick summary: Variable cost (${f(kosBerubahSeunit)}) exceeds the ${f(hargaJualan)} selling price per ${unitLabel} by ${f(Math.abs(marginCarumanSeunit))} before fixed costs.`
+                  : `Ringkasan mudah: Kos berubah (${f(kosBerubahSeunit)}) melebihi harga jualan ${f(hargaJualan)} bagi setiap ${unitLabel}, iaitu kekurangan ${f(Math.abs(marginCarumanSeunit))} sebelum menolak kos tetap.`}
               </span>
             )}
           </div>

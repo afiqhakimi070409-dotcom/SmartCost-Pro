@@ -436,6 +436,15 @@ export function stripSensitiveBusinessData(businessData: any): any {
     bankAccount: _ba,
     bankAccountNo: _bno,
     businessRegNo: _ssm,
+    sessionToken: _st,
+    csrfToken: _ct,
+    twoFactorSecretEnc: _tf1,
+    twoFactorPendingSecretEnc: _tf2,
+    id: _id,
+    dbKey: _dbKey,
+    ownerId: _ownerId,
+    auditLog: _auditLog,
+    loginLogs: _loginLogs,
     ...safeConfig
   } = rawConfig;
 

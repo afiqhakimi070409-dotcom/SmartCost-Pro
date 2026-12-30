@@ -16,29 +16,6 @@ import { apiUrl, getFetchCredentialsMode, isEdgeStandaloneResponse, isOriginUnav
 import { auth, signInWithGoogle, formatAuthErrorMessage } from "../firebase";
 import { UserRole } from "../types";
 
-const DEVELOPER_ALLOWLIST_EMAIL = "afiqhakimi070409@gmail.com";
-
-function isVerifiedDeveloperFirebaseUser(fbUser: { email?: string | null; emailVerified?: boolean } | null | undefined): boolean {
-  if (!fbUser || !fbUser.emailVerified) return false;
-  return String(fbUser.email || "").trim().toLowerCase() === DEVELOPER_ALLOWLIST_EMAIL;
-}
-
-function buildStandaloneGoogleDevPayload(fbUser: { uid?: string; email?: string | null; displayName?: string | null }): DeveloperAuthSuccessPayload {
-  const email = String(fbUser?.email || DEVELOPER_ALLOWLIST_EMAIL).trim().toLowerCase();
-  const nowMs = Date.now();
-  return {
-    id: fbUser?.uid || "dev_afiqhakimi070409",
-    username: email.split("@")[0] || "afiqhakimi070409",
-    fullName: fbUser?.displayName || "System Developer",
-    companyName: "DEVELOPER SANDBOX",
-    role: "developer",
-    email,
-    dbKey: "pengekosan_dev_sandbox_db",
-    freshReauthNonce: `edge_reauth_${nowMs.toString(36)}`,
-    reauthExpiresAt: nowMs + 15 * 60 * 1000,
-  };
-}
-
 export interface DeveloperAuthSuccessPayload {
   id?: string;
   username: string;
@@ -248,14 +225,6 @@ export default function DeveloperAuthModal({
           });
           return;
         }
-
-        const canStandaloneFallback =
-          (firstNetErr && isOriginUnavailableError(firstNetErr)) ||
-          (firstResp !== null && isEdgeStandaloneResponse(firstResp.status, firstData));
-        if (canStandaloneFallback && isVerifiedDeveloperFirebaseUser(auth.currentUser)) {
-          onSuccess(buildStandaloneGoogleDevPayload(auth.currentUser));
-          return;
-        }
       }
 
       const googleRes = await signInWithGoogle({ lang: lang === "en" ? "en" : "ms" });
@@ -263,11 +232,11 @@ export default function DeveloperAuthModal({
         return;
       }
 
-      if (!isVerifiedDeveloperFirebaseUser(googleRes.user)) {
+      if (!googleRes.user.emailVerified) {
         setError(
           lang === "en"
-            ? "This Google account is not authorized for Developer access."
-            : "Akaun Google ini tidak dibenarkan untuk akses Pembangun (Developer)."
+            ? "Your Google email must be verified for Developer access."
+            : "E-mel Google anda mesti disahkan untuk akses Pembangun."
         );
         return;
       }
@@ -275,13 +244,17 @@ export default function DeveloperAuthModal({
       const idToken = await googleRes.user.getIdToken(true);
       let resp: Response | null = null;
       let data: any = {};
-      let exchangeErr: unknown = null;
       try {
         const res = await exchangeDeveloperGoogleToken(idToken);
         resp = res.resp;
         data = res.data;
-      } catch (err) {
-        exchangeErr = err;
+      } catch {
+        setError(
+          lang === "en"
+            ? "Unable to reach verification server. Developer access requires server verification."
+            : "Tidak dapat menghubungi pelayan pengesahan. Akses Pembangun memerlukan pengesahan pelayan."
+        );
+        return;
       }
 
       if (resp?.ok && data?.success && data?.user?.role === "developer") {
@@ -300,15 +273,7 @@ export default function DeveloperAuthModal({
         return;
       }
 
-      const shouldGrantStandalone =
-        (exchangeErr && isOriginUnavailableError(exchangeErr)) ||
-        (resp !== null && isEdgeStandaloneResponse(resp.status, data));
-      if (shouldGrantStandalone && isVerifiedDeveloperFirebaseUser(googleRes.user)) {
-        onSuccess(buildStandaloneGoogleDevPayload(googleRes.user));
-        return;
-      }
-
-      console.warn("[DeveloperAuthModal] Google dev verification failed:", { status: resp?.status, code: data?.code, error: data?.error });
+      console.warn("[DeveloperAuthModal] Google dev verification failed:", { status: resp?.status, code: data?.code });
       setError(
         data?.error ||
           (lang === "en"

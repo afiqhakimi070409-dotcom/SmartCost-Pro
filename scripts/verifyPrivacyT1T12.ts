@@ -573,7 +573,7 @@ async function runSuite() {
         headers: {
           "Content-Type": "application/json",
           "x-user-role": "developer",
-          "x-user-email": "afiqhakimi070409@gmail.com",
+          "x-user-email": "dev-spoof@example.test",
         },
         body: JSON.stringify({ dbKey: dbB, companyName: "Kedai Secret B", confirmConfirmation: true }),
       });

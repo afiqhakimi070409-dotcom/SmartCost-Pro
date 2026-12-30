@@ -27,12 +27,10 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
-    // Verified Developer: Only verified developer emails or server/console-managed /developers records
+    // Verified Developer: Strictly server/console-managed /developers/{uid} registry (zero hardcoded personal emails)
     function isDeveloper() {
-      return isSignedIn() && (
-        (request.auth.token.email in ['afiqhakimi070409@gmail.com']) ||
-        exists(/databases/$(database)/documents/developers/$(request.auth.uid))
-      );
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/developers/$(request.auth.uid));
     }
 
     // Entity Validation Helpers

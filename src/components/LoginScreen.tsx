@@ -276,26 +276,16 @@ export default function LoginScreen({
 
     if (shouldFallback) {
       const cleanEmail = (fbUser.email || preferred.email || "").trim().toLowerCase();
-      const isVerifiedDev = Boolean(
-        fbUser.emailVerified && cleanEmail === "afiqhakimi070409@gmail.com"
-      );
-      const safeRole: UserRole = isVerifiedDev
-        ? "developer"
-        : preferred.role && preferred.role !== "developer"
-          ? preferred.role
-          : "staf";
+      const safeRole: UserRole =
+        preferred.role && preferred.role !== "developer" ? preferred.role : "staf";
       const safeUser = {
         id: preferred.id || fbUser.uid,
         username: preferred.username || (cleanEmail ? cleanEmail.split("@")[0] : "user"),
         fullName: preferred.fullName || fbUser.displayName || (cleanEmail ? cleanEmail.split("@")[0] : t.login.fallbackUser),
-        companyName: isVerifiedDev
-          ? "DEVELOPER SANDBOX"
-          : (preferred.companyName || namaSyarikat || "SCHOOL ENTERPRISE"),
+        companyName: preferred.companyName || namaSyarikat || "SCHOOL ENTERPRISE",
         role: safeRole,
         email: cleanEmail || undefined,
-        dbKey: isVerifiedDev
-          ? "pengekosan_dev_sandbox_db"
-          : (preferred.dbKey || `pengekosan_userdb_${fbUser.uid}`),
+        dbKey: preferred.dbKey || `pengekosan_userdb_${fbUser.uid}`,
       };
       await mintEdgeSessionForVerifiedUser(safeUser);
       syncVerifiedUserToLocalStorage(safeUser, safeUser.companyName, safeUser.email);

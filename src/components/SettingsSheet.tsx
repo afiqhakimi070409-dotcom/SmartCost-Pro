@@ -81,7 +81,11 @@ import { syncUserProfileToFirestore } from "../utils/firestoreSync";
 import { apiUrl, getFetchCredentialsMode, isEdgeStandaloneResponse, isOriginUnavailableError } from "../utils/apiBase";
 import { edgeChangePassword, edgeLinkManual } from "../utils/edgeLocalAuth";
 import { validateAndReadImageFile, validateAndReadJsonFile } from "../utils/fileUploadSecurity";
-import { sanitizeConfigForBackup } from "../utils/adminBackup";
+import {
+  sanitizeConfigForBackup,
+  validateBackupContent,
+  BACKUP_SCHEMA_VERSION,
+} from "../utils/adminBackup";
 import { formatCurrencyRM } from "../utils/financialColors";
 import DecimalNumberInput from "./DecimalNumberInput";
 import UserProfileManagementSections from "./UserProfileManagementSections";
@@ -2748,22 +2752,125 @@ export default function SettingsSheet({
                           return;
                         }
                         const parsed = readRes.data as Record<string, unknown> | null;
-                        if (!parsed || typeof parsed !== "object" || (!Array.isArray(parsed.templates) && !parsed.config)) {
+                        const isEnLang = currentLang === "en";
+                        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
                           setSaveError(
-                            currentLang === "en"
-                              ? "Invalid SmartCost JSON backup file."
-                              : "Format fail JSON sandaran SmartCost tidak sah."
+                            isEnLang
+                              ? "Invalid SmartCost JSON backup file. Existing data was not changed."
+                              : "Format fail JSON sandaran SmartCost tidak sah. Data sedia ada tidak diubah."
                           );
                           return;
                         }
+
+                        // Reject unsupported future or malformed schema versions
+                        const meta = parsed.metadata as Record<string, unknown> | undefined;
+                        if (meta && typeof meta === "object" && meta.schemaVersion !== undefined) {
+                          const ver = parseFloat(String(meta.schemaVersion));
+                          const maxVer = parseFloat(String(BACKUP_SCHEMA_VERSION));
+                          if (!Number.isFinite(ver) || ver <= 0 || (Number.isFinite(maxVer) && ver > maxVer)) {
+                            setSaveError(
+                              isEnLang
+                                ? "This JSON backup uses an unsupported schema version. Existing data was not changed."
+                                : "Fail sandaran JSON ini menggunakan versi skema yang tidak disokong. Data sedia ada tidak diubah."
+                            );
+                            return;
+                          }
+                        }
+
+                        const hasTemplates = Array.isArray(parsed.templates);
+                        const hasConfigObj =
+                          parsed.config !== undefined &&
+                          parsed.config !== null &&
+                          typeof parsed.config === "object" &&
+                          !Array.isArray(parsed.config);
+
+                        if (!hasTemplates && !hasConfigObj) {
+                          setSaveError(
+                            isEnLang
+                              ? "Invalid SmartCost JSON backup file (missing product templates or company settings). Existing data was not changed."
+                              : "Format fail JSON sandaran SmartCost tidak sah (templat produk atau tetapan syarikat tidak ditemui). Data sedia ada tidak diubah."
+                          );
+                          return;
+                        }
+
+                        if (hasTemplates || meta) {
+                          const validation = validateBackupContent(
+                            parsed,
+                            templates,
+                            isEnLang ? "en" : "ms"
+                          );
+                          if (!validation.valid) {
+                            setSaveError(
+                              validation.error ||
+                                (isEnLang
+                                  ? "Backup validation failed. Existing data was not changed."
+                                  : "Pengesahan fail sandaran gagal. Data sedia ada tidak diubah.")
+                            );
+                            return;
+                          }
+                        }
+
+                        // Strip any tenant-override, RBAC, user list, or audit log keys
+                        const forbiddenKeys = [
+                          "companyId",
+                          "dbKey",
+                          "ownerId",
+                          "ownerUsername",
+                          "role",
+                          "roles",
+                          "users",
+                          "employees",
+                          "auditLog",
+                          "auditLogs",
+                          "employeeAuditLogs",
+                          "emailLoginLogs",
+                          "loginLogs",
+                          "securityAudit",
+                        ];
+                        for (const fk of forbiddenKeys) {
+                          if (fk in parsed) {
+                            delete parsed[fk];
+                          }
+                        }
+
+                        if (hasConfigObj) {
+                          const rawCfg = parsed.config as Record<string, unknown>;
+                          const numKeys = [
+                            "kuantitiPengeluaranPiawai",
+                            "kuantitiPengeluaranSebenar",
+                            "sasaranKuantitiStandard",
+                            "hargaJualanStandard",
+                            "kuantitiSebenarDijual",
+                            "hargaJualanSebenar",
+                          ];
+                          const hasBadCfgNum = numKeys.some((k) => {
+                            if (!(k in rawCfg) || rawCfg[k] === undefined || rawCfg[k] === null || rawCfg[k] === "") return false;
+                            const n = Number(rawCfg[k]);
+                            return !Number.isFinite(n) || n < 0;
+                          });
+                          if (hasBadCfgNum) {
+                            setSaveError(
+                              isEnLang
+                                ? "Backup settings contain negative or invalid numeric cost/price/quantity values. Existing data was not changed."
+                                : "Tetapan dalam fail sandaran mengandungi nilai kos, harga atau kuantiti negatif atau tidak sah. Data sedia ada tidak diubah."
+                            );
+                            return;
+                          }
+                          const cleanCfg = sanitizeConfigForBackup(rawCfg as unknown as KonfigurasiSistem);
+                          parsed.config = {
+                            ...cleanCfg,
+                            kataLaluanLogMasuk: "",
+                          };
+                        }
+
                         if (onImportCompanyDb) {
                           onImportCompanyDb(parsed as unknown as CompanyDatabaseFile);
                           setCredentialSuccessMsg(
-                            currentLang === "en"
-                              ? "Company data JSON imported and synced cleanly."
-                              : "Data JSON syarikat berjaya diimport dan disegerakkan."
+                            isEnLang
+                              ? "Company data JSON validated, imported, and synced cleanly."
+                              : "Data JSON syarikat berjaya disahkan, diimport dan disegerakkan."
                           );
-                        } else if (onUpdateTemplates && Array.isArray(parsed.templates)) {
+                        } else if (onUpdateTemplates && hasTemplates) {
                           onUpdateTemplates(parsed.templates as TemplatPerniagaan[]);
                         }
                       }}

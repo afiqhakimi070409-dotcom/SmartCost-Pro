@@ -1296,10 +1296,23 @@ export default function MrCostSheet({
                               <div className="bg-white p-2 rounded border border-slate-200">
                                 <div className="text-[10px] text-slate-500">{lang === "en" ? "Break-Even Volume" : "Titik Pulang Modal (Unit)"}</div>
                                 <div className="font-bold text-slate-900">
-                                  {msg.simulationProposal.dataSimulasi.bepUnit} {t.common.unitsDefault}
+                                  {(msg.simulationProposal.dataSimulasi.bepAttainable ??
+                                    msg.simulationProposal.dataSimulasi.hargaJualan >
+                                      msg.simulationProposal.dataSimulasi.kosBerubahSeunit)
+                                    ? `${msg.simulationProposal.dataSimulasi.bepUnit} ${t.common.unitsDefault}`
+                                    : lang === "en"
+                                      ? "Unattainable"
+                                      : "Tidak Tercapai"}
                                 </div>
                                 <div className="text-[10px] text-slate-400">
-                                  {t.mrcostAi.originalPrefix} {msg.simulationProposal.dataAsal.bepUnit} {t.common.unitsDefault}
+                                  {t.mrcostAi.originalPrefix}{" "}
+                                  {(msg.simulationProposal.dataAsal.bepAttainable ??
+                                    msg.simulationProposal.dataAsal.hargaJualan >
+                                      msg.simulationProposal.dataAsal.kosBerubahSeunit)
+                                    ? `${msg.simulationProposal.dataAsal.bepUnit} ${t.common.unitsDefault}`
+                                    : lang === "en"
+                                      ? "Unattainable"
+                                      : "Tidak Tercapai"}
                                 </div>
                               </div>
                             </div>

@@ -625,8 +625,8 @@ export const translations = {
       targetProfitAnalysis: "Target Profit Analysis",
       actualVsTarget: "Actual Sales vs Break-Even Point",
       attainable: "Break-Even Point can be achieved at projected sales volume.",
-      zeroMargin: "Zero contribution margin: Selling price equals variable cost. The business cannot cover fixed costs.",
-      negativeMargin: "Negative contribution margin: Selling price is below variable cost. Each unit sold generates a loss, making break-even impossible.",
+      zeroMargin: "Break-even point cannot be reached because selling price per unit equals variable cost per unit (zero contribution margin). Please raise the selling price or reduce variable costs.",
+      negativeMargin: "Break-even point cannot be reached because selling price per unit does not cover variable cost per unit (negative contribution margin). Please raise the selling price or reduce variable costs.",
     },
     bepChart: {
       title: "Break-Even Point Chart",
@@ -1350,8 +1350,8 @@ export const translations = {
       targetProfitAnalysis: "Analisis Sasaran Untung Bersih",
       actualVsTarget: "Jualan Sebenar berbanding Titik Pulang Modal",
       attainable: "Titik Pulang Modal dapat dicapai dengan kuantiti jualan yang diunjurkan.",
-      zeroMargin: "Margin sumbangan sifar: Harga jualan sama dengan kos berubah. Perniagaan tidak berupaya menampung kos tetap.",
-      negativeMargin: "Margin sumbangan negatif: Harga jualan lebih rendah daripada kos berubah. Setiap jualan menghasilkan kerugian, maka Titik Pulang Modal mustahil dicapai.",
+      zeroMargin: "Titik pulang modal tidak dapat dicapai kerana harga jualan seunit sama dengan kos berubah seunit (margin sumbangan sifar). Sila naikkan harga jualan atau kurangkan kos berubah.",
+      negativeMargin: "Titik pulang modal tidak dapat dicapai kerana harga jualan seunit tidak menampung kos berubah seunit (margin sumbangan negatif). Sila naikkan harga jualan atau kurangkan kos berubah.",
     },
     bepChart: {
       title: "Carta Titik Pulang Modal",

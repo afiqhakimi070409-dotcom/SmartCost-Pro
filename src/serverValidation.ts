@@ -229,7 +229,63 @@ export function sanitizeBackupContentPayload<T>(payload: T): {
 
   const cleanPayload = stripPrototypePollutionKeys(payload) as any;
 
-  // Strip any secret/credential keys inside config or templates recursively
+  // Strip tenant-override, RBAC, user, and audit log keys at root level
+  const FORBIDDEN_ROOT_BACKUP_KEYS = [
+    "companyId",
+    "dbKey",
+    "ownerId",
+    "ownerUsername",
+    "role",
+    "roles",
+    "users",
+    "employees",
+    "auditLog",
+    "auditLogs",
+    "employeeAuditLogs",
+    "emailLoginLogs",
+    "loginLogs",
+    "securityAudit",
+  ];
+  for (const fk of FORBIDDEN_ROOT_BACKUP_KEYS) {
+    if (fk in cleanPayload) {
+      delete cleanPayload[fk];
+    }
+  }
+
+  const checkNonNegField = (val: unknown): boolean => {
+    if (val === undefined || val === null || val === "") return true;
+    if (typeof val !== "number" && typeof val !== "string") return false;
+    const n = Number(val);
+    return Number.isFinite(n) && n >= 0;
+  };
+
+  const hasInvalidNumericInConfig = (cfg: any): boolean => {
+    if (!cfg || typeof cfg !== "object") return false;
+    const numericKeys = [
+      "kuantitiPengeluaranPiawai",
+      "kuantitiPengeluaranSebenar",
+      "sasaranKuantitiStandard",
+      "hargaJualanStandard",
+      "kuantitiSebenarDijual",
+      "hargaJualanSebenar",
+    ];
+    return numericKeys.some((k) => k in cfg && !checkNonNegField(cfg[k]));
+  };
+
+  const hasInvalidNumericInArray = (arr: unknown, keys: string[]): boolean => {
+    if (!Array.isArray(arr)) return false;
+    return arr.some((item: any) => {
+      if (!item || typeof item !== "object") return true;
+      return keys.some((k) => k in item && !checkNonNegField(item[k]));
+    });
+  };
+
+  const materialNumKeys = ["stdKuantitiPerUnit", "stdHargaPerUnit", "stdBelianKuantiti", "stdJumlahHarga", "sebenarKuantitiJumlah", "sebenarHargaPerUnit", "sebenarBelianKuantiti", "sebenarJumlahHarga"];
+  const laborNumKeys = ["stdJamPerUnit", "stdKadarPerJam", "stdBilanganPekerja", "stdUpahHarian", "stdJamSehari", "stdBilanganHari", "sebenarJamJumlah", "sebenarKadarPerJam", "sebenarBilanganPekerja", "sebenarUpahHarian", "sebenarJamSehari", "sebenarBilanganHari"];
+  const ohbNumKeys = ["stdKosPerUnit", "sebenarKosJumlah"];
+  const ohtNumKeys = ["stdKosMingguan", "sebenarKosJumlah"];
+
+  // Strip any secret/credential/tenant/role keys inside config or templates recursively
   const stripSecretsFromConfig = (cfg: any) => {
     if (!cfg || typeof cfg !== "object") return {};
     const {
@@ -241,6 +297,12 @@ export function sanitizeBackupContentPayload<T>(payload: T): {
       csrfToken: _ct,
       twoFactorSecretEnc: _tf1,
       twoFactorPendingSecretEnc: _tf2,
+      role: _role,
+      companyId: _cid,
+      dbKey: _dk,
+      ownerId: _oid,
+      auditLog: _al,
+      loginLogs: _ll,
       ...rest
     } = cfg;
     if (typeof rest.namaSyarikat === "string") {
@@ -256,18 +318,54 @@ export function sanitizeBackupContentPayload<T>(payload: T): {
   };
 
   if (cleanPayload.company?.config) {
+    if (hasInvalidNumericInConfig(cleanPayload.company.config)) {
+      return { valid: false, error: "Fail sandaran mengandungi nilai kos, harga, atau kuantiti negatif/tidak sah." };
+    }
     cleanPayload.company.config = stripSecretsFromConfig(cleanPayload.company.config);
   }
   if (cleanPayload.config) {
+    if (hasInvalidNumericInConfig(cleanPayload.config)) {
+      return { valid: false, error: "Fail sandaran mengandungi nilai kos, harga, atau kuantiti negatif/tidak sah." };
+    }
     cleanPayload.config = stripSecretsFromConfig(cleanPayload.config);
+  }
+  if (
+    hasInvalidNumericInArray(cleanPayload.bahanMentah, materialNumKeys) ||
+    hasInvalidNumericInArray(cleanPayload.buruhLangsung, laborNumKeys) ||
+    hasInvalidNumericInArray(cleanPayload.overheadBerubah, ohbNumKeys) ||
+    hasInvalidNumericInArray(cleanPayload.overheadTetap, ohtNumKeys)
+  ) {
+    return { valid: false, error: "Fail sandaran mengandungi nilai kos atau kuantiti item negatif/tidak sah." };
   }
   if (Array.isArray(cleanPayload.templates)) {
     if (cleanPayload.templates.length > 500) {
       return { valid: false, error: "Bilangan templat melebihi had maksimum 500 per sandaran." };
     }
+    for (const tpl of cleanPayload.templates) {
+      if (!tpl || typeof tpl !== "object") {
+        return { valid: false, error: "Struktur templat produk dalam fail sandaran tidak sah." };
+      }
+      if (
+        hasInvalidNumericInConfig(tpl.konfigurasi) ||
+        hasInvalidNumericInArray(tpl.bahanMentah, materialNumKeys) ||
+        hasInvalidNumericInArray(tpl.buruhLangsung, laborNumKeys) ||
+        hasInvalidNumericInArray(tpl.overheadBerubah, ohbNumKeys) ||
+        hasInvalidNumericInArray(tpl.overheadTetap, ohtNumKeys)
+      ) {
+        return { valid: false, error: "Templat produk mengandungi nilai kos, harga, atau kuantiti negatif/tidak sah." };
+      }
+    }
     cleanPayload.templates = cleanPayload.templates.map((tpl: any) => {
       if (!tpl || typeof tpl !== "object") return tpl;
-      const next = { ...tpl };
+      const {
+        companyId: _cid,
+        dbKey: _dk,
+        ownerId: _oid,
+        role: _role,
+        auditLogs: _al,
+        loginLogs: _ll,
+        ...next
+      } = tpl;
       if (typeof next.namaProduk === "string") {
         next.namaProduk = sanitizePlainText(next.namaProduk, 128);
       }

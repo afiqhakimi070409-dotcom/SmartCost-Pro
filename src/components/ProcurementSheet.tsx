@@ -33,6 +33,7 @@ import {
   YAxis,
 } from "recharts";
 import {
+  AlertTriangle,
   Award,
   Boxes,
   Check,
@@ -376,12 +377,10 @@ export const ProcurementSheet: React.FC<ProcurementSheetProps> = ({
 
   const handleExportPdf = () => {
     const fmtPdfNum = (val: number) => {
-      const cleaned = roundToPrecision(val, 6);
-      const absVal = Math.abs(cleaned);
-      if (absVal > 0.00005 && absVal < 0.01) {
-        return `${currency} ${roundToPrecision(cleaned, 4).toFixed(4)}`;
+      if (typeof val !== "number" || !Number.isFinite(val)) {
+        return `${currency} 0.00`;
       }
-      return `${currency} ${roundToPrecision(cleaned, 2).toFixed(2)}`;
+      return formatCurrencyRM(val, currency);
     };
 
     const companyAddress = [
@@ -946,9 +945,10 @@ export const ProcurementSheet: React.FC<ProcurementSheetProps> = ({
     }));
   };
 
-  const targetBatch = config.sasaranKuantitiStandard || 1000;
-  const unitRequiredPerOutput = selectedMaterial?.stdKuantitiPerUnit || 1;
-  const totalWeeklyMaterialNeeded = roundToPrecision(targetBatch * unitRequiredPerOutput, 6);
+  const rawTargetBatch = Number(config.sasaranKuantitiStandard);
+  const targetBatch = Number.isFinite(rawTargetBatch) && rawTargetBatch > 0 ? rawTargetBatch : 0;
+  const unitRequiredPerOutput = selectedMaterial?.stdKuantitiPerUnit || 0;
+  const totalWeeklyMaterialNeeded = targetBatch > 0 ? roundToPrecision(targetBatch * unitRequiredPerOutput, 6) : 0;
 
   const calculateEffectiveUnitCost = (quote: SupplierQuote) => {
     const basePrice = quote.pricePerUnit;
@@ -2258,6 +2258,28 @@ export const ProcurementSheet: React.FC<ProcurementSheetProps> = ({
               </select>
             </div>
           </section>
+
+          {(bahanMentah.length === 0 || targetBatch <= 0) && (
+            <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/70 text-xs sm:text-sm text-amber-900 dark:text-amber-200 flex items-start gap-2.5">
+              <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                {bahanMentah.length === 0 ? (
+                  <p>
+                    {isEn
+                      ? "No raw materials have been added yet. Add ingredients in Standard Costing first to compare supplier quotations accurately."
+                      : "Tiada bahan mentah direkodkan lagi. Sila tambah bahan pada tab Kos Piawai terlebih dahulu untuk membandingkan sebut harga pembekal dengan tepat."}
+                  </p>
+                ) : null}
+                {targetBatch <= 0 ? (
+                  <p>
+                    {isEn
+                      ? "Weekly sales target is currently 0 or empty. Delivery fee per unit cannot be distributed until you enter a target sales volume above 0 in Standard Costing."
+                      : "Anggaran jualan mingguan kini 0 atau kosong. Kos penghantaran seunit tidak dapat diagihkan sehingga anda mengisi anggaran jualan melebihi 0 pada tab Kos Piawai."}
+                  </p>
+                ) : null}
+              </div>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
             {/* Supplier 1: Current */}

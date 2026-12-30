@@ -31,13 +31,24 @@ import {
   buildSafeBusinessContextBlock,
   validateMrCostOutput,
   getOutputBoundaryReplacementText,
+  stripSensitiveBusinessData,
 } from "../src/utils/mrCostPrivacy.ts";
+import {
+  sanitizeBackupContentPayload,
+} from "../src/serverValidation.ts";
 import {
   hashPassword,
   verifyPassword,
   registerNewManualUser,
   authenticateManualLogin,
   findUserByUsername,
+  findUserByEmail,
+  loadServerUsers,
+  isEmailWhitelistedForDeveloper,
+  listEmployeesForCompany,
+  updateEmployeeByAdmin,
+  updateUserRoleByAdmin,
+  listEmailLoginLogsForActor,
 } from "../src/serverAuth.ts";
 
 let passed = 0;
@@ -446,14 +457,20 @@ const regResult = registerNewManualUser({
   password: "SafePassword888!",
   fullName: "Ahmad Usahawan",
   companyName: "Kerepek Rangup Ent",
-  role: "admin",
+  role: "developer", // Attempted privilege escalation MUST be ignored
   email: "", // Email omitted
 });
 assert(regResult.success === true && Boolean(regResult.user?.id), "Registration without email succeeds with permanent UID");
 assert(regResult.user?.email === undefined || regResult.user?.email === "", "User record explicitly confirms optional email");
-assert(regResult.user?.role === "staf", "Primary registered user safely assigned lowest-privilege 'staf' role");
+assert(regResult.user?.role === "admin", "New manual company founder receives 'admin' strictly for their own isolated workspace");
+assert(regResult.user?.role !== "developer", "Client-supplied 'developer' role escalation is ignored during manual registration");
 assert(
-  Boolean(regResult.user?.dbKey && regResult.user.dbKey.includes("kerepek_rangup_ent")),
+  Boolean(
+    regResult.user?.dbKey &&
+      regResult.user.dbKey.includes("kerepek_rangup_ent") &&
+      regResult.user.dbKey !== "pengekosan_dev_sandbox_db" &&
+      regResult.user.dbKey !== "pengekosan_company_db_sabaidee_siah"
+  ),
   "User allocated dedicated and isolated database scope"
 );
 
@@ -491,15 +508,160 @@ try {
       fs.writeFileSync(lockoutsFile, JSON.stringify(lockouts, null, 2), "utf-8");
     }
   }
+  if (regResult.user?.dbKey) {
+    const companyDbsDir = path.join(dataDir, "company_databases");
+    const safeDbFile = path.join(companyDbsDir, `${regResult.user.dbKey.replace(/[^a-zA-Z0-9_\-]/g, "_")}.json`);
+    if (fs.existsSync(safeDbFile)) {
+      fs.unlinkSync(safeDbFile);
+    }
+  }
 } catch {}
 
-// D. Developer Role Hardening & Database Isolation
-const devLookup = findUserByUsername("afiqhakimi070409");
+// D. Developer Role Hardening & Database Isolation (no hardcoded personal email in test source)
+const configuredTestDevEmail = String(process.env.TEST_DEV_EMAIL || process.env.DEV_ADMIN_EMAIL || "").trim().toLowerCase();
+const devLookup =
+  (configuredTestDevEmail ? findUserByEmail(configuredTestDevEmail) : null) ||
+  loadServerUsers().find((u) => u.role === "developer") ||
+  null;
 assert(devLookup !== null, "Official developer account registered in server auth store");
 if (devLookup) {
   assert(devLookup.role === "developer", "Developer account has verified 'developer' role");
   assert(devLookup.dbKey === "pengekosan_dev_sandbox_db", "Developer account isolated to dedicated sandbox database");
 }
+
+// E. Fail-Closed Developer Allowlist Check (unknown email MUST return false)
+assert(
+  isEmailWhitelistedForDeveloper("unauthorized-probe@example.test") === false,
+  "Developer allowlist fails closed for unconfigured/unknown email"
+);
+
+// F. Automated Multi-Tenant Isolation & Non-Admin RBAC Checks
+console.log("\nTest 10F: Multi-Tenant Isolation, Non-Admin RBAC, Backup Sanitization & Mr. Cost Privacy");
+const staffBlockedList = listEmployeesForCompany({
+  actorRole: "staf",
+  actorDbKey: "pengekosan_company_db_a",
+  requestedCompanyId: "pengekosan_company_db_b",
+});
+assert(staffBlockedList.employees.length === 0 && staffBlockedList.auditLogs.length === 0, "Non-admin staff cannot list company employees or audit logs");
+
+const staffBlockedUpdate = updateEmployeeByAdmin({
+  actorId: "u_staff_a",
+  actorName: "Staf A",
+  actorRole: "staf",
+  actorDbKey: "pengekosan_company_db_a",
+  targetUserId: "u_target_b",
+  newRole: "admin",
+});
+assert(staffBlockedUpdate.success === false && staffBlockedUpdate.status === 403, "Non-admin staff blocked (403) from changing employee role");
+
+const staffBlockedRoleFn = updateUserRoleByAdmin({
+  actorId: "u_staff_a",
+  actorRole: "staf",
+  actorDbKey: "pengekosan_company_db_a",
+  targetUserId: "u_target_b",
+  newRole: "admin",
+});
+assert(staffBlockedRoleFn.success === false, "updateUserRoleByAdmin rejects non-admin staff caller");
+
+const staffLogScope = listEmailLoginLogsForActor({
+  actorId: "u_staff_a",
+  actorEmail: "staf-a@example.test",
+  actorRole: "staf",
+  actorDbKey: "pengekosan_company_db_a",
+  requestedCompanyId: "pengekosan_company_db_b",
+  scope: "all",
+});
+assert(staffLogScope.scope === "self", "Non-admin staff Email Access Logs scope locked to 'self'");
+
+const adminCrossTenant = listEmployeesForCompany({
+  actorRole: "admin",
+  actorDbKey: "pengekosan_company_db_a",
+  requestedCompanyId: "pengekosan_company_db_b",
+});
+assert(
+  adminCrossTenant.companyId === "pengekosan_company_db_a",
+  "Admin cannot override requestedCompanyId to enumerate Company B employees"
+);
+
+// G. JSON Backup Sanitization & Negative-Number Rejection
+const dirtyBackup: Record<string, unknown> = {
+  companyId: "forged_company_b",
+  dbKey: "pengekosan_company_db_forged",
+  role: "developer",
+  employees: [{ id: "evil" }],
+  auditLogs: [{ action: "tamper" }],
+  loginLogs: [{ email: "leak@example.test" }],
+  config: {
+    namaSyarikat: "Syarikat Ujian",
+    password: "secret",
+    sessionToken: "tok_123",
+    role: "developer",
+    companyId: "forged_b",
+    hargaJualanStandard: 10,
+  },
+  templates: [
+    {
+      id: "prod-1",
+      namaProduk: "Produk Ujian",
+      dbKey: "forged_b",
+      bahanMentah: [{ id: "m1", nama: "Tepung", stdKuantitiPerUnit: 1, stdHargaPerUnit: 3 }],
+    },
+  ],
+};
+const cleanRes = sanitizeBackupContentPayload(dirtyBackup);
+assert(cleanRes.valid === true && cleanRes.cleaned !== undefined, "Valid backup with extra forbidden keys sanitizes cleanly");
+if (cleanRes.cleaned) {
+  const c = cleanRes.cleaned as Record<string, any>;
+  assert(
+    !("companyId" in c) && !("dbKey" in c) && !("role" in c) && !("employees" in c) && !("auditLogs" in c) && !("loginLogs" in c),
+    "Backup sanitizer strips companyId, dbKey, role, employees, auditLogs, and loginLogs"
+  );
+  assert(
+    !("password" in c.config) && !("sessionToken" in c.config) && !("role" in c.config) && !("companyId" in c.config),
+    "Backup sanitizer strips passwords, sessionToken, role, and companyId from config"
+  );
+}
+
+const negBackup = sanitizeBackupContentPayload({
+  config: { namaSyarikat: "Ujian", hargaJualanStandard: -5 },
+});
+assert(negBackup.valid === false, "Backup sanitizer rejects negative price in config");
+
+const negMatBackup = sanitizeBackupContentPayload({
+  templates: [{ id: "p1", namaProduk: "P1", bahanMentah: [{ id: "m1", stdHargaPerUnit: -1 }] }],
+});
+assert(negMatBackup.valid === false, "Backup sanitizer rejects negative material cost in template");
+
+// H. Mr. Cost PII Stripping
+const scrubbed = stripSensitiveBusinessData({
+  config: {
+    namaSyarikat: "Syarikat Test",
+    namaProduk: "Mee",
+    email: "user@example.test",
+    phone: "0123456789",
+    passwordHash: "hash",
+    sessionToken: "tok",
+    csrfToken: "csrf",
+    twoFactorSecretEnc: "enc",
+    dbKey: "internal_db",
+    ownerId: "internal_uid",
+    auditLog: [{ id: 1 }],
+    loginLogs: [{ id: 2 }],
+  },
+});
+assert(
+  !("email" in scrubbed.config) &&
+    !("phone" in scrubbed.config) &&
+    !("passwordHash" in scrubbed.config) &&
+    !("sessionToken" in scrubbed.config) &&
+    !("csrfToken" in scrubbed.config) &&
+    !("twoFactorSecretEnc" in scrubbed.config) &&
+    !("dbKey" in scrubbed.config) &&
+    !("ownerId" in scrubbed.config) &&
+    !("auditLog" in scrubbed.config) &&
+    !("loginLogs" in scrubbed.config),
+  "Mr. Cost payload scrubber removes all PII, secrets, internal IDs, and audit logs"
+);
 
 // ---------------------------------------------------------------------------
 // TEST A: Batch-Based Raw Material Costing (Kangkung Celup & Multi-Ingredient)

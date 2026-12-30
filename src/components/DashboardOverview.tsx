@@ -138,8 +138,8 @@ export default function DashboardOverview({
             </span>
             <p className="text-[11px] leading-snug text-slate-500 dark:text-slate-400 mt-1">
               {lang === "en"
-                ? "Variable production cost only (excludes rent and bills)."
-                : "Kos bahan dan buruh sahaja (belum termasuk sewa dan bil)."}
+                ? "Variable cost per unit (materials, labour & variable overhead; excludes fixed costs)."
+                : "Kos berubah seunit (bahan, buruh & overhed berubah; belum termasuk kos tetap)."}
             </p>
           </div>
           
@@ -157,7 +157,7 @@ export default function DashboardOverview({
         {/* CARD 2: HARGA JUALAN */}
         <button
           id="btn-nav-sebenar"
-          onClick={() => onNavigate("actual", "act-selling-price-input")}
+          onClick={() => onNavigate("sebenar", "act-selling-price-input")}
           className="group text-left p-4 sm:p-5 bg-white dark:bg-[#132238] border border-slate-200/90 dark:border-slate-800 rounded-[10px] hover:bg-slate-50/80 dark:hover:bg-[#182a44] transition-all focus:outline-hidden cursor-pointer flex flex-col justify-between min-h-[156px]"
         >
           <div className="flex items-center justify-between">
@@ -219,8 +219,8 @@ export default function DashboardOverview({
             </span>
             <p className="text-[11px] leading-snug text-slate-500 dark:text-slate-400 mt-1">
               {lang === "en"
-                ? "Amount left after subtracting materials and labour."
-                : "Baki harga jualan selepas tolak kos bahan dan buruh."}
+                ? "Balance left after subtracting variable costs (materials, labour & variable overhead)."
+                : "Baki harga jualan selepas tolak kos berubah (bahan, buruh & overhed berubah)."}
             </p>
           </div>
           

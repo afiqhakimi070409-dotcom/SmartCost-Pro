@@ -122,11 +122,21 @@ export default function BatchQuotationSheet({
   const batchVohCost = roundToPrecision(unitVohCost * validQty, 6);
   const batchDirectCost = roundToPrecision(batchMaterialCost + batchLaborCost + batchVohCost, 6);
 
-  // Fixed Overhead Share Allocation
-  const allocatedFixedCost = roundToPrecision(
-    (actSummary.jumlahKosTetapMingguan > 0 ? actSummary.jumlahKosTetapMingguan : stdSummary.jumlahKosTetapMingguan) * (validQty / (config.sasaranKuantitiStandard || 1000)),
-    6
-  );
+  // Fixed Overhead Share Allocation (no silent 1000 fallback when target volume is 0/empty)
+  const rawSalesTarget = Number(config.sasaranKuantitiStandard);
+  const rawBatchBase = Number(config.kuantitiPengeluaranPiawai);
+  const fixedAllocBase =
+    Number.isFinite(rawSalesTarget) && rawSalesTarget > 0
+      ? rawSalesTarget
+      : Number.isFinite(rawBatchBase) && rawBatchBase > 0
+      ? rawBatchBase
+      : 0;
+  const weeklyFixedPool =
+    actSummary.jumlahKosTetapMingguan > 0
+      ? actSummary.jumlahKosTetapMingguan
+      : stdSummary.jumlahKosTetapMingguan;
+  const allocatedFixedCost =
+    fixedAllocBase > 0 ? roundToPrecision(weeklyFixedPool * (validQty / fixedAllocBase), 6) : 0;
   
   const totalProductionCost = roundToPrecision(batchDirectCost + allocatedFixedCost, 6);
   const unitProductionCost = roundToPrecision(totalProductionCost / validQty, 6);
@@ -507,7 +517,19 @@ Enjin Perakaunan Komersial SmartCost`;
           
           <button
             onClick={handleDownloadBOM}
-            className="px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold border border-slate-200 flex items-center gap-2 transition-all cursor-pointer shadow-2xs"
+            disabled={orderQty <= 0}
+            title={
+              orderQty <= 0
+                ? lang === "en"
+                  ? "Enter an order quantity greater than 0 to export PDF"
+                  : "Masukkan kuantiti pesanan melebihi 0 untuk memuat turun PDF"
+                : undefined
+            }
+            className={`px-3.5 py-2 rounded-lg text-xs font-semibold border flex items-center gap-2 transition-all shadow-2xs ${
+              orderQty <= 0
+                ? "bg-slate-100 dark:bg-slate-800 text-slate-400 border-slate-200 dark:border-slate-700 cursor-not-allowed"
+                : "bg-white hover:bg-slate-50 text-slate-700 border-slate-200 cursor-pointer"
+            }`}
           >
             <Download className="w-3.5 h-3.5 text-slate-500" />
             <span>{lang === "en" ? "Download PDF" : "Muat Turun PDF"}</span>
@@ -533,6 +555,32 @@ Enjin Perakaunan Komersial SmartCost`;
           )}
         </div>
       </section>
+
+      {(orderQty <= 0 || fixedAllocBase <= 0 || bahanMentah.length === 0) && (
+        <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/70 text-xs sm:text-sm text-amber-900 dark:text-amber-200 space-y-1">
+          {orderQty <= 0 && (
+            <p>
+              {lang === "en"
+                ? "Order quantity is 0 or empty. Enter a quantity greater than 0 to compute totals and download a valid PDF quotation."
+                : "Kuantiti pesanan kini 0 atau kosong. Masukkan kuantiti melebihi 0 untuk mengira jumlah dan memuat turun sebut harga PDF yang lengkap."}
+            </p>
+          )}
+          {fixedAllocBase <= 0 && (
+            <p>
+              {lang === "en"
+                ? "Fixed overhead allocation is currently RM 0.00 because standard sales volume and batch output are 0. Enter a target volume in Standard Costing to include fixed cost share."
+                : "Agihan kos tetap kini RM 0.00 kerana anggaran jualan dan saiz kelompok piawai ialah 0. Isi sasaran jualan pada tab Kos Piawai untuk memasukkan bahagian kos tetap."}
+            </p>
+          )}
+          {bahanMentah.length === 0 && (
+            <p>
+              {lang === "en"
+                ? "No recipe ingredients found for this product yet. Add raw materials in Standard Costing to generate a full bill of materials."
+                : "Tiada bahan resipi direkodkan bagi produk ini lagi. Tambah bahan mentah pada tab Kos Piawai untuk menjana senarai bahan lengkap."}
+            </p>
+          )}
+        </div>
+      )}
 
       {/* Saved Quotes Drawer / Modal View */}
       {showSavedDrawer && (

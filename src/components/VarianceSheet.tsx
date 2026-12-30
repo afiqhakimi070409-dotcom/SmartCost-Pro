@@ -233,8 +233,8 @@ export default function VarianceSheet({
           </h2>
           <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 max-w-2xl leading-relaxed">
             {lang === "en"
-              ? `Formal standard vs actual cost variance analysis (Standard − Actual) comparing budgeted allowance against actual costs incurred for ${Q_act} ${unitLabel} sold.`
-              : `Analisis varians kos piawai lwn kos sebenar (Kos Piawai − Kos Sebenar) bagi jualan sebanyak ${Q_act} ${unitLabel}.`}
+              ? `Flexible budget variance analysis for ${Q_act} ${unitLabel}: variable costs compare (Standard Cost per Unit × Actual Units) − Actual Cost, while fixed costs compare Total Weekly Standard − Total Weekly Actual.`
+              : `Analisis varians berasaskan bajet fleksibel bagi ${Q_act} ${unitLabel}: kos berubah dibandingkan melalui (Kos Piawai seunit × Unit Sebenar) − Kos Sebenar, manakala kos tetap membandingkan Jumlah Kos Tetap Piawai Mingguan − Jumlah Kos Tetap Sebenar Mingguan.`}
           </p>
         </div>
 
@@ -517,8 +517,8 @@ export default function VarianceSheet({
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               {lang === "en"
-                ? "Purchasing rate efficiency (Material Price Variance) and overall direct material cost variance (Standard − Actual)."
-                : "Mengukur varians harga belian bahan dan jumlah varians kos bahan langsung (Piawai − Sebenar)."}
+                ? `Flexible budget: (Standard material cost per unit × ${Q_act} actual ${unitLabel}) − Actual cost. Measures price and total variance fairly even when sales volume changes.`
+                : `Bajet fleksibel: (Kos bahan piawai seunit × ${Q_act} ${unitLabel} sebenar) − Kos sebenar. Perbandingan kekal adil walaupun kuantiti jualan berubah.`}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -540,7 +540,7 @@ export default function VarianceSheet({
             <thead>
               <tr className="border-b border-slate-200/80 dark:border-slate-800 text-[10px] leading-tight font-mono text-slate-500 uppercase bg-slate-50/40 dark:bg-slate-800/40">
                 <th className="py-2.5 pl-4 pr-2 font-semibold w-[28%]">{lang === "en" ? "Direct Material" : "Bahan Langsung"}</th>
-                <th className="py-2.5 px-2 font-semibold text-right w-[13%]">{lang === "en" ? "Standard (RM)" : "Kos Piawai (RM)"}</th>
+                <th className="py-2.5 px-2 font-semibold text-right w-[13%]">{lang === "en" ? "Flexible Budget (RM)" : "Bajet Fleksibel (RM)"}</th>
                 <th className="py-2.5 px-2 font-semibold text-right w-[13%]">{lang === "en" ? "Actual (RM)" : "Kos Sebenar (RM)"}</th>
                 <th className="py-2.5 px-2 font-semibold text-center w-[14%]">{lang === "en" ? "Price Var." : "Varians Harga"}</th>
                 <th className="py-2.5 px-2 font-semibold text-right w-[15%]">{lang === "en" ? "Total Var. (RM)" : "Jumlah Varians (RM)"}</th>
@@ -690,8 +690,8 @@ export default function VarianceSheet({
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               {lang === "en"
-                ? "Hourly wage rate deviations (Labour Rate Variance) & crew assembly speed/efficiency (Labour Efficiency Variance)."
-                : "Mengukur varians kadar upah sejam dan varians kecekapan masa bekerja (Piawai − Sebenar)."}
+                ? `Flexible budget: (Standard labour cost per unit × ${Q_act} actual ${unitLabel}) − Actual cost. Splits rate and efficiency deviations fairly for actual volume.`
+                : `Bajet fleksibel: (Kos buruh piawai seunit × ${Q_act} ${unitLabel} sebenar) − Kos sebenar. Memisahkan varians kadar upah dan kecekapan masa mengikut keluaran sebenar.`}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -713,7 +713,7 @@ export default function VarianceSheet({
             <thead>
               <tr className="border-b border-slate-200/80 dark:border-slate-800 text-[10px] leading-tight font-mono text-slate-500 uppercase bg-slate-50/40 dark:bg-slate-800/40">
                 <th className="py-2.5 pl-4 pr-2 font-semibold w-[22%]">{lang === "en" ? "Labour Task" : "Tugasan Buruh"}</th>
-                <th className="py-2.5 px-2 font-semibold text-right w-[11%]">{lang === "en" ? "Standard (RM)" : "Kos Piawai (RM)"}</th>
+                <th className="py-2.5 px-2 font-semibold text-right w-[11%]">{lang === "en" ? "Flexible Budget (RM)" : "Bajet Fleksibel (RM)"}</th>
                 <th className="py-2.5 px-2 font-semibold text-right w-[11%]">{lang === "en" ? "Actual (RM)" : "Kos Sebenar (RM)"}</th>
                 <th className="py-2.5 px-2 font-semibold text-center w-[13%]">{lang === "en" ? "Rate Var." : "Varians Kadar"}</th>
                 <th className="py-2.5 px-2 font-semibold text-center w-[13%]">{lang === "en" ? "Efficiency Var." : "Varians Kecekapan"}</th>
@@ -886,8 +886,8 @@ export default function VarianceSheet({
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 {lang === "en"
-                  ? "Electricity, water, gas, and production overhead compared against allowed standard budget."
-                  : "Elektrik, air, gas dan overhed pengeluaran berbanding bajet piawai yang dibenarkan."}
+                  ? `Flexible budget: (Standard variable overhead per unit × ${Q_act} actual ${unitLabel}) − Actual cost for electricity, water, gas, and production overhead.`
+                  : `Bajet fleksibel: (Overhed berubah piawai seunit × ${Q_act} ${unitLabel} sebenar) − Kos sebenar bagi elektrik, air, gas, dan overhed pengeluaran.`}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -908,7 +908,7 @@ export default function VarianceSheet({
               <thead>
                 <tr className="border-b border-slate-200/80 dark:border-slate-800 text-[10px] leading-tight font-mono text-slate-500 uppercase bg-slate-50/40 dark:bg-slate-800/40">
                   <th className="py-2.5 pl-4 pr-2 font-semibold w-[34%]">{lang === "en" ? "Manufacturing Overhead Item" : "Butiran Overhed Pengeluaran"}</th>
-                  <th className="py-2.5 px-2 font-semibold text-right w-[15%]">{lang === "en" ? "Standard (RM)" : "Kos Piawai (RM)"}</th>
+                  <th className="py-2.5 px-2 font-semibold text-right w-[15%]">{lang === "en" ? "Flexible Budget (RM)" : "Bajet Fleksibel (RM)"}</th>
                   <th className="py-2.5 px-2 font-semibold text-right w-[15%]">{lang === "en" ? "Actual (RM)" : "Kos Sebenar (RM)"}</th>
                   <th className="py-2.5 px-2 font-semibold text-right w-[18%]">{lang === "en" ? "Spending Var. (RM)" : "Varians (RM)"}</th>
                   <th className="py-2.5 pl-2 pr-4 font-semibold text-center w-[18%]">{t.common.status}</th>
@@ -966,8 +966,8 @@ export default function VarianceSheet({
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 {lang === "en"
-                  ? "Weekly budgeted fixed overhead compared against actual fixed expenses (Standard − Actual)."
-                  : "Perbandingan bajet mingguan kos tetap berbanding perbelanjaan sebenar (Piawai − Sebenar)."}
+                  ? "Static weekly total comparison (not multiplied by actual units): Total Weekly Fixed Standard − Total Weekly Fixed Actual."
+                  : "Perbandingan jumlah keseluruhan mingguan (tidak didarab unit sebenar): Jumlah Kos Tetap Piawai − Jumlah Kos Tetap Sebenar."}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -988,7 +988,7 @@ export default function VarianceSheet({
               <thead>
                 <tr className="border-b border-slate-200/80 dark:border-slate-800 text-[10px] leading-tight font-mono text-slate-500 uppercase bg-slate-50/40 dark:bg-slate-800/40">
                   <th className="py-2.5 pl-4 pr-2 font-semibold w-[34%]">{lang === "en" ? "Fixed Overhead Item" : "Perkara Kos Tetap"}</th>
-                  <th className="py-2.5 px-2 font-semibold text-right w-[15%]">{lang === "en" ? "Standard (RM)" : "Kos Piawai (RM)"}</th>
+                  <th className="py-2.5 px-2 font-semibold text-right w-[15%]">{lang === "en" ? "Fixed Budget (RM)" : "Bajet Tetap (RM)"}</th>
                   <th className="py-2.5 px-2 font-semibold text-right w-[15%]">{lang === "en" ? "Actual (RM)" : "Kos Sebenar (RM)"}</th>
                   <th className="py-2.5 px-2 font-semibold text-right w-[18%]">{lang === "en" ? "Spending Var. (RM)" : "Varians Perbelanjaan (RM)"}</th>
                   <th className="py-2.5 pl-2 pr-4 font-semibold text-center w-[18%]">{t.common.status}</th>
