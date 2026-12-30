@@ -4,6 +4,7 @@
  */
 
 import React, { useState, useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { defaultTemplates, createEmptyBusinessDatabase, TemplatPerniagaan } from "./data/defaultTemplates";
 import { createSabaideeMeeCelupDatabase, SABAIDEE_SEED_USER } from "./data/sabaideeSeed";
 import { KonfigurasiSistem, BahanMentah, BuruhLangsung, OverheadBerubah, OverheadTetap, StoreComparisonConfig } from "./types";
@@ -252,6 +253,37 @@ export default function App() {
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isDevSuperuser, devEntryEnabled]);
+
+  // Mobile Sidebar lifecycle: lock background scroll, handle Escape key, and auto-close on desktop resize
+  useEffect(() => {
+    if (!mobileSidebarOpen) return;
+
+    const prevOverflow = document.body.style.overflow;
+    const prevOverscroll = document.body.style.overscrollBehavior;
+    document.body.style.overflow = "hidden";
+    document.body.style.overscrollBehavior = "none";
+
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setMobileSidebarOpen(false);
+      }
+    };
+
+    const handleResize = () => {
+      if (window.innerWidth >= 1024) {
+        setMobileSidebarOpen(false);
+      }
+    };
+
+    window.addEventListener("keydown", handleEscape);
+    window.addEventListener("resize", handleResize);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.body.style.overscrollBehavior = prevOverscroll;
+      window.removeEventListener("keydown", handleEscape);
+      window.removeEventListener("resize", handleResize);
+    };
+  }, [mobileSidebarOpen]);
 
   const showToast = (message: string, type: "info" | "warning" | "error" | "success" = "warning") => {
     setToast({ message, type });
@@ -2609,27 +2641,36 @@ export default function App() {
         </div>
         <div className="flex items-center gap-1 shrink-0">
           <button
-            onClick={() => setMobileSidebarOpen(!mobileSidebarOpen)}
+            type="button"
+            onClick={() => setMobileSidebarOpen((prev) => !prev)}
             className="p-2 rounded-[10px] hover:bg-white/10 text-white min-h-[44px] min-w-[44px] flex items-center justify-center transition-colors cursor-pointer"
-            aria-label={t.app.openMenu}
+            aria-label={mobileSidebarOpen ? t.common.close : t.app.openMenu}
+            aria-expanded={mobileSidebarOpen}
+            aria-controls="mobile-navigation-drawer"
           >
             {mobileSidebarOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
           </button>
         </div>
       </div>
 
-      {/* Mobile Sidebar overlay menu */}
-      {mobileSidebarOpen && (
-        <div
-          className="lg:hidden fixed inset-0 bg-black/80 z-50 flex animate-backdrop"
-          onClick={() => setMobileSidebarOpen(false)}
-        >
+      {/* Mobile Sidebar overlay menu: portaled as independent fixed sibling layers for Android WebView reliability */}
+      {mobileSidebarOpen && typeof document !== "undefined" && createPortal(
+        <>
+          <div
+            className="lg:hidden print:hidden smartcost-mobile-backdrop"
+            aria-hidden="true"
+            onClick={() => setMobileSidebarOpen(false)}
+          />
           <aside
-            className="w-72 max-w-[85vw] bg-[#061830] text-white h-dvh max-h-dvh flex flex-col shadow-2xl relative z-10 border-r border-white/10 overflow-hidden animate-slideUp opacity-100"
+            id="mobile-navigation-drawer"
+            role="dialog"
+            aria-modal="true"
+            aria-label={t.nav.menuSystem}
+            className="lg:hidden print:hidden smartcost-mobile-drawer"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Fixed Top Header */}
-            <div className="shrink-0 flex items-center justify-between px-4 pt-4 pb-3 border-b border-white/10 bg-black/15">
+            <div className="smartcost-mobile-drawer-header flex items-center justify-between border-b border-white/10 bg-black/15">
               <div className="flex items-center gap-2 min-w-0">
                 {hasValidBrandLogo ? (
                   <div className="w-8 h-8 bg-white rounded-[8px] flex items-center justify-center border border-sky-300/30 p-0.5 shrink-0 overflow-hidden">
@@ -2658,7 +2699,7 @@ export default function App() {
             </div>
 
             {/* Scrollable Middle Area (Navigation + Tetapan Pantas) */}
-            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y px-4 py-3 space-y-4">
+            <div className="smartcost-mobile-drawer-scroll px-4 py-3 space-y-4">
               <nav className="space-y-4">
                 {navigationGroups.map((group) => {
                   const visibleItems = group.items.filter((item) => roleDef.allowedTabs.includes(item.id));
@@ -2772,7 +2813,7 @@ export default function App() {
             </div>
 
             {/* Pinned Fixed Bottom Footer: User Profile & Log Out */}
-            <div className="shrink-0 p-4 border-t border-white/10 space-y-2.5 bg-black/20 pb-[max(env(safe-area-inset-bottom,16px),16px)]">
+            <div className="smartcost-mobile-drawer-footer border-t border-white/10 space-y-2.5 bg-black/20">
               {currentUser && (
                 <div className="flex items-center gap-2.5 px-3 py-2 bg-white/10 rounded-[10px] border border-white/10">
                   <div className="w-7 h-7 rounded-[6px] bg-sky-400/20 text-sky-200 flex items-center justify-center font-bold text-xs shrink-0 border border-sky-300/30">
@@ -2794,7 +2835,8 @@ export default function App() {
               </button>
             </div>
           </aside>
-        </div>
+        </>,
+        document.body
       )}
 
       {/* 3. MAIN CONTENT BODY */}
@@ -3330,7 +3372,7 @@ export default function App() {
 
       {/* In-App Floating Toast Notification (Safe for iframe, positioned above safe area and bottom nav) */}
       {toast && (
-        <div className="fixed bottom-[calc(env(safe-area-inset-bottom,16px)+4.5rem)] lg:bottom-6 right-3 sm:right-6 z-50 max-w-md animate-fadeIn print:hidden">
+        <div className="fixed bottom-[calc(env(safe-area-inset-bottom,16px)+4.5rem)] lg:bottom-6 right-3 sm:right-6 z-[110] max-w-md animate-fadeIn print:hidden">
           <div className={`p-4 rounded-2xl shadow-xl border flex items-start gap-3 backdrop-blur-md ${
             toast.type === "error"
               ? "bg-rose-950/90 border-rose-700/80 text-rose-100"
@@ -3425,6 +3467,8 @@ export default function App() {
           <button
             type="button"
             onClick={() => setMobileSidebarOpen(true)}
+            aria-expanded={mobileSidebarOpen}
+            aria-controls="mobile-navigation-drawer"
             className={`min-h-[44px] flex flex-col items-center justify-center rounded-xl px-1 py-1 transition-all cursor-pointer ${
               !["dashboard", "standard", "sebenar", "varians"].includes(activeTab)
                 ? "text-[#0b3c7a] dark:text-sky-400 font-bold"
