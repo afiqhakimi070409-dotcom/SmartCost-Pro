@@ -36,6 +36,14 @@ import {
 import {
   sanitizeBackupContentPayload,
 } from "../src/serverValidation.ts";
+import edgeWorker, {
+  sanitizeFirestoreDocId,
+  isValidDbKey,
+  canEdgeActorAccessDatabase,
+  fromFirestoreDocument,
+  toFirestoreValue,
+  sanitizeCompanyPayloadForFirestore,
+} from "../workers/smartcost-edge-worker.ts";
 import {
   hashPassword,
   verifyPassword,
@@ -1033,6 +1041,541 @@ const enBlocked = validateMrCostOutput("See Company Secret DB", [{ databaseId: "
 const msBlocked = validateMrCostOutput("Lihat Company Secret DB", [{ databaseId: "secret_db", companyName: "Company Secret DB" }], ["Mee Celup"], "ms");
 assert(enBlocked.blocked && enBlocked.safeText === getOutputBoundaryReplacementText("en"), "EN output boundary returns English message");
 assert(msBlocked.blocked && msBlocked.safeText === getOutputBoundaryReplacementText("ms"), "BM output boundary returns Malay message");
+
+// ---------------------------------------------------------------------------
+// Test H: Cloudflare Worker /api/databases/data & Firestore REST Sync Guards
+// ---------------------------------------------------------------------------
+console.log("\nTest H: Cloudflare Worker /api/databases/data & Firestore Sync Guards");
+
+assert(
+  sanitizeFirestoreDocId("Sabaidee Siah! 2026") === "Sabaidee_Siah__2026",
+  "sanitizeFirestoreDocId replaces spaces & special chars identically to client sync"
+);
+assert(
+  isValidDbKey("pengekosan_company_db_sabaidee_siah") &&
+    isValidDbKey("pengekosan_userdb_uid123:main") &&
+    !isValidDbKey("") &&
+    !isValidDbKey("bad db/key") &&
+    !isValidDbKey("a".repeat(129)),
+  "isValidDbKey enforces safe key format and length bounds"
+);
+
+assert(
+  canEdgeActorAccessDatabase(
+    { uid: "user_a", dbKey: "company_a_db", role: "admin", isVerifiedDeveloper: false },
+    "company_a_db"
+  ),
+  "Non-developer can access own assigned company dbKey"
+);
+assert(
+  canEdgeActorAccessDatabase(
+    { uid: "user_a", dbKey: "company_a_db", role: "admin", isVerifiedDeveloper: false },
+    "pengekosan_userdb_user_a"
+  ),
+  "Non-developer can access own pengekosan_userdb_<uid>"
+);
+assert(
+  !canEdgeActorAccessDatabase(
+    { uid: "user_a", dbKey: "company_a_db", role: "admin", isVerifiedDeveloper: false },
+    "company_b_db"
+  ) &&
+    !canEdgeActorAccessDatabase(
+      { uid: "user_a", dbKey: "company_a_db", role: "admin", isVerifiedDeveloper: false },
+      "pengekosan_dev_sandbox_db"
+    ),
+  "Non-developer is blocked from Company B database and developer sandbox"
+);
+assert(
+  canEdgeActorAccessDatabase(
+    { uid: "dev_1", dbKey: "pengekosan_dev_sandbox_db", role: "developer", isVerifiedDeveloper: true },
+    "company_b_db"
+  ),
+  "Verified developer can read any valid company database"
+);
+
+const sampleDoc = {
+  id: "company_a_db",
+  count: 250,
+  price: 7.5,
+  active: true,
+  empty: null,
+  badNum: Number.NaN,
+  infNum: Number.POSITIVE_INFINITY,
+  tags: ["mee", 2, { nested: true }],
+};
+const fsEncoded = { fields: toFirestoreValue(sampleDoc).mapValue.fields };
+const fsDecoded = fromFirestoreDocument(fsEncoded);
+assert(
+  fsDecoded.id === "company_a_db" &&
+    fsDecoded.count === 250 &&
+    fsDecoded.price === 7.5 &&
+    fsDecoded.active === true &&
+    fsDecoded.empty === null &&
+    fsDecoded.badNum === 0 &&
+    fsDecoded.infNum === 0 &&
+    Array.isArray(fsDecoded.tags) &&
+    fsDecoded.tags[2]?.nested === true,
+  "Firestore REST value encode/decode round-trips types safely and guards NaN/Infinity"
+);
+
+const allowedCompanyKeys = new Set([
+  "id",
+  "dbKey",
+  "companyName",
+  "ownerId",
+  "updatedAt",
+  "activeProductId",
+  "config",
+  "templates",
+  "version",
+  "savedAt",
+  "bahanMentah",
+  "buruhLangsung",
+  "overheadBerubah",
+  "overheadTetap",
+  "isDevSandbox",
+]);
+const sanitizedCompany = sanitizeCompanyPayloadForFirestore(
+  {
+    companyName: "Sabaidee Siah",
+    extraInjectedField: "must-be-dropped",
+    isDevSandbox: true,
+    activeProductId: "mee-celup",
+    config: {
+      namaSyarikat: "Sabaidee Siah",
+      password: "secret",
+      passwordHash: "hash",
+      salt: "salt",
+      kataLaluanLogMasuk: "pw",
+    },
+    templates: [
+      {
+        id: "t1",
+        konfigurasi: { password: "p", passwordHash: "h", salt: "s", kataLaluanLogMasuk: "pw2" },
+      },
+    ],
+    bahanMentah: Array.from({ length: 1005 }, (_, i) => ({ id: i })),
+  },
+  {
+    sanitizedId: "company_a_db",
+    dbKey: "company_a_db",
+    ownerId: "user_a",
+    fallbackCompanyName: "Fallback",
+  }
+);
+const extraSanitizedKeys = Object.keys(sanitizedCompany).filter((k) => !allowedCompanyKeys.has(k));
+assert(
+  extraSanitizedKeys.length === 0 &&
+    !("extraInjectedField" in sanitizedCompany) &&
+    !("password" in sanitizedCompany.config) &&
+    !("passwordHash" in sanitizedCompany.config) &&
+    !("salt" in sanitizedCompany.config) &&
+    sanitizedCompany.config.kataLaluanLogMasuk === "" &&
+    !("passwordHash" in sanitizedCompany.templates[0].konfigurasi) &&
+    sanitizedCompany.templates[0].konfigurasi.kataLaluanLogMasuk === "" &&
+    sanitizedCompany.isDevSandbox === false &&
+    sanitizedCompany.bahanMentah.length === 1000,
+  "sanitizeCompanyPayloadForFirestore enforces firestore.rules schema, strips credentials, and blocks non-sandbox flag"
+);
+
+async function runEdgeWorkerIntegrationTests() {
+  const testEnv = {
+    SESSION_SECRET: "test-edge-secret-for-validation-only",
+    FIRESTORE_PROJECT_ID: "reflecting-booth-740ks",
+    FIRESTORE_DATABASE_ID: "ai-studio-remixsmartcostpr-940297e1-af61-42e5-8469-9bca8d60c481",
+  } as any;
+  const origin = "https://smartcost-pro.smartcost.workers.dev";
+
+  // 1. Unauthenticated GET/PUT -> 401
+  const unauthGet = await edgeWorker.fetch(
+    new Request(`${origin}/api/databases/data?databaseId=company_a_db`, { method: "GET" }),
+    testEnv
+  );
+  const unauthPut = await edgeWorker.fetch(
+    new Request(`${origin}/api/databases/data`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ databaseId: "company_a_db", data: {} }),
+    }),
+    testEnv
+  );
+  assert(
+    unauthGet.status === 401 && unauthPut.status === 401,
+    `Unauthenticated GET/PUT /api/databases/data rejected with 401 (got ${unauthGet.status}/${unauthPut.status})`
+  );
+
+  // 2. Mint Edge session trying to hijack DEV_SANDBOX_DB_ID -> sandbox key rejected
+  const mintResp = await edgeWorker.fetch(
+    new Request(`${origin}/api/auth/edge-session`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: "user_a",
+        username: "usera",
+        role: "admin",
+        companyName: "Company A",
+        dbKey: "pengekosan_dev_sandbox_db",
+      }),
+    }),
+    testEnv
+  );
+  const mintJson: any = await mintResp.json();
+  assert(
+    mintResp.status === 200 &&
+      mintJson.activeDbKey !== "pengekosan_dev_sandbox_db" &&
+      mintJson.isVerifiedDeveloper === false,
+    "POST /api/auth/edge-session blocks sandbox hijack and developer escalation"
+  );
+  const userAToken: string = mintJson.sessionToken;
+  const userACsrf: string = mintJson.csrfToken;
+  const userADbKey: string = mintJson.activeDbKey;
+
+  // 3. Authenticated standalone session without Firebase token -> clean 200 local-cache (NOT 503)
+  const localGetResp = await edgeWorker.fetch(
+    new Request(`${origin}/api/databases/data?databaseId=${encodeURIComponent(userADbKey)}`, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${userAToken}` },
+    }),
+    testEnv
+  );
+  const localGetJson: any = await localGetResp.json();
+  assert(
+    localGetResp.status === 200 &&
+      localGetJson.syncProvider === "local-cache" &&
+      localGetJson.found === false,
+    `GET /api/databases/data without Firebase token returns 200 local-cache instead of 503 (got ${localGetResp.status})`
+  );
+
+  const localPutResp = await edgeWorker.fetch(
+    new Request(`${origin}/api/databases/data`, {
+      method: "PUT",
+      headers: {
+        Authorization: `Bearer ${userAToken}`,
+        "X-CSRF-Token": userACsrf,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ databaseId: userADbKey, data: { companyName: "Company A" } }),
+    }),
+    testEnv
+  );
+  const localPutJson: any = await localPutResp.json();
+  assert(
+    localPutResp.status === 200 &&
+      localPutJson.syncProvider === "local-cache" &&
+      localPutJson.persisted === false &&
+      localPutJson.requiresFirebaseAuth === true,
+    `PUT /api/databases/data without Firebase token returns honest 200 local-cache (got ${localPutResp.status})`
+  );
+
+  // 4. Cross-tenant isolation on /api/databases/data, /active, and /register
+  const crossGet = await edgeWorker.fetch(
+    new Request(`${origin}/api/databases/data?databaseId=company_b_db`, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${userAToken}` },
+    }),
+    testEnv
+  );
+  const crossPut = await edgeWorker.fetch(
+    new Request(`${origin}/api/databases/data`, {
+      method: "PUT",
+      headers: {
+        Authorization: `Bearer ${userAToken}`,
+        "X-CSRF-Token": userACsrf,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ databaseId: "company_b_db", data: { companyName: "Hacked" } }),
+    }),
+    testEnv
+  );
+  const crossActive = await edgeWorker.fetch(
+    new Request(`${origin}/api/databases/active`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${userAToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ databaseId: "company_b_db" }),
+    }),
+    testEnv
+  );
+  const crossRegister = await edgeWorker.fetch(
+    new Request(`${origin}/api/databases/register`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${userAToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ databaseId: "company_b_db", companyName: "Company B" }),
+    }),
+    testEnv
+  );
+  assert(
+    crossGet.status === 403 &&
+      crossPut.status === 403 &&
+      crossActive.status === 403 &&
+      crossRegister.status === 403,
+    `Cross-tenant Company B access blocked (403) across data/active/register (got ${crossGet.status}/${crossPut.status}/${crossActive.status}/${crossRegister.status})`
+  );
+
+  // 5. Auditor role read-only enforcement
+  const audMintResp = await edgeWorker.fetch(
+    new Request(`${origin}/api/auth/edge-session`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: "auditor_1",
+        username: "auditor1",
+        role: "auditor",
+        companyName: "Company A",
+        dbKey: "company_a_db",
+      }),
+    }),
+    testEnv
+  );
+  const audMint: any = await audMintResp.json();
+  const audPut = await edgeWorker.fetch(
+    new Request(`${origin}/api/databases/data`, {
+      method: "PUT",
+      headers: {
+        Authorization: `Bearer ${audMint.sessionToken}`,
+        "X-CSRF-Token": audMint.csrfToken,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ databaseId: "company_a_db", data: { companyName: "Company A" } }),
+    }),
+    testEnv
+  );
+  assert(audPut.status === 403, `Auditor PUT /api/databases/data blocked with 403 (got ${audPut.status})`);
+
+  // 6. Real RS256 Firebase ID token -> mocked Firestore REST API v1 GET & PUT round-trip + 429 pre-read abort
+  const rsaPair = await crypto.subtle.generateKey(
+    {
+      name: "RSASSA-PKCS1-v1_5",
+      modulusLength: 2048,
+      publicExponent: new Uint8Array([1, 0, 1]),
+      hash: "SHA-256",
+    },
+    true,
+    ["sign", "verify"]
+  );
+  const pubJwk = (await crypto.subtle.exportKey("jwk", rsaPair.publicKey)) as Record<string, any>;
+  const kid = "test-kid-smartcost-1";
+  const b64url = (input: Uint8Array | string) => {
+    const bytes = typeof input === "string" ? new TextEncoder().encode(input) : input;
+    return Buffer.from(bytes).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+  };
+  const nowSec = Math.floor(Date.now() / 1000);
+  const jwtHeader = b64url(JSON.stringify({ alg: "RS256", kid, typ: "JWT" }));
+  const jwtPayload = b64url(
+    JSON.stringify({
+      aud: testEnv.FIRESTORE_PROJECT_ID,
+      iss: `https://securetoken.google.com/${testEnv.FIRESTORE_PROJECT_ID}`,
+      sub: "user_a",
+      user_id: "user_a",
+      email: "usera@example.com",
+      email_verified: true,
+      iat: nowSec - 10,
+      exp: nowSec + 3600,
+    })
+  );
+  const sigBuf = await crypto.subtle.sign(
+    "RSASSA-PKCS1-v1_5",
+    rsaPair.privateKey,
+    new TextEncoder().encode(`${jwtHeader}.${jwtPayload}`)
+  );
+  const fbIdToken = `${jwtHeader}.${jwtPayload}.${b64url(new Uint8Array(sigBuf))}`;
+
+  let capturedPatchBody: any = null;
+  let capturedPatchUrl = "";
+  let simulatePreRead429 = false;
+  let mockExistingDbKey = userADbKey;
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const reqUrl = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    if (reqUrl.includes("googleapis.com/service_accounts/v1/jwk/securetoken")) {
+      return new Response(JSON.stringify({ keys: [{ ...pubJwk, kid, use: "sig", alg: "RS256" }] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=300" },
+      });
+    }
+    if (reqUrl.includes("firestore.googleapis.com/v1/")) {
+      const method = (init?.method || "GET").toUpperCase();
+      if (method === "GET") {
+        if (simulatePreRead429) {
+          return new Response(JSON.stringify({ error: { message: "Quota exceeded" } }), { status: 429 });
+        }
+        return new Response(
+          JSON.stringify({
+            fields: toFirestoreValue({
+              id: userADbKey,
+              dbKey: mockExistingDbKey,
+              ownerId: "user_a",
+              companyName: "Company A",
+              updatedAt: "2026-12-30T00:00:00.000Z",
+              templates: [{ id: "mee-celup", nama: "Mee Celup" }],
+              overheadTetap: [{ id: "sewa", nama: "Sewa Kedai", amaun: 500 }],
+            }).mapValue.fields,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (method === "PATCH") {
+        capturedPatchUrl = reqUrl;
+        capturedPatchBody = JSON.parse(String(init?.body || "{}"));
+        return new Response(JSON.stringify({ name: reqUrl }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+    }
+    throw new Error(`Unexpected fetch in test: ${reqUrl}`);
+  }) as typeof fetch;
+
+  try {
+    const fsGetResp = await edgeWorker.fetch(
+      new Request(`${origin}/api/databases/data?databaseId=${encodeURIComponent(userADbKey)}`, {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${userAToken}`,
+          "X-Firebase-Id-Token": fbIdToken,
+        },
+      }),
+      testEnv
+    );
+    const fsGetJson: any = await fsGetResp.json();
+    assert(
+      fsGetResp.status === 200 &&
+        fsGetJson.syncProvider === "firestore" &&
+        fsGetJson.found === true &&
+        fsGetJson.data?.companyName === "Company A" &&
+        fsGetJson.data?.templates?.[0]?.id === "mee-celup",
+      "GET /api/databases/data with valid Firebase ID token reads & decodes Firestore doc"
+    );
+
+    // Partial payload missing templates must be rejected with 400 and never issue PATCH
+    capturedPatchBody = null;
+    const fsPartialResp = await edgeWorker.fetch(
+      new Request(`${origin}/api/databases/data`, {
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${userAToken}`,
+          "X-Firebase-Id-Token": fbIdToken,
+          "X-CSRF-Token": userACsrf,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          databaseId: userADbKey,
+          data: { companyName: "Partial Update Only", config: {} },
+        }),
+      }),
+      testEnv
+    );
+    assert(
+      fsPartialResp.status === 400 && capturedPatchBody === null,
+      "PUT /api/databases/data rejects partial payload missing templates (400) without PATCH"
+    );
+
+    // Mismatched existing dbKey must be rejected with 409 and never issue PATCH
+    capturedPatchBody = null;
+    mockExistingDbKey = "other_company_db";
+    const fsMismatchResp = await edgeWorker.fetch(
+      new Request(`${origin}/api/databases/data`, {
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${userAToken}`,
+          "X-Firebase-Id-Token": fbIdToken,
+          "X-CSRF-Token": userACsrf,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          databaseId: userADbKey,
+          data: {
+            companyName: "Company A Updated",
+            config: {},
+            templates: [{ id: "mee-celup", nama: "Mee Celup" }],
+          },
+        }),
+      }),
+      testEnv
+    );
+    mockExistingDbKey = userADbKey;
+    assert(
+      fsMismatchResp.status === 409 && capturedPatchBody === null,
+      "PUT /api/databases/data rejects mismatched existing dbKey (409) without PATCH"
+    );
+
+    // Full payload omitting overheadTetap preserves existing overheadTetap & sends updateMask.fieldPaths
+    capturedPatchBody = null;
+    capturedPatchUrl = "";
+    const fsPutResp = await edgeWorker.fetch(
+      new Request(`${origin}/api/databases/data`, {
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${userAToken}`,
+          "X-Firebase-Id-Token": fbIdToken,
+          "X-CSRF-Token": userACsrf,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          databaseId: userADbKey,
+          data: {
+            ownerId: "attacker_override",
+            companyName: "Company A Updated",
+            config: { passwordHash: "drop-me", kataLaluanLogMasuk: "drop-me" },
+            templates: [{ id: "mee-celup", nama: "Mee Celup" }],
+          },
+        }),
+      }),
+      testEnv
+    );
+    const fsPutJson: any = await fsPutResp.json();
+    const patchedDecoded = fromFirestoreDocument(capturedPatchBody);
+    assert(
+      fsPutResp.status === 200 &&
+        fsPutJson.syncProvider === "firestore" &&
+        fsPutJson.persisted === true &&
+        capturedPatchUrl.includes("updateMask.fieldPaths=") &&
+        patchedDecoded.ownerId === "user_a" &&
+        !("passwordHash" in patchedDecoded.config) &&
+        patchedDecoded.config.kataLaluanLogMasuk === "" &&
+        Array.isArray(patchedDecoded.overheadTetap) &&
+        patchedDecoded.overheadTetap.length === 1 &&
+        patchedDecoded.overheadTetap[0].id === "sewa",
+      "PUT /api/databases/data uses updateMask, preserves ownerId & omitted arrays, and strips secrets"
+    );
+
+    capturedPatchBody = null;
+    simulatePreRead429 = true;
+    const fs429Resp = await edgeWorker.fetch(
+      new Request(`${origin}/api/databases/data`, {
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${userAToken}`,
+          "X-Firebase-Id-Token": fbIdToken,
+          "X-CSRF-Token": userACsrf,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          databaseId: userADbKey,
+          data: {
+            companyName: "Company A",
+            config: {},
+            templates: [{ id: "mee-celup", nama: "Mee Celup" }],
+          },
+        }),
+      }),
+      testEnv
+    );
+    assert(
+      fs429Resp.status === 429 && capturedPatchBody === null,
+      "PUT /api/databases/data aborts cleanly on pre-read 429 without issuing blind PATCH"
+    );
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+}
+
+await runEdgeWorkerIntegrationTests();
 
 console.log("\n=======================================================");
 console.log(`VALIDATION SUMMARY: ${passed} PASSED, ${failed} FAILED`);

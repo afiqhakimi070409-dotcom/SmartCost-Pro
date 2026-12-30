@@ -147,7 +147,7 @@ function applySecurityAndCorsHeaders(headers: Headers, request: Request, env: En
     headers.set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS, HEAD");
     headers.set(
       "Access-Control-Allow-Headers",
-      "Content-Type, Authorization, X-SmartCost-Session, X-CSRF-Token, X-Requested-With"
+      "Content-Type, Authorization, X-SmartCost-Session, X-Firebase-Id-Token, X-CSRF-Token, X-Requested-With"
     );
     headers.set(
       "Access-Control-Expose-Headers",
@@ -412,6 +412,215 @@ async function constantTimeTextEqual(a: string, b: string): Promise<boolean> {
   return diff === 0;
 }
 
+const DEV_SANDBOX_DB_ID = "pengekosan_dev_sandbox_db";
+const DEFAULT_FIRESTORE_PROJECT_ID = "reflecting-booth-740ks";
+const DEFAULT_FIRESTORE_DATABASE_ID = "ai-studio-remixsmartcostpr-940297e1-af61-42e5-8469-9bca8d60c481";
+const DB_KEY_REGEX = /^[a-zA-Z0-9_\-:.]{1,128}$/;
+
+export function sanitizeFirestoreDocId(keyOrName: string): string {
+  return (keyOrName || "")
+    .trim()
+    .replace(/[^a-zA-Z0-9_\-]/g, "_")
+    .slice(0, 128);
+}
+
+export function isValidDbKey(key: string): boolean {
+  return Boolean(key && DB_KEY_REGEX.test(key));
+}
+
+export function canEdgeActorAccessDatabase(
+  actor: Pick<EdgeSessionPayload, "uid" | "dbKey" | "role" | "isVerifiedDeveloper">,
+  targetDbId: string
+): boolean {
+  if (!isValidDbKey(targetDbId)) return false;
+  if (actor.isVerifiedDeveloper && actor.role === "developer") {
+    return true;
+  }
+  const expectedOwnDb = `pengekosan_userdb_${actor.uid}`;
+  return targetDbId === actor.dbKey || targetDbId === expectedOwnDb;
+}
+
+function verifyEdgeCsrfForMutation(request: Request, actor: EdgeSessionPayload): boolean {
+  const csrfHeader = request.headers.get("X-CSRF-Token")?.trim();
+  if (csrfHeader) {
+    return csrfHeader === actor.csrfToken;
+  }
+  const authHeader = request.headers.get("Authorization")?.trim() || "";
+  if (authHeader.startsWith("Bearer ") && authHeader.length > 10) {
+    return true;
+  }
+  if (request.headers.get("X-SmartCost-Session")?.trim()) {
+    return true;
+  }
+  if (request.headers.get("X-Firebase-Id-Token")?.trim()) {
+    return true;
+  }
+  return false;
+}
+
+async function resolveVerifiedFirebaseBearerForFirestore(
+  request: Request,
+  env: Env
+): Promise<{ token: string; user: { uid: string; email?: string; emailVerified: boolean; name?: string } } | null> {
+  const dedicatedHeader = request.headers.get("X-Firebase-Id-Token")?.trim() || "";
+  const authHeader = request.headers.get("Authorization")?.trim() || "";
+  const bearerRaw = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+  const candidate =
+    dedicatedHeader ||
+    (bearerRaw && !bearerRaw.startsWith("scs.") && !bearerRaw.startsWith("scs_edge.") ? bearerRaw : "");
+  if (!candidate) return null;
+  const user = await verifyFirebaseIdTokenEdge(candidate, env);
+  if (!user) return null;
+  return { token: candidate, user };
+}
+
+export function fromFirestoreValue(val: any): any {
+  if (!val || typeof val !== "object") return null;
+  if ("nullValue" in val) return null;
+  if ("booleanValue" in val) return Boolean(val.booleanValue);
+  if ("integerValue" in val) {
+    const n = Number(val.integerValue);
+    return Number.isFinite(n) ? n : 0;
+  }
+  if ("doubleValue" in val) {
+    const n = Number(val.doubleValue);
+    return Number.isFinite(n) ? n : 0;
+  }
+  if ("stringValue" in val) return String(val.stringValue);
+  if ("timestampValue" in val) return String(val.timestampValue);
+  if ("arrayValue" in val) {
+    const vals = Array.isArray(val.arrayValue?.values) ? val.arrayValue.values : [];
+    return vals.map(fromFirestoreValue);
+  }
+  if ("mapValue" in val) {
+    const fields = val.mapValue?.fields && typeof val.mapValue.fields === "object" ? val.mapValue.fields : {};
+    const out: Record<string, any> = {};
+    for (const [k, v] of Object.entries(fields)) {
+      out[k] = fromFirestoreValue(v);
+    }
+    return out;
+  }
+  return null;
+}
+
+export function fromFirestoreDocument(docJson: any): Record<string, any> {
+  const fields = docJson?.fields && typeof docJson.fields === "object" ? docJson.fields : {};
+  const out: Record<string, any> = {};
+  for (const [k, v] of Object.entries(fields)) {
+    out[k] = fromFirestoreValue(v);
+  }
+  return out;
+}
+
+export function toFirestoreValue(val: any): any {
+  if (val === null || val === undefined) {
+    return { nullValue: null };
+  }
+  if (typeof val === "boolean") {
+    return { booleanValue: val };
+  }
+  if (typeof val === "number") {
+    if (!Number.isFinite(val)) return { doubleValue: 0 };
+    if (Number.isInteger(val) && Math.abs(val) <= Number.MAX_SAFE_INTEGER) {
+      return { integerValue: String(val) };
+    }
+    return { doubleValue: val };
+  }
+  if (typeof val === "string") {
+    return { stringValue: val };
+  }
+  if (Array.isArray(val)) {
+    return {
+      arrayValue: {
+        values: val.filter((item) => item !== undefined).map(toFirestoreValue),
+      },
+    };
+  }
+  if (typeof val === "object") {
+    const fields: Record<string, any> = {};
+    for (const [k, v] of Object.entries(val)) {
+      if (v === undefined) continue;
+      fields[k] = toFirestoreValue(v);
+    }
+    return { mapValue: { fields } };
+  }
+  return { stringValue: String(val) };
+}
+
+function stripSensitiveConfigFields(rawCfg: any): Record<string, any> {
+  if (!rawCfg || typeof rawCfg !== "object" || Array.isArray(rawCfg)) return {};
+  const out: Record<string, any> = { ...rawCfg };
+  delete out.passwordHash;
+  delete out.password;
+  delete out.salt;
+  if ("kataLaluanLogMasuk" in out) {
+    out.kataLaluanLogMasuk = "";
+  }
+  return out;
+}
+
+export function sanitizeCompanyPayloadForFirestore(
+  rawPayload: any,
+  opts: {
+    sanitizedId: string;
+    dbKey: string;
+    ownerId: string;
+    fallbackCompanyName: string;
+  }
+): Record<string, any> {
+  const src = rawPayload && typeof rawPayload === "object" && !Array.isArray(rawPayload) ? rawPayload : {};
+  const nowIso = new Date().toISOString();
+  const rawName = String(src.companyName || src.config?.namaSyarikat || opts.fallbackCompanyName || "SCHOOL ENTERPRISE").trim();
+  const companyName = (rawName || "SCHOOL ENTERPRISE").slice(0, 128);
+  const updatedAt =
+    typeof src.updatedAt === "string" && src.updatedAt.trim() ? src.updatedAt.trim().slice(0, 64) : nowIso;
+  const activeProductId =
+    typeof src.activeProductId === "string" && src.activeProductId.trim()
+      ? src.activeProductId.trim().slice(0, 128)
+      : "";
+  const version =
+    typeof src.version === "string" && src.version.trim() ? src.version.trim().slice(0, 32) : "2.0";
+
+  const templates = Array.isArray(src.templates)
+    ? src.templates.slice(0, 500).map((tpl: any) => {
+        if (!tpl || typeof tpl !== "object") return tpl;
+        return {
+          ...tpl,
+          ...(tpl.konfigurasi && typeof tpl.konfigurasi === "object"
+            ? { konfigurasi: stripSensitiveConfigFields(tpl.konfigurasi) }
+            : {}),
+        };
+      })
+    : [];
+
+  const result: Record<string, any> = {
+    id: opts.sanitizedId,
+    dbKey: opts.dbKey.slice(0, 128),
+    companyName,
+    ownerId: opts.ownerId.slice(0, 128),
+    updatedAt,
+    config: stripSensitiveConfigFields(src.config),
+    templates,
+    version,
+    savedAt: nowIso.slice(0, 64),
+    bahanMentah: Array.isArray(src.bahanMentah) ? src.bahanMentah.slice(0, 1000) : [],
+    buruhLangsung: Array.isArray(src.buruhLangsung) ? src.buruhLangsung.slice(0, 500) : [],
+    overheadBerubah: Array.isArray(src.overheadBerubah) ? src.overheadBerubah.slice(0, 500) : [],
+    overheadTetap: Array.isArray(src.overheadTetap) ? src.overheadTetap.slice(0, 500) : [],
+    isDevSandbox: Boolean(src.isDevSandbox) && opts.dbKey === DEV_SANDBOX_DB_ID,
+  };
+  if (activeProductId) {
+    result.activeProductId = activeProductId;
+  }
+  return result;
+}
+
+function buildFirestoreCompanyDocUrl(env: Env, sanitizedId: string): string {
+  const projectId = cleanEnvValue(env.FIRESTORE_PROJECT_ID) || DEFAULT_FIRESTORE_PROJECT_ID;
+  const databaseId = cleanEnvValue(env.FIRESTORE_DATABASE_ID) || DEFAULT_FIRESTORE_DATABASE_ID;
+  return `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(databaseId)}/documents/companies/${encodeURIComponent(sanitizedId)}`;
+}
+
 function buildMrCostBusinessSummary(businessData: any): string {
   if (!businessData || typeof businessData !== "object") return "";
   try {
@@ -600,6 +809,8 @@ export default {
             "POST /api/auth/edge-session",
             "GET /api/auth/session",
             "POST /api/auth/logout",
+            "GET /api/databases/data",
+            "PUT /api/databases/data",
             "POST /api/mrcost/chat",
           ],
           clientDirectFirebaseServices: [
@@ -760,9 +971,12 @@ export default {
         }
         const safeRole = rawRole as EdgeSessionPayload["role"];
         const companyName = String(body.companyName || "SCHOOL ENTERPRISE").trim().slice(0, 128);
+        const rawDbKey = String(body.dbKey || "").trim();
+        const fallbackDbKey = `pengekosan_company_db_${username.toLowerCase().replace(/[^a-z0-9_-]/g, "_")}`.slice(0, 128);
         const dbKey =
-          String(body.dbKey || "").trim() ||
-          `pengekosan_company_db_${username.toLowerCase().replace(/[^a-z0-9_-]/g, "_")}`;
+          rawDbKey && isValidDbKey(rawDbKey) && rawDbKey !== DEV_SANDBOX_DB_ID
+            ? rawDbKey
+            : fallbackDbKey;
         const nowSec = Math.floor(Date.now() / 1000);
         const csrfToken = randomTokenHex(16);
         const sessionPayload: EdgeSessionPayload = {
@@ -1106,9 +1320,23 @@ export default {
         if (request.method === "POST") {
           const body = await readJsonBodySafe(request);
           const requestedDbKey = String(body.databaseId || body.dbKey || "").trim();
-          const safeDbKey = requestedDbKey || actor.dbKey;
+          const targetDbKey = requestedDbKey || actor.dbKey;
+          if (!isValidDbKey(targetDbKey)) {
+            return jsonResponse({ error: "Kunci pangkalan data tidak sah.", code: "INVALID_DB_KEY" }, request, env, 400, {
+              "X-SmartCost-Node": pool,
+            });
+          }
+          if (!canEdgeActorAccessDatabase(actor, targetDbKey)) {
+            return jsonResponse(
+              { error: "Akses ke pangkalan data ini tidak dibenarkan.", code: "DB_ACCESS_DENIED" },
+              request,
+              env,
+              403,
+              { "X-SmartCost-Node": pool }
+            );
+          }
           return jsonResponse(
-            { ok: true, activeDbKey: safeDbKey, edgeMode: true },
+            { ok: true, activeDbKey: targetDbKey, edgeMode: true },
             request,
             env,
             200,
@@ -1130,11 +1358,27 @@ export default {
           return jsonResponse({ error: "Sesi tidak sah." }, request, env, 401, { "X-SmartCost-Node": pool });
         }
         const body = await readJsonBodySafe(request);
+        const requestedDbKey = String(body.databaseId || body.dbKey || "").trim();
+        const targetDbKey = requestedDbKey || actor.dbKey;
+        if (!isValidDbKey(targetDbKey)) {
+          return jsonResponse({ error: "Kunci pangkalan data tidak sah.", code: "INVALID_DB_KEY" }, request, env, 400, {
+            "X-SmartCost-Node": pool,
+          });
+        }
+        if (!canEdgeActorAccessDatabase(actor, targetDbKey)) {
+          return jsonResponse(
+            { error: "Akses ke pangkalan data ini tidak dibenarkan.", code: "DB_ACCESS_DENIED" },
+            request,
+            env,
+            403,
+            { "X-SmartCost-Node": pool }
+          );
+        }
         return jsonResponse(
           {
             ok: true,
-            databaseId: String(body.databaseId || actor.dbKey),
-            companyName: String(body.companyName || actor.companyName),
+            databaseId: targetDbKey,
+            companyName: String(body.companyName || actor.companyName).slice(0, 128),
             edgeMode: true,
           },
           request,
@@ -1142,6 +1386,439 @@ export default {
           200,
           { "X-SmartCost-Node": pool }
         );
+      }
+
+      // 4g-data. Cross-Device Company Workspace Persistence via Firestore REST API v1 (GET & PUT /api/databases/data)
+      if (url.pathname === "/api/databases/data" && (request.method === "GET" || request.method === "PUT")) {
+        const actor = await resolveEdgeActor(request, env);
+        if (!actor) {
+          return jsonResponse(
+            { error: "Sesi tamat tempoh atau tidak sah.", code: "SESSION_REQUIRED" },
+            request,
+            env,
+            401,
+            { "X-SmartCost-Node": pool }
+          );
+        }
+
+        if (request.method === "GET") {
+          const requestedDbId = (url.searchParams.get("databaseId") || "").trim();
+          const targetDbId = requestedDbId || actor.dbKey;
+          if (!isValidDbKey(targetDbId)) {
+            return jsonResponse({ error: "Kunci pangkalan data tidak sah.", code: "INVALID_DB_KEY" }, request, env, 400, {
+              "X-SmartCost-Node": pool,
+            });
+          }
+          if (!canEdgeActorAccessDatabase(actor, targetDbId)) {
+            return jsonResponse(
+              { error: "Akses ke pangkalan data ini tidak dibenarkan.", code: "DB_ACCESS_DENIED" },
+              request,
+              env,
+              403,
+              { "X-SmartCost-Node": pool }
+            );
+          }
+
+          const fbAuth = await resolveVerifiedFirebaseBearerForFirestore(request, env);
+          if (!fbAuth) {
+            return jsonResponse(
+              {
+                found: false,
+                databaseId: targetDbId,
+                data: null,
+                edgeMode: true,
+                syncProvider: "local-cache",
+              },
+              request,
+              env,
+              200,
+              { "X-SmartCost-Node": pool }
+            );
+          }
+          if (!actor.isVerifiedDeveloper && fbAuth.user.uid !== actor.uid) {
+            return jsonResponse(
+              { error: "Identiti sesi tidak sepadan dengan akaun Firebase.", code: "AUTH_UID_MISMATCH" },
+              request,
+              env,
+              403,
+              { "X-SmartCost-Node": pool }
+            );
+          }
+
+          const sanitizedId = sanitizeFirestoreDocId(targetDbId);
+          if (!sanitizedId) {
+            return jsonResponse({ error: "Kunci pangkalan data tidak sah.", code: "INVALID_DB_KEY" }, request, env, 400, {
+              "X-SmartCost-Node": pool,
+            });
+          }
+
+          try {
+            const fsUrl = buildFirestoreCompanyDocUrl(env, sanitizedId);
+            const fsResp = await fetch(fsUrl, {
+              method: "GET",
+              headers: { Authorization: `Bearer ${fbAuth.token}` },
+            });
+            if (fsResp.status === 404) {
+              return jsonResponse(
+                {
+                  found: false,
+                  databaseId: targetDbId,
+                  data: null,
+                  edgeMode: true,
+                  syncProvider: "firestore",
+                },
+                request,
+                env,
+                200,
+                { "X-SmartCost-Node": pool }
+              );
+            }
+            if (fsResp.status === 403 || fsResp.status === 401) {
+              return jsonResponse(
+                { error: "Akses ke pangkalan data ini tidak dibenarkan.", code: "DB_ACCESS_DENIED" },
+                request,
+                env,
+                403,
+                { "X-SmartCost-Node": pool }
+              );
+            }
+            if (!fsResp.ok) {
+              return jsonResponse(
+                {
+                  error:
+                    fsResp.status === 429
+                      ? "Had kuota pangkalan data awan dicapai buat sementara waktu."
+                      : "Gagal membaca data syarikat daripada pangkalan data awan.",
+                  code: fsResp.status === 429 ? "FIRESTORE_QUOTA_EXCEEDED" : "FIRESTORE_READ_ERROR",
+                },
+                request,
+                env,
+                fsResp.status === 429 ? 429 : 502,
+                { "X-SmartCost-Node": pool }
+              );
+            }
+            const docJson = await fsResp.json();
+            const decoded = fromFirestoreDocument(docJson);
+            if (!actor.isVerifiedDeveloper && decoded.ownerId && decoded.ownerId !== fbAuth.user.uid) {
+              return jsonResponse(
+                { error: "Akses ke pangkalan data ini tidak dibenarkan.", code: "DB_ACCESS_DENIED" },
+                request,
+                env,
+                403,
+                { "X-SmartCost-Node": pool }
+              );
+            }
+            return jsonResponse(
+              {
+                found: true,
+                databaseId: targetDbId,
+                data: decoded,
+                edgeMode: true,
+                syncProvider: "firestore",
+              },
+              request,
+              env,
+              200,
+              { "X-SmartCost-Node": pool }
+            );
+          } catch {
+            return jsonResponse(
+              {
+                error: "Ralat rangkaian semasa menghubungi pangkalan data awan.",
+                code: "FIRESTORE_NETWORK_ERROR",
+              },
+              request,
+              env,
+              502,
+              { "X-SmartCost-Node": pool }
+            );
+          }
+        }
+
+        // PUT /api/databases/data
+        if (!verifyEdgeCsrfForMutation(request, actor)) {
+          return jsonResponse(
+            { error: "Pengesahan keselamatan sesi gagal.", code: "CSRF_FAILED" },
+            request,
+            env,
+            403,
+            { "X-SmartCost-Node": pool }
+          );
+        }
+        if (actor.role === "auditor") {
+          return jsonResponse(
+            { error: "Peranan Juruaudit adalah baca-sahaja dan tidak boleh mengubah data.", code: "READ_ONLY_ROLE" },
+            request,
+            env,
+            403,
+            { "X-SmartCost-Node": pool }
+          );
+        }
+
+        const body = await readJsonBodySafe(request);
+        const requestedDbId =
+          typeof body.databaseId === "string"
+            ? body.databaseId.trim()
+            : (url.searchParams.get("databaseId") || "").trim();
+        const targetDbId = requestedDbId || actor.dbKey;
+        if (!isValidDbKey(targetDbId)) {
+          return jsonResponse({ error: "Kunci pangkalan data tidak sah.", code: "INVALID_DB_KEY" }, request, env, 400, {
+            "X-SmartCost-Node": pool,
+          });
+        }
+        if (actor.role === "developer" && targetDbId !== DEV_SANDBOX_DB_ID) {
+          return jsonResponse(
+            { error: "Mod Pembangun hanya dibenarkan menulis ke Sandbox Pembangun.", code: "SANDBOX_ISOLATION" },
+            request,
+            env,
+            403,
+            { "X-SmartCost-Node": pool }
+          );
+        }
+        if (!canEdgeActorAccessDatabase(actor, targetDbId)) {
+          return jsonResponse(
+            { error: "Akses ke pangkalan data ini tidak dibenarkan.", code: "DB_ACCESS_DENIED" },
+            request,
+            env,
+            403,
+            { "X-SmartCost-Node": pool }
+          );
+        }
+
+        const rawPayload = body.data && typeof body.data === "object" && !Array.isArray(body.data) ? body.data : body;
+        const sanitizedId = sanitizeFirestoreDocId(targetDbId);
+        if (!sanitizedId) {
+          return jsonResponse({ error: "Kunci pangkalan data tidak sah.", code: "INVALID_DB_KEY" }, request, env, 400, {
+            "X-SmartCost-Node": pool,
+          });
+        }
+
+        // Prevent partial/malformed payloads from overwriting complete company documents
+        const hasValidConfigObj =
+          Boolean(rawPayload?.config) && typeof rawPayload.config === "object" && !Array.isArray(rawPayload.config);
+        const hasNonEmptyTemplates = Array.isArray(rawPayload?.templates) && rawPayload.templates.length > 0;
+        const guardedArrayKeys = ["bahanMentah", "buruhLangsung", "overheadBerubah", "overheadTetap"] as const;
+        const hasMalformedArrayField = guardedArrayKeys.some(
+          (k) => rawPayload[k] !== undefined && rawPayload[k] !== null && !Array.isArray(rawPayload[k])
+        );
+        if (hasMalformedArrayField) {
+          return jsonResponse(
+            { error: "Struktur senarai kos tidak sah.", code: "INVALID_PAYLOAD_FIELD" },
+            request,
+            env,
+            400,
+            { "X-SmartCost-Node": pool }
+          );
+        }
+
+        const fbAuth = await resolveVerifiedFirebaseBearerForFirestore(request, env);
+        if (!fbAuth) {
+          return jsonResponse(
+            {
+              success: false,
+              persisted: false,
+              requiresFirebaseAuth: true,
+              databaseId: targetDbId,
+              edgeMode: true,
+              syncProvider: "local-cache",
+              message: "Data disimpan secara tempatan. Log masuk menggunakan Google untuk penyegerakan awan merentas peranti.",
+            },
+            request,
+            env,
+            200,
+            { "X-SmartCost-Node": pool }
+          );
+        }
+        if (!actor.isVerifiedDeveloper && fbAuth.user.uid !== actor.uid) {
+          return jsonResponse(
+            { error: "Identiti sesi tidak sepadan dengan akaun Firebase.", code: "AUTH_UID_MISMATCH" },
+            request,
+            env,
+            403,
+            { "X-SmartCost-Node": pool }
+          );
+        }
+        if (!hasValidConfigObj || !hasNonEmptyTemplates) {
+          return jsonResponse(
+            {
+              error: "Dokumen tidak lengkap (config dan templates diperlukan) — penulisan dibatalkan bagi melindungi data sedia ada.",
+              code: "PARTIAL_PAYLOAD_REJECTED",
+            },
+            request,
+            env,
+            400,
+            { "X-SmartCost-Node": pool }
+          );
+        }
+
+        try {
+          const fsUrl = buildFirestoreCompanyDocUrl(env, sanitizedId);
+          // Inspect existing document first so ownerId, id, and dbKey remain protected per firestore.rules
+          let resolvedOwnerId = fbAuth.user.uid;
+          let resolvedDocId = sanitizedId;
+          let existingDoc: Record<string, any> | null = null;
+          const existingResp = await fetch(fsUrl, {
+            method: "GET",
+            headers: { Authorization: `Bearer ${fbAuth.token}` },
+          });
+          if (existingResp.status === 403 || existingResp.status === 401) {
+            return jsonResponse(
+              { error: "Akses menulis ke pangkalan data ini tidak dibenarkan.", code: "DB_ACCESS_DENIED" },
+              request,
+              env,
+              403,
+              { "X-SmartCost-Node": pool }
+            );
+          }
+          if (!existingResp.ok && existingResp.status !== 404) {
+            return jsonResponse(
+              {
+                error:
+                  existingResp.status === 429
+                    ? "Had kuota pangkalan data awan dicapai buat sementara waktu."
+                    : "Gagal menyemak dokumen syarikat di pangkalan data awan.",
+                code: existingResp.status === 429 ? "FIRESTORE_QUOTA_EXCEEDED" : "FIRESTORE_READ_ERROR",
+              },
+              request,
+              env,
+              existingResp.status === 429 ? 429 : 502,
+              { "X-SmartCost-Node": pool }
+            );
+          }
+          if (existingResp.ok) {
+            existingDoc = fromFirestoreDocument(await existingResp.json());
+            if (existingDoc.ownerId && existingDoc.ownerId !== fbAuth.user.uid && !actor.isVerifiedDeveloper) {
+              return jsonResponse(
+                { error: "Akses menulis ke pangkalan data ini tidak dibenarkan.", code: "DB_ACCESS_DENIED" },
+                request,
+                env,
+                403,
+                { "X-SmartCost-Node": pool }
+              );
+            }
+            if (typeof existingDoc.dbKey === "string" && existingDoc.dbKey && existingDoc.dbKey !== targetDbId) {
+              return jsonResponse(
+                { error: "Kunci pangkalan data tidak sepadan dengan dokumen sedia ada.", code: "DB_KEY_MISMATCH" },
+                request,
+                env,
+                409,
+                { "X-SmartCost-Node": pool }
+              );
+            }
+            if (typeof existingDoc.ownerId === "string" && existingDoc.ownerId) {
+              resolvedOwnerId = existingDoc.ownerId;
+            }
+            if (typeof existingDoc.id === "string" && existingDoc.id) {
+              resolvedDocId = existingDoc.id;
+            }
+          }
+
+          // Merge omitted optional fields/arrays from existing doc so nothing is ever wiped to []
+          const mergedRawPayload: Record<string, any> = { ...rawPayload };
+          if (existingDoc) {
+            if (!mergedRawPayload.companyName && typeof existingDoc.companyName === "string") {
+              mergedRawPayload.companyName = existingDoc.companyName;
+            }
+            if (!mergedRawPayload.activeProductId && typeof existingDoc.activeProductId === "string") {
+              mergedRawPayload.activeProductId = existingDoc.activeProductId;
+            }
+            if (!mergedRawPayload.version && typeof existingDoc.version === "string") {
+              mergedRawPayload.version = existingDoc.version;
+            }
+            for (const arrKey of guardedArrayKeys) {
+              if (!Array.isArray(mergedRawPayload[arrKey]) && Array.isArray(existingDoc[arrKey])) {
+                mergedRawPayload[arrKey] = existingDoc[arrKey];
+              }
+            }
+          }
+
+          const cleanDoc = sanitizeCompanyPayloadForFirestore(mergedRawPayload, {
+            sanitizedId: resolvedDocId,
+            dbKey: targetDbId,
+            ownerId: resolvedOwnerId,
+            fallbackCompanyName: actor.companyName || "SCHOOL ENTERPRISE",
+          });
+          const firestoreBody = JSON.stringify({
+            fields: toFirestoreValue(cleanDoc).mapValue.fields,
+          });
+          if (firestoreBody.length > 950_000) {
+            return jsonResponse(
+              { error: "Saiz data syarikat melebihi had dokumen awan.", code: "PAYLOAD_TOO_LARGE" },
+              request,
+              env,
+              413,
+              { "X-SmartCost-Node": pool }
+            );
+          }
+
+          // Use updateMask.fieldPaths when updating an existing doc so unknown/legacy fields are preserved intact
+          let patchUrl = fsUrl;
+          if (existingDoc) {
+            const maskParams = Object.keys(cleanDoc)
+              .map((field) => `updateMask.fieldPaths=${encodeURIComponent(field)}`)
+              .join("&");
+            patchUrl = `${fsUrl}?${maskParams}`;
+          }
+
+          const writeResp = await fetch(patchUrl, {
+            method: "PATCH",
+            headers: {
+              Authorization: `Bearer ${fbAuth.token}`,
+              "Content-Type": "application/json",
+            },
+            body: firestoreBody,
+          });
+          if (writeResp.status === 403 || writeResp.status === 401) {
+            return jsonResponse(
+              { error: "Akses menulis ke pangkalan data ini ditolak oleh peraturan keselamatan.", code: "DB_ACCESS_DENIED" },
+              request,
+              env,
+              403,
+              { "X-SmartCost-Node": pool }
+            );
+          }
+          if (!writeResp.ok) {
+            return jsonResponse(
+              {
+                error:
+                  writeResp.status === 429
+                    ? "Had kuota pangkalan data awan dicapai buat sementara waktu."
+                    : "Gagal menyimpan data syarikat ke pangkalan data awan.",
+                code: writeResp.status === 429 ? "FIRESTORE_QUOTA_EXCEEDED" : "FIRESTORE_WRITE_ERROR",
+              },
+              request,
+              env,
+              writeResp.status === 429 ? 429 : 502,
+              { "X-SmartCost-Node": pool }
+            );
+          }
+
+          return jsonResponse(
+            {
+              success: true,
+              persisted: true,
+              databaseId: targetDbId,
+              updatedAt: cleanDoc.updatedAt,
+              edgeMode: true,
+              syncProvider: "firestore",
+            },
+            request,
+            env,
+            200,
+            { "X-SmartCost-Node": pool }
+          );
+        } catch {
+          return jsonResponse(
+            {
+              error: "Ralat rangkaian semasa menyimpan data ke pangkalan data awan.",
+              code: "FIRESTORE_NETWORK_ERROR",
+            },
+            request,
+            env,
+            502,
+            { "X-SmartCost-Node": pool }
+          );
+        }
       }
 
       // 4h. Telemetry & Mr. Cost History (Non-blocking Edge Ack)

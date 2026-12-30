@@ -3,7 +3,7 @@
 # - Edge API Gateway & Routing: Cloudflare Workers Free (100,000 req/day, 10ms CPU/req)
 # - Zero Paid Features Enabled (No Durable Objects, No Paid Queues, No Paid Load Balancer)
 
-name = "smartcost-zero-cost-gateway"
+name = "smartcost-pro"
 main = "workers/smartcost-edge-worker.ts"
 compatibility_date = "2026-01-01"
 workers_dev = true

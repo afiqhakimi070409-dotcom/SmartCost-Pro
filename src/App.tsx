@@ -766,6 +766,14 @@ export default function App() {
           ? syncHeaders
           : await getAuthFetchHeaders({ "Content-Type": "application/json" });
       if (!headers["Authorization"] && !headers["X-SmartCost-Session"]) return false;
+      if (!keepalive && auth.currentUser) {
+        try {
+          const fbIdToken = await auth.currentUser.getIdToken();
+          if (fbIdToken) {
+            headers["X-Firebase-Id-Token"] = fbIdToken;
+          }
+        } catch {}
+      }
       const safePayload: Record<string, any> = {
         ...compDbPayload,
         config: {
@@ -789,7 +797,10 @@ export default function App() {
         body: JSON.stringify({ databaseId: dbKey, data: safePayload }),
         keepalive,
       });
-      return res.ok;
+      if (!res.ok) return false;
+      const resJson = await res.json().catch(() => null);
+      if (resJson && resJson.persisted === false) return false;
+      return true;
     } catch (err) {
       console.warn("[SmartCost DB] Server sync warning:", err);
       return false;
@@ -800,13 +811,18 @@ export default function App() {
     const flushPendingSync = () => {
       if (pendingServerSyncRef.current) {
         const { dbKey, payload } = pendingServerSyncRef.current;
+        pendingServerSyncRef.current = null;
         if (dbSyncTimerRef.current) {
           clearTimeout(dbSyncTimerRef.current);
           dbSyncTimerRef.current = null;
         }
-        pushCompanyDbToServer(dbKey, payload, true).catch(() => {});
-      }
-      if (pendingFirestoreSyncRef.current) {
+        if (auth.currentUser) {
+          // On pagehide/beforeunload, keepalive fetch cannot await getIdToken(), so use SDK fallback once
+          syncCompanyToFirestore(dbKey, { ...payload, dbKey }, dbKey).catch(() => {});
+        } else {
+          pushCompanyDbToServer(dbKey, payload, true).catch(() => {});
+        }
+      } else if (pendingFirestoreSyncRef.current) {
         const { dbKey, payload } = pendingFirestoreSyncRef.current;
         pendingFirestoreSyncRef.current = null;
         if (firestoreSyncTimerRef.current) {
@@ -1249,12 +1265,21 @@ export default function App() {
           }
 
           if (!isDev) {
+            const dataHeaders: Record<string, string> = { ...latestHeaders };
+            if (auth.currentUser) {
+              try {
+                const fbIdToken = await auth.currentUser.getIdToken();
+                if (fbIdToken) {
+                  dataHeaders["X-Firebase-Id-Token"] = fbIdToken;
+                }
+              } catch {}
+            }
             const serverDataResp = await fetch(
               apiUrl(`/api/databases/data?databaseId=${encodeURIComponent(targetDbKey)}`),
               {
                 method: "GET",
                 credentials: getFetchCredentialsMode(),
-                headers: latestHeaders,
+                headers: dataHeaders,
                 cache: "no-store",
               }
             ).catch(() => null);
@@ -1278,17 +1303,58 @@ export default function App() {
                   normalizeAndApplyCompanyDb(serverDb, targetDbKey, resolvedAuthUsername, true);
                   return;
                 }
-                await pushCompanyDbToServer(targetDbKey, normalizedInitialDb);
-              } else if (!body?.found && (hadValidLocalDb || isSabaideeSeedUser || isDefaultAdminDemo)) {
-                const seededToPersist = {
+                if (hadValidLocalDb && !isSeedOnlyLocal) {
+                  const ok = await pushCompanyDbToServer(targetDbKey, normalizedInitialDb);
+                  if (!ok && auth.currentUser) {
+                    await syncCompanyToFirestore(
+                      targetDbKey,
+                      { ...normalizedInitialDb, dbKey: targetDbKey },
+                      targetDbKey
+                    );
+                  }
+                }
+                return;
+              }
+
+              // Primary GET did not find a document under targetDbKey — check legacy Firestore doc ID before writing anything
+              if (auth.currentUser && !isDev) {
+                const legacyRemote = await fetchCompanyFromFirestore(targetDbKey, companyName).catch(() => null);
+                if (dbLoadSeqRef.current !== loadSeq) return;
+                if (legacyRemote && Array.isArray(legacyRemote.templates) && legacyRemote.templates.length > 0) {
+                  const localUpdatedStr = (normalizedInitialDb as any)?.updatedAt || "";
+                  const localUpdatedMs = localUpdatedStr ? Date.parse(localUpdatedStr) : 0;
+                  const remoteUpdatedMs = legacyRemote.updatedAt ? Date.parse(legacyRemote.updatedAt) : 0;
+                  const shouldHydrateLegacy =
+                    !hadValidLocalDb ||
+                    isSeedOnlyLocal ||
+                    isLegacyPopiaInSabaideeDb ||
+                    isStaleDec8SabaideeSeed ||
+                    (Number.isFinite(remoteUpdatedMs) &&
+                      remoteUpdatedMs >= (Number.isFinite(localUpdatedMs) ? localUpdatedMs : 0));
+                  if (shouldHydrateLegacy) {
+                    normalizeAndApplyCompanyDb(legacyRemote as any, targetDbKey, resolvedAuthUsername, true);
+                  }
+                  return;
+                }
+              }
+
+              // Never auto-create seed documents if no existing server/legacy doc was found — only persist genuine local user data
+              if (
+                !body?.found &&
+                body?.syncProvider !== "local-cache" &&
+                hadValidLocalDb &&
+                !isSeedOnlyLocal
+              ) {
+                const localToPersist = {
                   ...normalizedInitialDb,
-                  updatedAt: hadValidLocalDb
-                    ? (normalizedInitialDb?.updatedAt || new Date().toISOString())
-                    : (normalizedInitialDb?.updatedAt || "2025-01-01T00:00:00.000Z"),
+                  updatedAt: normalizedInitialDb?.updatedAt || new Date().toISOString(),
                 };
-                delete (seededToPersist as any).isFallbackSeed;
-                normalizeAndApplyCompanyDb(seededToPersist, targetDbKey, resolvedAuthUsername, true);
-                await pushCompanyDbToServer(targetDbKey, seededToPersist);
+                delete (localToPersist as any).isFallbackSeed;
+                normalizeAndApplyCompanyDb(localToPersist, targetDbKey, resolvedAuthUsername, true);
+                const ok = await pushCompanyDbToServer(targetDbKey, localToPersist);
+                if (!ok && auth.currentUser) {
+                  await syncCompanyToFirestore(targetDbKey, { ...localToPersist, dbKey: targetDbKey }, targetDbKey);
+                }
               }
             }
           }
@@ -1297,30 +1363,6 @@ export default function App() {
         console.warn("[SmartCost DB] Cross-device load notice:", syncErr);
       }
     })();
-
-    // Seamless Firestore synchronization when user is authenticated with Firebase (strictly keyed by targetDbKey)
-    if (auth.currentUser && !isDev) {
-      fetchCompanyFromFirestore(targetDbKey, companyName).then((remoteData) => {
-        if (dbLoadSeqRef.current !== loadSeq) return;
-        if (remoteData && Array.isArray(remoteData.templates) && remoteData.templates.length > 0) {
-          const localUpdatedStr = (normalizedInitialDb as any)?.updatedAt || "";
-          const localUpdatedMs = localUpdatedStr ? Date.parse(localUpdatedStr) : 0;
-          const remoteUpdatedMs = remoteData.updatedAt ? Date.parse(remoteData.updatedAt) : 0;
-          const shouldHydrateFromCloud =
-            !hadValidLocalDb ||
-            isSeedOnlyLocal ||
-            isLegacyPopiaInSabaideeDb ||
-            isStaleDec8SabaideeSeed ||
-            (Number.isFinite(remoteUpdatedMs) &&
-              remoteUpdatedMs > (Number.isFinite(localUpdatedMs) ? localUpdatedMs : 0));
-          if (shouldHydrateFromCloud) {
-            normalizeAndApplyCompanyDb(remoteData as any, targetDbKey, resolvedAuthUsername, true);
-          }
-        }
-      }).catch((e) => {
-        console.warn("[SmartCost] Firestore fetch notice:", e);
-      });
-    }
   };
 
   const markAutoSaved = (saveSeq: number) => {
@@ -1426,49 +1468,58 @@ export default function App() {
         localStorage.setItem(currentUser.dbKey, JSON.stringify(compDb));
       }
 
-      // Quota-efficient debounced Firestore sync (>= 1200ms) or immediate on explicit/import actions
-      if (auth.currentUser) {
+      // Single primary cloud save path (Worker PUT /api/databases/data with safe Firestore SDK fallback — zero double writes)
+      if (isLoggedIn && userRole !== "auditor") {
         if (firestoreSyncTimerRef.current) {
           clearTimeout(firestoreSyncTimerRef.current);
           firestoreSyncTimerRef.current = null;
         }
-        if (immediateServerSync) {
-          pendingFirestoreSyncRef.current = null;
-          syncCompanyToFirestore(canonicalDbKey, { ...compDb, dbKey: canonicalDbKey }, canonicalDbKey).catch(() => {});
-        } else {
-          pendingFirestoreSyncRef.current = { dbKey: canonicalDbKey, payload: compDb };
-          firestoreSyncTimerRef.current = setTimeout(() => {
-            firestoreSyncTimerRef.current = null;
-            const pending = pendingFirestoreSyncRef.current;
-            if (!pending) return;
-            pendingFirestoreSyncRef.current = null;
-            syncCompanyToFirestore(pending.dbKey, { ...pending.payload, dbKey: pending.dbKey }, pending.dbKey).catch(() => {});
-          }, 1200);
-        }
-      }
-
-      // Authoritative server DB sync so other browsers/devices stay up to date
-      if (isLoggedIn && userRole !== "auditor") {
+        pendingFirestoreSyncRef.current = null;
         if (dbSyncTimerRef.current) {
           clearTimeout(dbSyncTimerRef.current);
           dbSyncTimerRef.current = null;
         }
+        const runPrimaryWithFallback = async (): Promise<boolean> => {
+          const ok = await pushCompanyDbToServer(canonicalDbKey, compDb).catch(() => false);
+          if (!ok && auth.currentUser) {
+            return syncCompanyToFirestore(canonicalDbKey, { ...compDb, dbKey: canonicalDbKey }, canonicalDbKey).catch(
+              () => false
+            );
+          }
+          return ok;
+        };
         if (immediateServerSync) {
           pendingServerSyncRef.current = null;
-          return pushCompanyDbToServer(canonicalDbKey, compDb).finally(() => {
+          return runPrimaryWithFallback().finally(() => {
             markAutoSaved(saveSeq);
           });
         }
         pendingServerSyncRef.current = { dbKey: canonicalDbKey, payload: compDb };
         dbSyncTimerRef.current = setTimeout(() => {
           dbSyncTimerRef.current = null;
-          pushCompanyDbToServer(canonicalDbKey, compDb)
-            .catch(() => false)
-            .finally(() => {
-              markAutoSaved(saveSeq);
-            });
-        }, 200);
+          pendingServerSyncRef.current = null;
+          runPrimaryWithFallback().finally(() => {
+            markAutoSaved(saveSeq);
+          });
+        }, auth.currentUser ? 1200 : 200);
         return Promise.resolve(true);
+      }
+
+      if (!isLoggedIn && userRole !== "auditor" && auth.currentUser) {
+        if (firestoreSyncTimerRef.current) {
+          clearTimeout(firestoreSyncTimerRef.current);
+          firestoreSyncTimerRef.current = null;
+        }
+        pendingFirestoreSyncRef.current = { dbKey: canonicalDbKey, payload: compDb };
+        firestoreSyncTimerRef.current = setTimeout(() => {
+          firestoreSyncTimerRef.current = null;
+          const pending = pendingFirestoreSyncRef.current;
+          if (!pending) return;
+          pendingFirestoreSyncRef.current = null;
+          syncCompanyToFirestore(pending.dbKey, { ...pending.payload, dbKey: pending.dbKey }, pending.dbKey).catch(
+            () => {}
+          );
+        }, 1200);
       }
 
       markAutoSaved(saveSeq);

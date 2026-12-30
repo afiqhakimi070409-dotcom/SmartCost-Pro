@@ -75,24 +75,57 @@ export async function syncCompanyToFirestore(companyKeyOrId: string, companyData
 
   try {
     const ownerId = auth.currentUser.uid;
-    const { kataLaluanLogMasuk: _strippedPw, ...safeConfig } = (companyData.config || {}) as Record<string, unknown>;
-    const payload = {
+    if (companyData?.ownerId && typeof companyData.ownerId === "string" && companyData.ownerId !== ownerId) {
+      console.warn("[Firestore] Aborting write: ownerId mismatch with authenticated user.");
+      return false;
+    }
+    const hasValidConfig =
+      Boolean(companyData?.config) && typeof companyData.config === "object" && !Array.isArray(companyData.config);
+    const hasNonEmptyTemplates = Array.isArray(companyData?.templates) && companyData.templates.length > 0;
+    if (!hasValidConfig || !hasNonEmptyTemplates) {
+      console.warn("[Firestore] Aborting write: incomplete company payload (missing config or templates).");
+      return false;
+    }
+    const {
+      kataLaluanLogMasuk: _strippedPw,
+      password: _strippedP,
+      passwordHash: _strippedPh,
+      salt: _strippedSalt,
+      ...safeConfig
+    } = (companyData.config || {}) as Record<string, unknown>;
+    const safeTemplates = companyData.templates.slice(0, 500).map((tpl: any) => {
+      if (!tpl || typeof tpl !== "object" || !tpl.konfigurasi || typeof tpl.konfigurasi !== "object") return tpl;
+      const {
+        kataLaluanLogMasuk: _tpw,
+        password: _tp,
+        passwordHash: _tph,
+        salt: _tsalt,
+        ...safeTplCfg
+      } = tpl.konfigurasi as Record<string, unknown>;
+      return { ...tpl, konfigurasi: { ...safeTplCfg, kataLaluanLogMasuk: "" } };
+    });
+    const payload: Record<string, any> = {
       id: sanitizedId,
       ...(uniqueKey ? { dbKey: uniqueKey.slice(0, 128) } : {}),
-      companyName: companyData.companyName || "SCHOOL ENTERPRISE",
+      companyName: String(companyData.companyName || "SCHOOL ENTERPRISE").slice(0, 128),
       ownerId: ownerId,
-      updatedAt: typeof companyData.updatedAt === "string" && companyData.updatedAt ? companyData.updatedAt : new Date().toISOString(),
-      activeProductId: companyData.activeProductId || "popia-cabonara",
-      config: safeConfig,
-      templates: companyData.templates || [],
-      bahanMentah: companyData.bahanMentah || [],
-      buruhLangsung: companyData.buruhLangsung || [],
-      overheadBerubah: companyData.overheadBerubah || [],
-      overheadTetap: companyData.overheadTetap || [],
-      version: companyData.version || "2.0",
+      updatedAt:
+        typeof companyData.updatedAt === "string" && companyData.updatedAt
+          ? companyData.updatedAt.slice(0, 64)
+          : new Date().toISOString(),
+      config: { ...safeConfig, kataLaluanLogMasuk: "" },
+      templates: safeTemplates,
+      version: String(companyData.version || "2.0").slice(0, 32),
       savedAt: new Date().toISOString(),
-      isDevSandbox: Boolean(companyData.isDevSandbox),
+      isDevSandbox: Boolean(companyData.isDevSandbox) && uniqueKey === "pengekosan_dev_sandbox_db",
     };
+    if (typeof companyData.activeProductId === "string" && companyData.activeProductId.trim()) {
+      payload.activeProductId = companyData.activeProductId.trim().slice(0, 128);
+    }
+    if (Array.isArray(companyData.bahanMentah)) payload.bahanMentah = companyData.bahanMentah.slice(0, 1000);
+    if (Array.isArray(companyData.buruhLangsung)) payload.buruhLangsung = companyData.buruhLangsung.slice(0, 500);
+    if (Array.isArray(companyData.overheadBerubah)) payload.overheadBerubah = companyData.overheadBerubah.slice(0, 500);
+    if (Array.isArray(companyData.overheadTetap)) payload.overheadTetap = companyData.overheadTetap.slice(0, 500);
 
     await setDoc(doc(db, "companies", sanitizedId), payload, { merge: true });
     reportObservedFirestoreOp(0, 1);
@@ -158,7 +191,7 @@ export async function syncUserProfileToFirestore(userProfile: any): Promise<bool
       username: userProfile.username || "admin",
       fullName: userProfile.fullName || "Administrator",
       email: userProfile.email || auth.currentUser?.email || "",
-      role: userProfile.role || "admin",
+      role: userProfile.role || "staf",
       companyName: userProfile.companyName || "SCHOOL ENTERPRISE",
       dbKey: userProfile.dbKey || "",
       createdAt: userProfile.createdAt || new Date().toISOString(),
