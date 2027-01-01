@@ -19,6 +19,7 @@ export interface Env {
   APP_COST_TIER?: string;
   FIRESTORE_PROJECT_ID?: string;
   FIRESTORE_DATABASE_ID?: string;
+  FIREBASE_WEB_API_KEY?: string;
   ORIGIN_API_URL?: string;
   ALLOWED_ORIGINS?: string;
   GEMINI_API_KEY?: string;
@@ -166,7 +167,7 @@ function jsonResponse(
 ): Response {
   const headers = new Headers({
     "Content-Type": "application/json; charset=utf-8",
-    "Cache-Control": "no-store, no-cache, must-revalidate, private",
+    "Cache-Control": "no-cache, no-store, must-revalidate, private",
     "Pragma": "no-cache",
     "Expires": "0",
     ...(extraHeaders || {}),
@@ -612,13 +613,128 @@ export function sanitizeCompanyPayloadForFirestore(
   if (activeProductId) {
     result.activeProductId = activeProductId;
   }
+  if (typeof src.clientUpdatedAt === "string" && src.clientUpdatedAt.trim()) {
+    result.clientUpdatedAt = src.clientUpdatedAt.trim().slice(0, 64);
+  }
+  if (typeof src.updatedBy === "string" && src.updatedBy.trim()) {
+    result.updatedBy = src.updatedBy.trim().slice(0, 128);
+  }
+  if (typeof src.syncRevision === "number" && Number.isFinite(src.syncRevision)) {
+    result.syncRevision = src.syncRevision;
+  }
+  if (src.deletedIds && typeof src.deletedIds === "object" && !Array.isArray(src.deletedIds)) {
+    const cutoffMs = Date.now() - 90 * 24 * 60 * 60 * 1000;
+    const entries = Object.entries(src.deletedIds)
+      .filter(([k, v]) => {
+        if (typeof k !== "string" || !k.length || typeof v !== "string" || !v.length) return false;
+        const parsed = Date.parse(v);
+        return !Number.isFinite(parsed) || parsed >= cutoffMs;
+      })
+      .sort((a, b) => String(a[1]).localeCompare(String(b[1])));
+    const trimmed = entries.length > 500 ? entries.slice(entries.length - 500) : entries;
+    result.deletedIds = Object.fromEntries(trimmed.map(([k, v]) => [k, String(v).slice(0, 64)]));
+  }
   return result;
 }
 
-function buildFirestoreCompanyDocUrl(env: Env, sanitizedId: string): string {
+const SYNTHETIC_AUTH_EMAIL_DOMAIN = "users.smartcost.app";
+
+function normalizeUsernameKeyEdge(username: string): string {
+  return String(username || "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, "_")
+    .replace(/\./g, "_")
+    .replace(/[^a-z0-9_-]/g, "")
+    .replace(/_+/g, "_")
+    .replace(/^[_-]+|[_-]+$/g, "")
+    .slice(0, 64);
+}
+
+function resolveAuthEmailEdge(username?: string, email?: string): string {
+  const cleanEmail = String(email || "").trim().toLowerCase();
+  if (cleanEmail && cleanEmail.includes("@") && cleanEmail.includes(".")) return cleanEmail;
+  const cleanUser = String(username || "").trim();
+  if (cleanUser && cleanUser.includes("@") && cleanUser.includes(".")) return cleanUser.toLowerCase();
+  const key = normalizeUsernameKeyEdge(cleanUser);
+  return key ? `${key}@${SYNTHETIC_AUTH_EMAIL_DOMAIN}` : "";
+}
+
+function isSyntheticAuthEmailEdge(email?: string): boolean {
+  return String(email || "").trim().toLowerCase().endsWith(`@${SYNTHETIC_AUTH_EMAIL_DOMAIN}`);
+}
+
+function getFirebaseWebApiKey(env: Env): string {
+  return cleanEnvValue(env.FIREBASE_WEB_API_KEY);
+}
+
+function buildFirestoreDocUrl(env: Env, collectionPath: string, sanitizedId: string): string {
   const projectId = cleanEnvValue(env.FIRESTORE_PROJECT_ID) || DEFAULT_FIRESTORE_PROJECT_ID;
   const databaseId = cleanEnvValue(env.FIRESTORE_DATABASE_ID) || DEFAULT_FIRESTORE_DATABASE_ID;
-  return `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(databaseId)}/documents/companies/${encodeURIComponent(sanitizedId)}`;
+  return `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(databaseId)}/documents/${encodeURIComponent(collectionPath)}/${encodeURIComponent(sanitizedId)}`;
+}
+
+function buildFirestoreCompanyDocUrl(env: Env, sanitizedId: string): string {
+  return buildFirestoreDocUrl(env, "companies", sanitizedId);
+}
+
+function formatEdgeFirebaseAuthError(rawCode: string): { status: number; code: string; error: string } {
+  const c = String(rawCode || "").toUpperCase();
+  if (c.includes("INVALID_LOGIN_CREDENTIALS") || c.includes("INVALID_PASSWORD") || c.includes("EMAIL_NOT_FOUND")) {
+    return {
+      status: 401,
+      code: "INVALID_CREDENTIALS",
+      error: "Nama pengguna/e-mel atau kata laluan tidak sah. Sila semak semula kredensial anda.",
+    };
+  }
+  if (c.includes("OPERATION_NOT_ALLOWED")) {
+    return {
+      status: 503,
+      code: "OPERATION_NOT_ALLOWED",
+      error:
+        "Log masuk nama pengguna/kata laluan belum diaktifkan dalam Firebase Console (Authentication → Sign-in method → Email/Password).",
+    };
+  }
+  if (c.includes("EMAIL_EXISTS")) {
+    return {
+      status: 409,
+      code: "USERNAME_OR_EMAIL_EXISTS",
+      error: "Nama pengguna atau e-mel ini telah berdaftar dalam pangkalan data Cloud. Sila log masuk.",
+    };
+  }
+  if (c.includes("WEAK_PASSWORD")) {
+    return {
+      status: 400,
+      code: "WEAK_PASSWORD",
+      error: "Kata laluan terlalu lemah. Sila gunakan sekurang-kurangnya 10 aksara.",
+    };
+  }
+  if (c.includes("TOO_MANY_ATTEMPTS_TRY_LATER")) {
+    return {
+      status: 429,
+      code: "TOO_MANY_REQUESTS",
+      error: "Terlalu banyak percubaan. Sila tunggu sebentar dan cuba lagi.",
+    };
+  }
+  if (c.includes("USER_DISABLED")) {
+    return {
+      status: 403,
+      code: "ACCOUNT_DISABLED",
+      error: "Akaun pengguna ini telah dinyahaktifkan.",
+    };
+  }
+  if (c.includes("INVALID_EMAIL")) {
+    return {
+      status: 400,
+      code: "INVALID_IDENTIFIER",
+      error: "Format nama pengguna atau e-mel tidak sah.",
+    };
+  }
+  return {
+    status: 401,
+    code: c || "CLOUD_AUTH_FAILED",
+    error: "Pengesahan Cloud gagal. Sila semak kredensial atau sambungan internet anda.",
+  };
 }
 
 function buildMrCostBusinessSummary(businessData: any): string {
@@ -851,6 +967,9 @@ export default {
             const upstreamResp = await fetch(proxiedReq);
             if (!(upstreamResp.status >= 502 && upstreamResp.status <= 504)) {
               const outHeaders = new Headers(upstreamResp.headers);
+              outHeaders.set("Cache-Control", "no-cache, no-store, must-revalidate, private");
+              outHeaders.set("Pragma", "no-cache");
+              outHeaders.set("Expires", "0");
               applySecurityAndCorsHeaders(outHeaders, request, env);
               outHeaders.set("X-SmartCost-Edge-Pool", pool);
               return new Response(upstreamResp.body, {
@@ -1025,10 +1144,378 @@ export default {
         );
       }
 
-      // 4c. Standalone Edge Handoff for Manual RBAC Auth & Credential Changes
+      // 4c-1. Cloud Username/Email Login via Firebase Auth REST API + Firestore /users/{uid}
+      if (url.pathname === "/api/auth/login-manual" && request.method === "POST") {
+        const body = await readJsonBodySafe(request);
+        const rawUsername = typeof body.username === "string" ? body.username.trim().replace(/\s+/g, " ") : "";
+        const rawEmail = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+        const password = typeof body.password === "string" ? body.password : "";
+        const requestedRole = typeof body.requestedRole === "string" ? body.requestedRole.trim().toLowerCase() : "";
+
+        const authEmail = resolveAuthEmailEdge(rawUsername, rawEmail);
+        if (!authEmail || !password) {
+          return jsonResponse(
+            { error: "Sila masukkan nama pengguna/e-mel dan kata laluan.", code: "MISSING_CREDENTIALS" },
+            request,
+            env,
+            400,
+            { "X-SmartCost-Node": pool }
+          );
+        }
+
+        const webApiKey = getFirebaseWebApiKey(env);
+        if (!webApiKey) {
+          return jsonResponse(
+            {
+              error: "Konfigurasi Firebase Web API key tidak dijumpai di Cloudflare Worker.",
+              code: "AUTH_CONFIG_MISSING",
+            },
+            request,
+            env,
+            503,
+            { "X-SmartCost-Node": pool }
+          );
+        }
+
+        try {
+          const idToolkitResp = await fetch(
+            `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(webApiKey)}`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                email: authEmail,
+                password,
+                returnSecureToken: true,
+              }),
+            }
+          );
+          const idToolkitData: any = await idToolkitResp.json().catch(() => ({}));
+          if (!idToolkitResp.ok || !idToolkitData?.idToken || !idToolkitData?.localId) {
+            const mapped = formatEdgeFirebaseAuthError(String(idToolkitData?.error?.message || ""));
+            return jsonResponse(
+              { error: mapped.error, code: mapped.code },
+              request,
+              env,
+              mapped.status,
+              { "X-SmartCost-Node": pool }
+            );
+          }
+
+          const uid = String(idToolkitData.localId);
+          const idToken = String(idToolkitData.idToken);
+          const userDocUrl = buildFirestoreDocUrl(env, "users", uid);
+          const profileResp = await fetch(userDocUrl, {
+            method: "GET",
+            headers: { Authorization: `Bearer ${idToken}` },
+          });
+
+          let profile: Record<string, any> | null = null;
+          if (profileResp.ok) {
+            profile = fromFirestoreDocument(await profileResp.json());
+          } else if (profileResp.status === 404) {
+            const fallbackUser = rawUsername || (rawEmail ? rawEmail.split("@")[0] : "user");
+            const fallbackCompany = `${fallbackUser.toUpperCase()} ENTERPRISE`;
+            const contactEmail = !isSyntheticAuthEmailEdge(authEmail) ? authEmail : "";
+            const newProfile = {
+              id: uid,
+              username: fallbackUser.slice(0, 64),
+              fullName: String(idToolkitData.displayName || fallbackUser).slice(0, 100),
+              email: contactEmail.slice(0, 128),
+              role: "staf",
+              companyName: fallbackCompany.slice(0, 128),
+              dbKey: `pengekosan_userdb_${uid}`,
+              createdAt: new Date().toISOString(),
+            };
+            const createResp = await fetch(userDocUrl, {
+              method: "PATCH",
+              headers: {
+                Authorization: `Bearer ${idToken}`,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({ fields: toFirestoreValue(newProfile).mapValue.fields }),
+            });
+            if (createResp.ok) {
+              profile = newProfile;
+            } else {
+              return jsonResponse(
+                {
+                  error: "Gagal mencipta profil pengguna dalam pangkalan data Cloud.",
+                  code: "PROFILE_WRITE_DENIED",
+                },
+                request,
+                env,
+                403,
+                { "X-SmartCost-Node": pool }
+              );
+            }
+          } else {
+            return jsonResponse(
+              {
+                error: "Gagal membaca profil pengguna daripada pangkalan data Cloud.",
+                code: profileResp.status === 429 ? "FIRESTORE_QUOTA_EXCEEDED" : "PROFILE_READ_ERROR",
+              },
+              request,
+              env,
+              profileResp.status === 429 ? 429 : 502,
+              { "X-SmartCost-Node": pool }
+            );
+          }
+
+          const profileRole = VALID_CLIENT_ROLES.has(String(profile?.role || "").toLowerCase())
+            ? (String(profile?.role).toLowerCase() as EdgeSessionPayload["role"])
+            : String(profile?.role || "").toLowerCase() === "developer"
+              ? "developer"
+              : "staf";
+
+          if (profileRole === "developer") {
+            return jsonResponse(
+              {
+                error: "Akaun Pembangun mesti log masuk melalui portal Pembangun khas (Alt+D).",
+                code: "DEVELOPER_USE_ALT_D",
+              },
+              request,
+              env,
+              403,
+              { "X-SmartCost-Node": pool }
+            );
+          }
+          if (requestedRole === "admin" && profileRole !== "admin") {
+            return jsonResponse(
+              {
+                error: `Akaun ini didaftarkan dengan peranan '${profileRole}', bukan 'admin'.`,
+                code: "ROLE_MISMATCH",
+              },
+              request,
+              env,
+              403,
+              { "X-SmartCost-Node": pool }
+            );
+          }
+
+          const nowSec = Math.floor(Date.now() / 1000);
+          const csrfToken = randomTokenHex(16);
+          const resolvedDbKey = String(profile?.dbKey || `pengekosan_userdb_${uid}`);
+          const contactEmailOut =
+            typeof profile?.email === "string" && !isSyntheticAuthEmailEdge(profile.email)
+              ? profile.email
+              : !isSyntheticAuthEmailEdge(authEmail)
+                ? authEmail
+                : undefined;
+
+          const sessionPayload: EdgeSessionPayload = {
+            sid: randomTokenHex(12),
+            uid,
+            username: String(profile?.username || rawUsername || "user").slice(0, 64),
+            fullName: String(profile?.fullName || rawUsername || "User").slice(0, 100),
+            role: profileRole,
+            companyName: String(profile?.companyName || "SCHOOL ENTERPRISE").slice(0, 128),
+            dbKey: resolvedDbKey,
+            email: contactEmailOut,
+            isVerifiedDeveloper: false,
+            csrfToken,
+            iat: nowSec,
+            exp: nowSec + SESSION_TTL_SEC,
+          };
+          const sessionToken = await signEdgeSession(sessionPayload, env);
+
+          return jsonResponse(
+            {
+              success: true,
+              edgeMode: true,
+              authProvider: "firebase",
+              user: {
+                id: sessionPayload.uid,
+                username: sessionPayload.username,
+                fullName: sessionPayload.fullName,
+                companyName: sessionPayload.companyName,
+                role: sessionPayload.role,
+                email: sessionPayload.email,
+                dbKey: sessionPayload.dbKey,
+              },
+              activeDbKey: sessionPayload.dbKey,
+              role: sessionPayload.role,
+              isVerifiedDeveloper: false,
+              sessionToken,
+              csrfToken,
+              firebaseIdToken: idToken,
+            },
+            request,
+            env,
+            200,
+            {
+              "X-SmartCost-Node": pool,
+              "Set-Cookie": buildSessionCookieHeader(sessionToken, url),
+            }
+          );
+        } catch {
+          return jsonResponse(
+            {
+              error: "Ralat sambungan ke pelayan pengesahan Cloud. Sila cuba semula.",
+              code: "ORIGIN_UNREACHABLE",
+            },
+            request,
+            env,
+            502,
+            { "X-SmartCost-Node": pool }
+          );
+        }
+      }
+
+      // 4c-2. Cloud Username/Email Registration via Firebase Auth REST API + Firestore /users/{uid} & /usernames/{key}
+      if (url.pathname === "/api/auth/register-manual" && request.method === "POST") {
+        const body = await readJsonBodySafe(request);
+        const rawUsername = typeof body.username === "string" ? body.username.trim().replace(/\s+/g, " ") : "";
+        const fullName = typeof body.fullName === "string" ? body.fullName.trim() : "";
+        const rawCompany = typeof body.companyName === "string" ? body.companyName.trim() : "";
+        const rawEmail = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+        const password = typeof body.password === "string" ? body.password : "";
+
+        const usernameKey = normalizeUsernameKeyEdge(rawUsername);
+        const authEmail = resolveAuthEmailEdge(rawUsername, rawEmail);
+        if (!usernameKey || !authEmail || !fullName) {
+          return jsonResponse(
+            { error: "Sila lengkapkan nama penuh dan nama pengguna yang sah.", code: "INVALID_INPUT" },
+            request,
+            env,
+            400,
+            { "X-SmartCost-Node": pool }
+          );
+        }
+        if (password.length < 10) {
+          return jsonResponse(
+            { error: "Kata laluan mestilah sekurang-kurangnya 10 aksara.", code: "WEAK_PASSWORD" },
+            request,
+            env,
+            400,
+            { "X-SmartCost-Node": pool }
+          );
+        }
+
+        const webApiKey = getFirebaseWebApiKey(env);
+        if (!webApiKey) {
+          return jsonResponse(
+            {
+              error: "Konfigurasi Firebase Web API key tidak dijumpai di Cloudflare Worker.",
+              code: "AUTH_CONFIG_MISSING",
+            },
+            request,
+            env,
+            503,
+            { "X-SmartCost-Node": pool }
+          );
+        }
+
+        try {
+          const signUpResp = await fetch(
+            `https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=${encodeURIComponent(webApiKey)}`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                email: authEmail,
+                password,
+                displayName: fullName.slice(0, 100),
+                returnSecureToken: true,
+              }),
+            }
+          );
+          const signUpData: any = await signUpResp.json().catch(() => ({}));
+          if (!signUpResp.ok || !signUpData?.idToken || !signUpData?.localId) {
+            const mapped = formatEdgeFirebaseAuthError(String(signUpData?.error?.message || ""));
+            return jsonResponse(
+              { error: mapped.error, code: mapped.code },
+              request,
+              env,
+              mapped.status,
+              { "X-SmartCost-Node": pool }
+            );
+          }
+
+          const uid = String(signUpData.localId);
+          const idToken = String(signUpData.idToken);
+          const dbKey = `pengekosan_userdb_${uid}`;
+          const createdAt = new Date().toISOString();
+          const contactEmail = rawEmail && !isSyntheticAuthEmailEdge(rawEmail) ? rawEmail : "";
+          const companyName = (rawCompany || `${fullName.toUpperCase()} ENTERPRISE`).slice(0, 128);
+
+          const profileDoc = {
+            id: uid,
+            username: rawUsername.slice(0, 64),
+            fullName: fullName.slice(0, 100),
+            email: contactEmail.slice(0, 128),
+            role: "staf",
+            companyName,
+            dbKey,
+            createdAt,
+          };
+
+          const userDocUrl = buildFirestoreDocUrl(env, "users", uid);
+          const writeProfileResp = await fetch(userDocUrl, {
+            method: "PATCH",
+            headers: {
+              Authorization: `Bearer ${idToken}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ fields: toFirestoreValue(profileDoc).mapValue.fields }),
+          });
+          if (!writeProfileResp.ok) {
+            return jsonResponse(
+              { error: "Gagal menyimpan profil pengguna ke pangkalan data Cloud.", code: "PROFILE_WRITE_DENIED" },
+              request,
+              env,
+              writeProfileResp.status === 429 ? 429 : 403,
+              { "X-SmartCost-Node": pool }
+            );
+          }
+
+          // Non-blocking username lock document (non-PII)
+          const lockUrl = buildFirestoreDocUrl(env, "usernames", usernameKey);
+          await fetch(lockUrl, {
+            method: "PATCH",
+            headers: {
+              Authorization: `Bearer ${idToken}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              fields: toFirestoreValue({ uid, dbKey, createdAt }).mapValue.fields,
+            }),
+          }).catch(() => null);
+
+          return jsonResponse(
+            {
+              success: true,
+              edgeMode: true,
+              authProvider: "firebase",
+              user: {
+                id: uid,
+                username: profileDoc.username,
+                fullName: profileDoc.fullName,
+                companyName: profileDoc.companyName,
+                role: profileDoc.role,
+                email: contactEmail || undefined,
+                dbKey,
+                createdAt,
+              },
+            },
+            request,
+            env,
+            201,
+            { "X-SmartCost-Node": pool }
+          );
+        } catch {
+          return jsonResponse(
+            { error: "Ralat sambungan semasa mendaftar akaun Cloud.", code: "ORIGIN_UNREACHABLE" },
+            request,
+            env,
+            502,
+            { "X-SmartCost-Node": pool }
+          );
+        }
+      }
+
+      // 4c-3. Legacy origin-only manual auth maintenance routes
       if (
-        url.pathname === "/api/auth/login-manual" ||
-        url.pathname === "/api/auth/register-manual" ||
         url.pathname === "/api/auth/bootstrap-admin" ||
         url.pathname === "/api/auth/change-password" ||
         url.pathname === "/api/auth/link-manual"
@@ -1036,13 +1523,14 @@ export default {
         return jsonResponse(
           {
             edgeFallback: true,
-            code: "EDGE_STANDALONE_MODE",
+            code: "ORIGIN_REQUIRED",
+            error: "Operasi ini memerlukan pelayan pengesahan utama (atau boleh dilakukan melalui Firebase Authentication).",
             mode: "cloudflare_edge_standalone",
             originConfigured: false,
           },
           request,
           env,
-          200,
+          503,
           { "X-SmartCost-Node": pool }
         );
       }
@@ -1730,6 +2218,21 @@ export default {
                 mergedRawPayload[arrKey] = existingDoc[arrKey];
               }
             }
+            if (existingDoc.deletedIds && typeof existingDoc.deletedIds === "object" && !Array.isArray(existingDoc.deletedIds)) {
+              const incomingDeleted =
+                mergedRawPayload.deletedIds &&
+                typeof mergedRawPayload.deletedIds === "object" &&
+                !Array.isArray(mergedRawPayload.deletedIds)
+                  ? mergedRawPayload.deletedIds
+                  : {};
+              const combined: Record<string, string> = { ...existingDoc.deletedIds };
+              for (const [k, v] of Object.entries(incomingDeleted)) {
+                if (typeof k === "string" && typeof v === "string" && (!combined[k] || v > combined[k])) {
+                  combined[k] = v;
+                }
+              }
+              mergedRawPayload.deletedIds = combined;
+            }
           }
 
           const cleanDoc = sanitizeCompanyPayloadForFirestore(mergedRawPayload, {
@@ -2244,6 +2747,12 @@ export default {
       const assetResponse = await env.ASSETS.fetch(request);
       if (assetResponse.status !== 404) {
         const outHeaders = new Headers(assetResponse.headers);
+        const contentType = (outHeaders.get("Content-Type") || "").toLowerCase();
+        if (url.pathname === "/" || url.pathname.endsWith("/index.html") || contentType.includes("text/html")) {
+          outHeaders.set("Cache-Control", "no-cache, no-store, must-revalidate");
+          outHeaders.set("Pragma", "no-cache");
+          outHeaders.set("Expires", "0");
+        }
         applySecurityAndCorsHeaders(outHeaders, request, env);
         return new Response(assetResponse.body, {
           status: assetResponse.status,
@@ -2267,6 +2776,8 @@ export default {
         const indexResponse = await env.ASSETS.fetch(indexReq);
         const outHeaders = new Headers(indexResponse.headers);
         outHeaders.set("Cache-Control", "no-cache, no-store, must-revalidate");
+        outHeaders.set("Pragma", "no-cache");
+        outHeaders.set("Expires", "0");
         applySecurityAndCorsHeaders(outHeaders, request, env);
         return new Response(indexResponse.body, {
           status: indexResponse.status,

@@ -19,7 +19,13 @@ service cloud.firestore {
       return resource.data;
     }
 
+    // UID-authenticated user (supports Google Sign-In AND Firebase Email/Password & username accounts)
     function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // Verified email check strictly required for developer registry and email-based trust decisions
+    function isVerifiedEmail() {
       return request.auth != null && request.auth.token.email_verified == true;
     }
 
@@ -27,9 +33,9 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
-    // Verified Developer: Strictly server/console-managed /developers/{uid} registry (zero hardcoded personal emails)
+    // Verified Developer: Strictly server/console-managed /developers/{uid} registry + verified email
     function isDeveloper() {
-      return isSignedIn() &&
+      return isVerifiedEmail() &&
         exists(/databases/$(database)/documents/developers/$(request.auth.uid));
     }
 
@@ -47,14 +53,32 @@ service cloud.firestore {
         (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64));
     }
 
+    function isValidUsernameMapping(data) {
+      return data.keys().hasAll(['uid', 'dbKey', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'dbKey', 'createdAt']) &&
+        data.uid is string && data.uid.size() > 0 && data.uid.size() <= 128 &&
+        data.dbKey is string && data.dbKey.size() > 0 && data.dbKey.size() <= 128 &&
+        data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
     function isValidCompanyDatabase(data) {
       return data.keys().hasAll(['id', 'companyName', 'ownerId', 'updatedAt']) &&
-        data.keys().hasOnly(['id', 'dbKey', 'companyName', 'ownerId', 'updatedAt', 'activeProductId', 'config', 'templates', 'version', 'savedAt', 'bahanMentah', 'buruhLangsung', 'overheadBerubah', 'overheadTetap', 'isDevSandbox']) &&
+        data.keys().hasOnly([
+          'id', 'dbKey', 'companyName', 'ownerId', 'updatedAt',
+          'clientUpdatedAt', 'serverUpdatedAt', 'updatedBy', 'syncRevision', 'deletedIds',
+          'activeProductId', 'config', 'templates', 'version', 'savedAt',
+          'bahanMentah', 'buruhLangsung', 'overheadBerubah', 'overheadTetap', 'isDevSandbox'
+        ]) &&
         data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
         (!('dbKey' in data) || (data.dbKey is string && data.dbKey.size() > 0 && data.dbKey.size() <= 128)) &&
         data.companyName is string && data.companyName.size() > 0 && data.companyName.size() <= 128 &&
         data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128 &&
         data.updatedAt is string && data.updatedAt.size() <= 64 &&
+        (!('clientUpdatedAt' in data) || (data.clientUpdatedAt is string && data.clientUpdatedAt.size() <= 64)) &&
+        (!('serverUpdatedAt' in data) || data.serverUpdatedAt is timestamp) &&
+        (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 128)) &&
+        (!('syncRevision' in data) || data.syncRevision is number) &&
+        (!('deletedIds' in data) || (data.deletedIds is map && data.deletedIds.size() <= 500)) &&
         (!('activeProductId' in data) || (data.activeProductId is string && data.activeProductId.size() <= 128)) &&
         (!('version' in data) || (data.version is string && data.version.size() <= 32)) &&
         (!('savedAt' in data) || (data.savedAt is string && data.savedAt.size() <= 64)) &&
@@ -88,6 +112,17 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // 2b. Username Uniqueness Lock Registry (No public listing, no PII/email stored)
+    match /usernames/{usernameKey} {
+      allow get: if isSignedIn() && isValidId(usernameKey) &&
+        (resource == null || resource.data.uid == request.auth.uid || isDeveloper());
+      allow list: if false;
+      allow create: if isSignedIn() && isValidId(usernameKey) &&
+        isValidUsernameMapping(incoming()) &&
+        incoming().uid == request.auth.uid;
+      allow update, delete: if isValidId(usernameKey) && isDeveloper();
+    }
+
     // 3. Users Collection - Strictly Owner-Only or Verified Developer (No Cross-Company Listing for Admins)
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isDeveloper());
@@ -119,7 +154,12 @@ service cloud.firestore {
       // On update, ownerId and id remain immutable and caller must own the company or be verified developer
       allow update: if isSignedIn() && isValidId(companyId) &&
         isValidCompanyDatabase(incoming()) &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['dbKey', 'companyName', 'updatedAt', 'activeProductId', 'config', 'templates', 'version', 'savedAt', 'bahanMentah', 'buruhLangsung', 'overheadBerubah', 'overheadTetap', 'isDevSandbox']) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'dbKey', 'companyName', 'updatedAt', 'clientUpdatedAt', 'serverUpdatedAt',
+          'updatedBy', 'syncRevision', 'deletedIds', 'activeProductId', 'config',
+          'templates', 'version', 'savedAt', 'bahanMentah', 'buruhLangsung',
+          'overheadBerubah', 'overheadTetap', 'isDevSandbox'
+        ]) &&
         incoming().id == existing().id &&
         incoming().ownerId == existing().ownerId &&
         (existing().ownerId == request.auth.uid || isDeveloper());

@@ -19,6 +19,8 @@ import {
 import {
   getFirestore,
   initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
   doc,
   getDocFromServer,
   type Firestore
@@ -28,21 +30,36 @@ import firebaseConfig from "../firebase-applet-config.json";
 const app = initializeApp(firebaseConfig);
 
 // CRITICAL: Must pass firebaseConfig.firestoreDatabaseId.
-// In browser environments (including sandboxed iframes and proxies), force long-polling
-// so WebChannel streaming never stalls past Firestore's 10s backend response timeout.
+// In browser environments (including sandboxed iframes and Android WebView), force long-polling
+// so WebChannel streaming never stalls, and enable multi-tab IndexedDB cache only as a fast
+// offline mirror while real-time server snapshots remain the single source of truth.
 function createFirestoreInstance(): Firestore {
   if (typeof window !== "undefined") {
     try {
       return initializeFirestore(
         app,
         {
+          localCache: persistentLocalCache({
+            tabManager: persistentMultipleTabManager(),
+          }),
           experimentalForceLongPolling: true,
           ignoreUndefinedProperties: true,
         },
         firebaseConfig.firestoreDatabaseId
       );
     } catch {
-      return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+      try {
+        return initializeFirestore(
+          app,
+          {
+            experimentalForceLongPolling: true,
+            ignoreUndefinedProperties: true,
+          },
+          firebaseConfig.firestoreDatabaseId
+        );
+      } catch {
+        return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+      }
     }
   }
   return getFirestore(app, firebaseConfig.firestoreDatabaseId);

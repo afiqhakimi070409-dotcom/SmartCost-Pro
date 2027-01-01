@@ -1577,6 +1577,446 @@ async function runEdgeWorkerIntegrationTests() {
 
 await runEdgeWorkerIntegrationTests();
 
+// I. Cross-Device Real-Time Cloud Auth & Sync Architecture Tests
+console.log("\n[Test I] Cloud Auth Helpers, Tombstones, Comparison & Worker Firebase REST Auth...");
+async function runCloudSyncArchitectureTests() {
+  const {
+    normalizeUsernameKey,
+    usernameToAuthEmail,
+    resolveFirebaseAuthEmail,
+    isSyntheticAuthEmail,
+  } = await import("../src/utils/cloudAuth");
+  const {
+    collectDeletedIds,
+    applyTombstonesToCompanyDb,
+    compareLocalAndCloudDb,
+  } = await import("../src/utils/firestoreSync");
+
+  assert(
+    normalizeUsernameKey("Sabaidee Siah") === "sabaidee_siah" &&
+      normalizeUsernameKey("  Ali.Maju-01 ") === "ali_maju-01",
+    "normalizeUsernameKey normalizes spaces, dots, and casing deterministically"
+  );
+  assert(
+    usernameToAuthEmail("Sabaidee Siah") === "sabaidee_siah@users.smartcost.app" &&
+      isSyntheticAuthEmail("sabaidee_siah@users.smartcost.app") === true &&
+      isSyntheticAuthEmail("owner@company.com") === false,
+    "usernameToAuthEmail creates deterministic synthetic email flagged as synthetic"
+  );
+  assert(
+    resolveFirebaseAuthEmail({ username: "Sabaidee Siah", email: "" }) ===
+      "sabaidee_siah@users.smartcost.app" &&
+      resolveFirebaseAuthEmail({ username: "Sabaidee Siah", email: "Boss@Shop.my" }) ===
+        "boss@shop.my",
+    "resolveFirebaseAuthEmail prefers explicit real email and falls back to username mapping"
+  );
+
+  // Tombstones: collect deletions, apply across devices, clear when restored
+  const prevDb = {
+    updatedAt: "2026-12-31T01:00:00.000Z",
+    templates: [{ id: "t1" }, { id: "t2" }],
+    bahanMentah: [{ id: "b1", nama: "Tepung" }, { id: "b2", nama: "Gula" }],
+    buruhLangsung: [{ id: "l1" }],
+    overheadBerubah: [],
+    overheadTetap: [],
+  };
+  const nextDb = {
+    updatedAt: "2026-12-31T02:00:00.000Z",
+    templates: [{ id: "t1" }],
+    bahanMentah: [{ id: "b1", nama: "Tepung" }],
+    buruhLangsung: [{ id: "l1" }],
+    overheadBerubah: [],
+    overheadTetap: [],
+  };
+  const tombstones = collectDeletedIds(prevDb, nextDb, {});
+  assert(
+    Boolean(tombstones["tpl:t2"]) && Boolean(tombstones["bm:b2"]) && !tombstones["bm:b1"],
+    "collectDeletedIds records deletion tombstones for removed templates & items"
+  );
+  const reconciled = applyTombstonesToCompanyDb({
+    ...prevDb,
+    deletedIds: tombstones,
+  });
+  assert(
+    reconciled.templates.length === 1 &&
+      reconciled.templates[0].id === "t1" &&
+      reconciled.bahanMentah.length === 1 &&
+      reconciled.bahanMentah[0].id === "b1",
+    "applyTombstonesToCompanyDb strips deleted templates/items so they never resurrect"
+  );
+  const restored = collectDeletedIds(nextDb, { ...nextDb, bahanMentah: [{ id: "b1" }, { id: "b2" }] }, tombstones);
+  assert(
+    !restored["bm:b2"] && Boolean(restored["tpl:t2"]),
+    "collectDeletedIds clears tombstone when an item is intentionally restored/re-created"
+  );
+
+  // Local vs Cloud comparison
+  const cmpMissing = compareLocalAndCloudDb(nextDb, null);
+  assert(
+    cmpMissing.cloudMissing === true && cmpMissing.localIsNewer === true && cmpMissing.localProductCount === 1,
+    "compareLocalAndCloudDb detects missing Cloud document and flags manual migration candidate"
+  );
+  const cmpNewerCloud = compareLocalAndCloudDb(prevDb, nextDb);
+  assert(
+    cmpNewerCloud.cloudMissing === false && cmpNewerCloud.localIsNewer === false,
+    "compareLocalAndCloudDb avoids migration prompt when Cloud is already newer"
+  );
+
+  // Worker Firebase Auth REST login-manual & register-manual integration tests
+  const edgeWorkerMod = await import("../workers/smartcost-edge-worker");
+  const edgeWorker = edgeWorkerMod.default;
+  const { toFirestoreValue, fromFirestoreDocument } = edgeWorkerMod;
+  const testSecret = "unit-test-secret-0123456789abcdef0123456789abcdef";
+  const testEnv: any = {
+    SESSION_SECRET: testSecret,
+    FIREBASE_WEB_API_KEY: "test-public-web-key",
+    FIRESTORE_PROJECT_ID: "reflecting-booth-740ks",
+    FIRESTORE_DATABASE_ID: "ai-studio-remixsmartcostpr-940297e1-af61-42e5-8469-9bca8d60c481",
+  };
+  const origin = "https://smartcost-pro.smartcost.workers.dev";
+  const origFetch = globalThis.fetch;
+  let simulateOpNotAllowed = false;
+  let simulateEmailExists = false;
+  let capturedUserPatch: any = null;
+  let capturedUsernamePatch: any = null;
+  let capturedCompanyPatch: any = null;
+  let capturedAuthEmail = "";
+
+  const mockJwt = "mock-firebase-id-token";
+  // Helper to verify JWKS only for PUT /api/databases/data
+  const jwkKeyPair = await crypto.subtle.generateKey(
+    { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
+    true,
+    ["sign", "verify"]
+  );
+  const pubJwk: any = await crypto.subtle.exportKey("jwk", jwkKeyPair.publicKey);
+  pubJwk.kid = "test-kid-sync";
+  pubJwk.alg = "RS256";
+  pubJwk.use = "sig";
+  const b64u = (str: string) => Buffer.from(str).toString("base64url");
+  const nowSec = Math.floor(Date.now() / 1000);
+  const jwtUnsigned = `${b64u(JSON.stringify({ alg: "RS256", kid: "test-kid-sync", typ: "JWT" }))}.${b64u(
+    JSON.stringify({
+      iss: "https://securetoken.google.com/reflecting-booth-740ks",
+      aud: "reflecting-booth-740ks",
+      sub: "uid_cloud_1",
+      user_id: "uid_cloud_1",
+      email: "sabaidee_siah@users.smartcost.app",
+      email_verified: false,
+      iat: nowSec - 10,
+      exp: nowSec + 3600,
+    })
+  )}`;
+  const jwtSigBuf = await crypto.subtle.sign(
+    "RSASSA-PKCS1-v1_5",
+    jwkKeyPair.privateKey,
+    new TextEncoder().encode(jwtUnsigned)
+  );
+  const signedJwt = `${jwtUnsigned}.${Buffer.from(jwtSigBuf).toString("base64url")}`;
+
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const reqUrl = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    if (reqUrl.includes("identitytoolkit.googleapis.com/v1/accounts:signInWithPassword")) {
+      const body = JSON.parse(String(init?.body || "{}"));
+      capturedAuthEmail = body.email;
+      if (simulateOpNotAllowed) {
+        return new Response(JSON.stringify({ error: { message: "OPERATION_NOT_ALLOWED" } }), { status: 400 });
+      }
+      return new Response(
+        JSON.stringify({ localId: "uid_cloud_1", idToken: mockJwt, email: body.email }),
+        { status: 200 }
+      );
+    }
+    if (reqUrl.includes("identitytoolkit.googleapis.com/v1/accounts:signUp")) {
+      const body = JSON.parse(String(init?.body || "{}"));
+      capturedAuthEmail = body.email;
+      if (simulateEmailExists) {
+        return new Response(JSON.stringify({ error: { message: "EMAIL_EXISTS" } }), { status: 400 });
+      }
+      return new Response(
+        JSON.stringify({ localId: "uid_new_1", idToken: mockJwt, email: body.email }),
+        { status: 200 }
+      );
+    }
+    if (reqUrl.includes("googleapis.com/service_accounts/v1/jwk/")) {
+      return new Response(JSON.stringify({ keys: [pubJwk] }), { status: 200 });
+    }
+    if (reqUrl.includes("/documents/users/uid_cloud_1")) {
+      return new Response(
+        JSON.stringify({
+          fields: toFirestoreValue({
+            id: "uid_cloud_1",
+            username: "Sabaidee Siah",
+            fullName: "Sabaidee Owner",
+            companyName: "Sabaidee Enterprise",
+            role: "admin",
+            email: "",
+            dbKey: "pengekosan_userdb_uid_cloud_1",
+            createdAt: "2026-01-01T00:00:00.000Z",
+          }).mapValue.fields,
+        }),
+        { status: 200 }
+      );
+    }
+    if (reqUrl.includes("/documents/users/uid_new_1")) {
+      capturedUserPatch = JSON.parse(String(init?.body || "{}"));
+      return new Response(JSON.stringify({ name: reqUrl }), { status: 200 });
+    }
+    if (reqUrl.includes("/documents/usernames/")) {
+      capturedUsernamePatch = JSON.parse(String(init?.body || "{}"));
+      return new Response(JSON.stringify({ name: reqUrl }), { status: 200 });
+    }
+    if (reqUrl.includes("/documents/companies/pengekosan_userdb_uid_cloud_1")) {
+      if ((init?.method || "GET").toUpperCase() === "GET") {
+        return new Response(
+          JSON.stringify({
+            fields: toFirestoreValue({
+              id: "pengekosan_userdb_uid_cloud_1",
+              dbKey: "pengekosan_userdb_uid_cloud_1",
+              ownerId: "uid_cloud_1",
+              companyName: "Sabaidee Enterprise",
+              updatedAt: "2026-12-30T00:00:00.000Z",
+              templates: [{ id: "t1" }],
+              deletedIds: { "bm:old1": "2026-12-29T00:00:00.000Z" },
+            }).mapValue.fields,
+          }),
+          { status: 200 }
+        );
+      }
+      capturedCompanyPatch = JSON.parse(String(init?.body || "{}"));
+      return new Response(JSON.stringify({ name: reqUrl }), { status: 200 });
+    }
+    throw new Error(`Unexpected fetch in Test I: ${reqUrl}`);
+  }) as typeof fetch;
+
+  try {
+    // 1. Login manual with username only -> maps to synthetic email, reads Cloud /users/{uid}, returns sessionToken
+    const loginResp = await edgeWorker.fetch(
+      new Request(`${origin}/api/auth/login-manual`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: "Sabaidee Siah", password: "StrongPassword123!" }),
+      }),
+      testEnv
+    );
+    const loginJson: any = await loginResp.json();
+    assert(
+      loginResp.status === 200 &&
+        loginJson.success === true &&
+        loginJson.authProvider === "firebase" &&
+        capturedAuthEmail === "sabaidee_siah@users.smartcost.app" &&
+        loginJson.user?.dbKey === "pengekosan_userdb_uid_cloud_1" &&
+        Boolean(loginJson.sessionToken),
+      "Worker POST /api/auth/login-manual authenticates username via Firebase REST & reads Firestore profile"
+    );
+
+    // 2. OPERATION_NOT_ALLOWED returns explicit 503 error (no silent localStorage fallback)
+    simulateOpNotAllowed = true;
+    const disabledResp = await edgeWorker.fetch(
+      new Request(`${origin}/api/auth/login-manual`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: "Sabaidee Siah", password: "StrongPassword123!" }),
+      }),
+      testEnv
+    );
+    const disabledJson: any = await disabledResp.json();
+    simulateOpNotAllowed = false;
+    assert(
+      disabledResp.status === 503 && disabledJson.code === "OPERATION_NOT_ALLOWED",
+      "Worker returns explicit 503 OPERATION_NOT_ALLOWED when Email/Password provider is disabled"
+    );
+
+    // 3. Register manual creates /users/{uid} (role 'staf') and /usernames/{key} lock doc
+    const regResp = await edgeWorker.fetch(
+      new Request(`${origin}/api/auth/register-manual`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username: "Kedai Baru",
+          fullName: "Ahmad Ali",
+          companyName: "Kedai Baru Enterprise",
+          password: "StrongPassword123!",
+        }),
+      }),
+      testEnv
+    );
+    const regJson: any = await regResp.json();
+    const userCreated = fromFirestoreDocument(capturedUserPatch);
+    const lockCreated = fromFirestoreDocument(capturedUsernamePatch);
+    assert(
+      regResp.status === 201 &&
+        regJson.success === true &&
+        userCreated.role === "staf" &&
+        userCreated.email === "" &&
+        lockCreated.uid === "uid_new_1",
+      "Worker POST /api/auth/register-manual writes /users/{uid} (role 'staf', no synthetic email leaked) & /usernames lock"
+    );
+
+    // 4. Duplicate registration returns 409 EMAIL_EXISTS
+    simulateEmailExists = true;
+    const dupResp = await edgeWorker.fetch(
+      new Request(`${origin}/api/auth/register-manual`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username: "Kedai Baru",
+          fullName: "Ahmad Ali",
+          companyName: "Kedai Baru Enterprise",
+          password: "StrongPassword123!",
+        }),
+      }),
+      testEnv
+    );
+    simulateEmailExists = false;
+    assert(dupResp.status === 409, "Worker POST /api/auth/register-manual rejects duplicate username with 409");
+
+    // 5. PUT /api/databases/data preserves existing deletedIds and merges incoming tombstones + sync metadata
+    const putResp = await edgeWorker.fetch(
+      new Request(`${origin}/api/databases/data`, {
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${loginJson.sessionToken}`,
+          "X-Firebase-Id-Token": signedJwt,
+          "X-CSRF-Token": loginJson.csrfToken,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          databaseId: "pengekosan_userdb_uid_cloud_1",
+          data: {
+            companyName: "Sabaidee Enterprise",
+            config: {},
+            templates: [{ id: "t1" }],
+            clientUpdatedAt: "2026-12-31T05:00:00.000Z",
+            updatedBy: "Sabaidee Siah",
+            syncRevision: 7,
+            deletedIds: { "bm:new2": "2026-12-31T05:00:00.000Z" },
+          },
+        }),
+      }),
+      testEnv
+    );
+    const patchedDoc = fromFirestoreDocument(capturedCompanyPatch);
+    assert(
+      putResp.status === 200 &&
+        putResp.headers.get("Cache-Control")?.includes("no-store") &&
+        putResp.headers.get("Pragma") === "no-cache" &&
+        putResp.headers.get("Expires") === "0" &&
+        patchedDoc.clientUpdatedAt === "2026-12-31T05:00:00.000Z" &&
+        patchedDoc.updatedBy === "Sabaidee Siah" &&
+        patchedDoc.syncRevision === 7 &&
+        patchedDoc.deletedIds?.["bm:old1"] === "2026-12-29T00:00:00.000Z" &&
+        patchedDoc.deletedIds?.["bm:new2"] === "2026-12-31T05:00:00.000Z",
+      "Worker PUT /api/databases/data enforces no-store headers, accepts sync metadata, and merges deletedIds tombstones"
+    );
+
+    // 6. Missing FIREBASE_WEB_API_KEY must fail loudly with 503 AUTH_CONFIG_MISSING (no silent fallback)
+    const noKeyResp = await edgeWorker.fetch(
+      new Request(`${origin}/api/auth/login-manual`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: "Sabaidee Siah", password: "StrongPassword123!" }),
+      }),
+      { ...testEnv, FIREBASE_WEB_API_KEY: "" }
+    );
+    const noKeyJson: any = await noKeyResp.json();
+    assert(
+      noKeyResp.status === 503 && noKeyJson.code === "AUTH_CONFIG_MISSING",
+      "Worker returns explicit 503 AUTH_CONFIG_MISSING when FIREBASE_WEB_API_KEY is unset"
+    );
+
+    // 7. HTML entry served via ASSETS (200) must enforce no-cache/no-store headers
+    const htmlEnv: any = {
+      ...testEnv,
+      ASSETS: {
+        fetch: async () =>
+          new Response("<!doctype html><html></html>", {
+            status: 200,
+            headers: { "Content-Type": "text/html; charset=utf-8" },
+          }),
+      },
+    };
+    const htmlResp = await edgeWorker.fetch(new Request(`${origin}/`), htmlEnv);
+    assert(
+      htmlResp.status === 200 &&
+        htmlResp.headers.get("Cache-Control")?.includes("no-store") &&
+        htmlResp.headers.get("Pragma") === "no-cache" &&
+        htmlResp.headers.get("Expires") === "0",
+      "Worker enforces no-cache/no-store headers on / and index.html responses"
+    );
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+
+  // 8. Offline sync queue isolation by uid + companyId (no cross-company bleed on shared devices)
+  const {
+    enqueueOfflineSyncChange,
+    getFlushableOfflineEntries,
+    clearOfflineSyncQueueEntry,
+    MAX_DELETED_IDS,
+  } = await import("../src/utils/firestoreSync");
+  const mockStore = new Map<string, string>();
+  const origWindow = (globalThis as any).window;
+  const origLocalStorage = (globalThis as any).localStorage;
+  (globalThis as any).window = {};
+  (globalThis as any).localStorage = {
+    getItem: (k: string) => mockStore.get(k) ?? null,
+    setItem: (k: string, v: string) => mockStore.set(k, v),
+    removeItem: (k: string) => mockStore.delete(k),
+  };
+  try {
+    enqueueOfflineSyncChange({
+      uid: "uid_company_a",
+      companyId: "db_company_a",
+      dbKey: "db_company_a",
+      clientUpdatedAt: "2026-12-31T06:00:00.000Z",
+      updatedBy: "ownerA",
+      payload: { companyName: "Syarikat A" },
+    });
+    enqueueOfflineSyncChange({
+      uid: "uid_company_b",
+      companyId: "db_company_b",
+      dbKey: "db_company_b",
+      clientUpdatedAt: "2026-12-31T06:05:00.000Z",
+      updatedBy: "ownerB",
+      payload: { companyName: "Syarikat B" },
+    });
+    const forA = getFlushableOfflineEntries("uid_company_a", "db_company_a");
+    const wrongUserSameDb = getFlushableOfflineEntries("uid_company_b", "db_company_a");
+    assert(
+      forA.length === 1 &&
+        forA[0].payload.companyName === "Syarikat A" &&
+        wrongUserSameDb.length === 0,
+      "Offline queue strictly isolates entries by BOTH uid AND companyId/dbKey"
+    );
+    clearOfflineSyncQueueEntry("db_company_a", "uid_company_a");
+    assert(
+      getFlushableOfflineEntries("uid_company_a", "db_company_a").length === 0 &&
+        getFlushableOfflineEntries("uid_company_b", "db_company_b").length === 1,
+      "Clearing Company A offline queue entry leaves Company B offline entry untouched"
+    );
+  } finally {
+    (globalThis as any).window = origWindow;
+    (globalThis as any).localStorage = origLocalStorage;
+  }
+
+  // 9. Tombstone pruning: drop entries older than 90 days and cap at MAX_DELETED_IDS (500)
+  const staleIso = new Date(Date.now() - 120 * 24 * 60 * 60 * 1000).toISOString();
+  const bloatedTombstones: Record<string, string> = { "bm:very_old": staleIso };
+  for (let i = 0; i < MAX_DELETED_IDS + 75; i++) {
+    bloatedTombstones[`bm:item_${i}`] = new Date(Date.now() - (MAX_DELETED_IDS + 80 - i) * 1000).toISOString();
+  }
+  const pruned = collectDeletedIds(null, { deletedIds: bloatedTombstones }, bloatedTombstones);
+  assert(
+    Object.keys(pruned).length === MAX_DELETED_IDS &&
+      !("bm:very_old" in pruned) &&
+      `bm:item_${MAX_DELETED_IDS + 74}` in pruned,
+    `collectDeletedIds prunes >90-day tombstones and caps size at ${MAX_DELETED_IDS} newest entries`
+  );
+}
+
+await runCloudSyncArchitectureTests();
+
 console.log("\n=======================================================");
 console.log(`VALIDATION SUMMARY: ${passed} PASSED, ${failed} FAILED`);
 console.log("=======================================================\n");

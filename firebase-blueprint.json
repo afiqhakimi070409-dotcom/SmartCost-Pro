@@ -16,9 +16,20 @@
       },
       "required": ["id", "username", "fullName", "role", "companyName"]
     },
+    "UsernameMapping": {
+      "title": "UsernameMapping",
+      "description": "Non-PII username uniqueness lock mapping to owner UID and company dbKey",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "dbKey": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["uid", "dbKey", "createdAt"]
+    },
     "CompanyDatabase": {
       "title": "CompanyDatabase",
-      "description": "Isolated company business records, costing config, and products",
+      "description": "Isolated company business records, costing config, sync metadata, and products",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128 },
@@ -26,6 +37,11 @@
         "companyName": { "type": "string", "maxLength": 128 },
         "ownerId": { "type": "string", "maxLength": 128 },
         "updatedAt": { "type": "string" },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "serverUpdatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "syncRevision": { "type": "number" },
+        "deletedIds": { "type": "object" },
         "activeProductId": { "type": "string", "maxLength": 128 },
         "config": { "type": "object" },
         "templates": { "type": "array" },
@@ -44,6 +60,10 @@
     "/users/{userId}": {
       "schema": "UserProfile",
       "description": "User account profiles"
+    },
+    "/usernames/{usernameKey}": {
+      "schema": "UsernameMapping",
+      "description": "Non-PII username uniqueness lock documents (no public listing)"
     },
     "/companies/{companyId}": {
       "schema": "CompanyDatabase",

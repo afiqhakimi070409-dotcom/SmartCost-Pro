@@ -25,7 +25,20 @@ import DeveloperAuthModal from "./components/DeveloperAuthModal";
 import { isDeveloperShortcutEvent } from "./utils/devShortcut";
 import { validateAndReadJsonFile } from "./utils/fileUploadSecurity";
 import CompanyDatabaseModal, { getCompanyDbKey } from "./components/CompanyDatabaseModal";
-import { syncCompanyToFirestore, fetchCompanyFromFirestore } from "./utils/firestoreSync";
+import {
+  syncCompanyToFirestore,
+  fetchCompanyFromFirestore,
+  saveCompanyChangesToFirestore,
+  subscribeCompanyFromFirestore,
+  collectDeletedIds,
+  applyTombstonesToCompanyDb,
+  compareLocalAndCloudDb,
+  getFlushableOfflineEntries,
+  clearOfflineSyncQueueEntry,
+  getCompanyRecordUpdatedAtMs,
+  type LocalCloudComparison,
+  type CloudSaveResult,
+} from "./utils/firestoreSync";
 import { testFirestoreConnection, auth, onAuthStateChanged, logOut } from "./firebase";
 import { apiUrl, getFetchCredentialsMode } from "./utils/apiBase";
 
@@ -60,7 +73,10 @@ import {
   ChevronDown,
   Store,
   CheckCircle2,
-  Loader2
+  Loader2,
+  Cloud,
+  CloudOff,
+  RefreshCw
 } from "lucide-react";
 import { 
   CompanyDatabaseFile, 
@@ -406,11 +422,32 @@ export default function App() {
     activeProductId,
   };
 
-  const [autoSaveStatus, setAutoSaveStatus] = useState<"idle" | "saving" | "saved">("idle");
+  const [autoSaveStatus, setAutoSaveStatus] = useState<
+    "idle" | "loading_cloud" | "saving" | "saved" | "offline_pending" | "error"
+  >("idle");
+  const [cloudSyncError, setCloudSyncError] = useState<string>("");
+  const [lastCloudSavedAt, setLastCloudSavedAt] = useState<string | null>(null);
+  const [isInitialCloudLoading, setIsInitialCloudLoading] = useState<boolean>(false);
+  const [migrationCandidate, setMigrationCandidate] = useState<{
+    dbKey: string;
+    localDb: Record<string, any>;
+    comparison: LocalCloudComparison;
+  } | null>(null);
+  const [isMigratingToCloud, setIsMigratingToCloud] = useState<boolean>(false);
   const autoSaveSeqRef = useRef<number>(0);
   const autoSaveBadgeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const firestoreSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingFirestoreSyncRef = useRef<{ dbKey: string; payload: Record<string, any> } | null>(null);
+  const lastFailedSaveRef = useRef<{ dbKey: string; payload: Record<string, any> } | null>(null);
+  const companyUnsubRef = useRef<(() => void) | null>(null);
+  const deletedIdsRef = useRef<Record<string, string>>({});
+  const lastCommittedUpdatedMsRef = useRef<number>(0);
+  const lastLocalEditMsRef = useRef<number>(0);
+  const syncRevisionRef = useRef<number>(0);
+  const lastCommittedDbRef = useRef<Record<string, any> | null>(null);
+  const serverSnapshotConfirmedSeqRef = useRef<number>(0);
+  const activeUidRef = useRef<string>("");
+  activeUidRef.current = auth.currentUser?.uid || currentUser?.id || "";
 
   // Hook for Network Status (State 04: No internet, State 05: Slow network) and Session Inactivity Draft-Saving (State 08)
   const getCurrentSnapshot = () => ({
@@ -807,43 +844,208 @@ export default function App() {
     }
   };
 
-  useEffect(() => {
-    const flushPendingSync = () => {
-      if (pendingServerSyncRef.current) {
-        const { dbKey, payload } = pendingServerSyncRef.current;
-        pendingServerSyncRef.current = null;
-        if (dbSyncTimerRef.current) {
-          clearTimeout(dbSyncTimerRef.current);
-          dbSyncTimerRef.current = null;
-        }
-        if (auth.currentUser) {
-          // On pagehide/beforeunload, keepalive fetch cannot await getIdToken(), so use SDK fallback once
-          syncCompanyToFirestore(dbKey, { ...payload, dbKey }, dbKey).catch(() => {});
-        } else {
-          pushCompanyDbToServer(dbKey, payload, true).catch(() => {});
-        }
-      } else if (pendingFirestoreSyncRef.current) {
-        const { dbKey, payload } = pendingFirestoreSyncRef.current;
-        pendingFirestoreSyncRef.current = null;
-        if (firestoreSyncTimerRef.current) {
-          clearTimeout(firestoreSyncTimerRef.current);
-          firestoreSyncTimerRef.current = null;
-        }
-        syncCompanyToFirestore(dbKey, { ...payload, dbKey }, dbKey).catch(() => {});
-      }
+  const saveCompanyPayloadWithFallback = async (
+    dbKey: string,
+    payload: Record<string, any>,
+    options?: { keepalive?: boolean; updatedBy?: string }
+  ): Promise<CloudSaveResult> => {
+    if (!dbKey || dbKey === DEV_SANDBOX_DB_KEY) {
+      return { ok: true, status: "saved", savedAt: new Date().toISOString() };
+    }
+    const clientUpdatedAt =
+      typeof payload.clientUpdatedAt === "string" && payload.clientUpdatedAt
+        ? payload.clientUpdatedAt
+        : new Date().toISOString();
+    const updatedBy = options?.updatedBy || currentUser?.username || auth.currentUser?.uid || "user";
+    const mergedPayload = {
+      ...payload,
+      dbKey,
+      clientUpdatedAt,
+      updatedBy,
+      syncRevision: syncRevisionRef.current,
+      ...(Object.keys(deletedIdsRef.current).length > 0 ? { deletedIds: deletedIdsRef.current } : {}),
     };
+
+    // Single primary write path:
+    // - If authenticated in Firebase JS SDK, write directly to Firestore (serverTimestamp + real-time propagation)
+    // - Fall back to Worker/Express PUT only when no Firebase JS SDK user or non-offline error
+    if (auth.currentUser && !options?.keepalive) {
+      const fsRes = await saveCompanyChangesToFirestore(dbKey, mergedPayload, {
+        explicitDbKey: dbKey,
+        updatedBy,
+        clientUpdatedAt,
+        deletedIds: deletedIdsRef.current,
+        syncRevision: syncRevisionRef.current,
+      });
+      if (fsRes.ok || fsRes.status === "offline_pending") {
+        if (fsRes.ok) {
+          lastCommittedUpdatedMsRef.current = Math.max(
+            lastCommittedUpdatedMsRef.current,
+            Date.parse(clientUpdatedAt) || Date.now()
+          );
+          lastFailedSaveRef.current = null;
+        }
+        return fsRes;
+      }
+      // Safe fallback to Express/Worker PUT only if Firestore SDK failed unexpectedly
+      const serverOk = await pushCompanyDbToServer(dbKey, mergedPayload, false).catch(() => false);
+      if (serverOk) {
+        clearOfflineSyncQueueEntry(dbKey, auth.currentUser?.uid || currentUser?.id);
+        lastFailedSaveRef.current = null;
+        return { ok: true, status: "saved", savedAt: clientUpdatedAt };
+      }
+      lastFailedSaveRef.current = { dbKey, payload: mergedPayload };
+      return fsRes;
+    }
+
+    const serverOk = await pushCompanyDbToServer(dbKey, mergedPayload, Boolean(options?.keepalive)).catch(
+      () => false
+    );
+    if (serverOk) {
+      clearOfflineSyncQueueEntry(dbKey, auth.currentUser?.uid || currentUser?.id);
+      lastFailedSaveRef.current = null;
+      return { ok: true, status: "saved", savedAt: clientUpdatedAt };
+    }
+    if (auth.currentUser) {
+      const fsRes = await saveCompanyChangesToFirestore(dbKey, mergedPayload, {
+        explicitDbKey: dbKey,
+        updatedBy,
+        clientUpdatedAt,
+        deletedIds: deletedIdsRef.current,
+        syncRevision: syncRevisionRef.current,
+      });
+      if (!fsRes.ok && fsRes.status === "error") {
+        lastFailedSaveRef.current = { dbKey, payload: mergedPayload };
+      } else if (fsRes.ok) {
+        lastFailedSaveRef.current = null;
+      }
+      return fsRes;
+    }
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      return {
+        ok: false,
+        status: "offline_pending",
+        code: "OFFLINE",
+        error: "Tiada sambungan internet. Perubahan disimpan sementara.",
+        hasPendingWrites: true,
+      };
+    }
+    lastFailedSaveRef.current = { dbKey, payload: mergedPayload };
+    return {
+      ok: false,
+      status: "error",
+      code: "SAVE_FAILED",
+      error: "Gagal menyimpan data ke Cloud. Sila cuba semula.",
+    };
+  };
+
+  const applyCloudSaveOutcome = (saveSeq: number, result: CloudSaveResult) => {
+    if (autoSaveSeqRef.current !== saveSeq) return;
+    if (autoSaveBadgeTimerRef.current) {
+      clearTimeout(autoSaveBadgeTimerRef.current);
+      autoSaveBadgeTimerRef.current = null;
+    }
+    if (result.ok) {
+      setCloudSyncError("");
+      setLastCloudSavedAt(result.savedAt || new Date().toISOString());
+      setAutoSaveStatus("saved");
+      autoSaveBadgeTimerRef.current = setTimeout(() => {
+        if (autoSaveSeqRef.current === saveSeq) {
+          setAutoSaveStatus("idle");
+        }
+      }, 4000);
+    } else if (result.status === "offline_pending") {
+      setCloudSyncError(result.error || "");
+      setAutoSaveStatus("offline_pending");
+    } else {
+      setCloudSyncError(result.error || "Gagal menyimpan ke Cloud.");
+      setAutoSaveStatus("error");
+    }
+  };
+
+  const handleRetryCloudSave = async () => {
+    const failed = lastFailedSaveRef.current || pendingServerSyncRef.current || pendingFirestoreSyncRef.current;
+    if (!failed) return;
+    const saveSeq = ++autoSaveSeqRef.current;
+    setAutoSaveStatus("saving");
+    setCloudSyncError("");
+    const res = await saveCompanyPayloadWithFallback(failed.dbKey, failed.payload);
+    applyCloudSaveOutcome(saveSeq, res);
+  };
+
+  const flushPendingSyncNow = (keepalive = false) => {
+    if (pendingServerSyncRef.current) {
+      const { dbKey, payload } = pendingServerSyncRef.current;
+      pendingServerSyncRef.current = null;
+      if (dbSyncTimerRef.current) {
+        clearTimeout(dbSyncTimerRef.current);
+        dbSyncTimerRef.current = null;
+      }
+      const seq = autoSaveSeqRef.current;
+      saveCompanyPayloadWithFallback(dbKey, payload, { keepalive })
+        .then((res) => applyCloudSaveOutcome(seq, res))
+        .catch(() => {});
+    } else if (pendingFirestoreSyncRef.current) {
+      const { dbKey, payload } = pendingFirestoreSyncRef.current;
+      pendingFirestoreSyncRef.current = null;
+      if (firestoreSyncTimerRef.current) {
+        clearTimeout(firestoreSyncTimerRef.current);
+        firestoreSyncTimerRef.current = null;
+      }
+      const seq = autoSaveSeqRef.current;
+      saveCompanyPayloadWithFallback(dbKey, payload, { keepalive })
+        .then((res) => applyCloudSaveOutcome(seq, res))
+        .catch(() => {});
+    }
+  };
+
+  useEffect(() => {
     const handleVisibilityChange = () => {
       if (document.visibilityState === "hidden") {
-        flushPendingSync();
+        flushPendingSyncNow(true);
       }
     };
-    window.addEventListener("pagehide", flushPendingSync);
-    window.addEventListener("beforeunload", flushPendingSync);
+    const handlePageHide = () => flushPendingSyncNow(true);
+    const handleInputBlur = (ev: FocusEvent) => {
+      const target = ev.target as HTMLElement | null;
+      if (!target) return;
+      const tag = target.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") {
+        if (pendingServerSyncRef.current || pendingFirestoreSyncRef.current) {
+          flushPendingSyncNow(false);
+        }
+      }
+    };
+    const handleOnlineFlush = async () => {
+      // Strictly replay ONLY offline-queued entries matching BOTH active uid AND active company/dbKey
+      const activeUid = auth.currentUser?.uid || activeUidRef.current;
+      const activeDbKey = activeDbKeyRef.current;
+      if (!activeUid || !activeDbKey || activeDbKey === DEV_SANDBOX_DB_KEY) return;
+      const entries = getFlushableOfflineEntries(activeUid, activeDbKey);
+      for (const entry of entries) {
+        const seq = ++autoSaveSeqRef.current;
+        setAutoSaveStatus("saving");
+        const res = await saveCompanyPayloadWithFallback(entry.dbKey, entry.payload, {
+          updatedBy: entry.updatedBy,
+        });
+        applyCloudSaveOutcome(seq, res);
+      }
+    };
+    window.addEventListener("pagehide", handlePageHide);
+    window.addEventListener("beforeunload", handlePageHide);
+    window.addEventListener("online", handleOnlineFlush);
     document.addEventListener("visibilitychange", handleVisibilityChange);
+    document.addEventListener("blur", handleInputBlur, true);
     return () => {
-      window.removeEventListener("pagehide", flushPendingSync);
-      window.removeEventListener("beforeunload", flushPendingSync);
+      window.removeEventListener("pagehide", handlePageHide);
+      window.removeEventListener("beforeunload", handlePageHide);
+      window.removeEventListener("online", handleOnlineFlush);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
+      document.removeEventListener("blur", handleInputBlur, true);
+      if (companyUnsubRef.current) {
+        companyUnsubRef.current();
+        companyUnsubRef.current = null;
+      }
       if (autoSaveBadgeTimerRef.current) clearTimeout(autoSaveBadgeTimerRef.current);
       if (dbSyncTimerRef.current) clearTimeout(dbSyncTimerRef.current);
       if (firestoreSyncTimerRef.current) clearTimeout(firestoreSyncTimerRef.current);
@@ -965,9 +1167,33 @@ export default function App() {
     setOverheadBerubah(resolvedOHB);
     setOverheadTetap(resolvedOHT);
 
+    const rawTombstoned = applyTombstonesToCompanyDb(compDb as any);
+    if (rawTombstoned.deletedIds && typeof rawTombstoned.deletedIds === "object") {
+      deletedIdsRef.current = { ...deletedIdsRef.current, ...rawTombstoned.deletedIds };
+    }
+    const incomingUpdatedMs = getCompanyRecordUpdatedAtMs(rawTombstoned);
+    if (incomingUpdatedMs > lastCommittedUpdatedMsRef.current) {
+      lastCommittedUpdatedMsRef.current = incomingUpdatedMs;
+    }
+    if (typeof rawTombstoned.syncRevision === "number" && rawTombstoned.syncRevision > syncRevisionRef.current) {
+      syncRevisionRef.current = rawTombstoned.syncRevision;
+    }
+
+    lastCommittedDbRef.current = {
+      ...compDb,
+      activeProductId: compDb.activeProductId,
+      config: compDb.config,
+      templates: compDb.templates,
+      bahanMentah: resolvedBahan,
+      buruhLangsung: resolvedBuruh,
+      overheadBerubah: resolvedOHB,
+      overheadTetap: resolvedOHT,
+      deletedIds: deletedIdsRef.current,
+    };
+
     try {
       if (persistLocalCache) {
-        localStorage.setItem(targetDbKey, JSON.stringify(compDb));
+        localStorage.setItem(targetDbKey, JSON.stringify(lastCommittedDbRef.current));
       }
       localStorage.setItem("pengekosan_templates", JSON.stringify(compDb.templates));
       localStorage.setItem("pengekosan_active_product_id", compDb.activeProductId);
@@ -979,7 +1205,7 @@ export default function App() {
     } catch (e) {
       console.warn("[SmartCost DB] Storage write warning:", e);
     }
-    return compDb;
+    return lastCommittedDbRef.current;
   };
 
   // Load specific company database (fully isolated per user/account, synced with server across devices)
@@ -1170,13 +1396,98 @@ export default function App() {
       }
     }
 
+    // Clean up any previous real-time listener before switching companies/accounts
+    if (companyUnsubRef.current) {
+      companyUnsubRef.current();
+      companyUnsubRef.current = null;
+    }
+    setMigrationCandidate(null);
+    deletedIdsRef.current = {};
+    lastCommittedUpdatedMsRef.current = 0;
+
+    // For non-developer Cloud logins, show explicit Cloud loading state instead of pretending local cache is official
+    if (!isDev) {
+      setIsInitialCloudLoading(true);
+      setAutoSaveStatus("loading_cloud");
+      setCloudSyncError("");
+    } else {
+      setIsInitialCloudLoading(false);
+    }
+
     const resolvedAuthUsername = (userKey || currentUser?.username || compDb?.config?.usernameLogMasuk || "").trim();
     const normalizedInitialDb = normalizeAndApplyCompanyDb(
       compDb!,
       targetDbKey,
       resolvedAuthUsername,
-      hadValidLocalDb || isDev
+      isDev // Only persist cache immediately for dev sandbox; non-dev waits for Cloud response
     );
+
+    // Attach real-time Firestore listener (`onSnapshot`) for instant cross-device sync
+    if (!isDev && auth.currentUser) {
+      const unsub = subscribeCompanyFromFirestore(targetDbKey, {
+        onData: (event) => {
+          if (dbLoadSeqRef.current !== loadSeq) return;
+          if (!event.exists || !event.data) {
+            if (!event.fromCache) {
+              setIsInitialCloudLoading(false);
+              setAutoSaveStatus((prev) => (prev === "loading_cloud" ? "idle" : prev));
+            }
+            return;
+          }
+          const incoming = applyTombstonesToCompanyDb(event.data);
+          if (!Array.isArray(incoming.templates) || incoming.templates.length === 0) {
+            setIsInitialCloudLoading(false);
+            return;
+          }
+          // Anti-overwrite guard: ignore stale server snapshots older than an active uncommitted local edit
+          const hasPendingLocalEdit = Boolean(pendingServerSyncRef.current || pendingFirestoreSyncRef.current);
+          const isNewerThanCommitted =
+            !lastCommittedUpdatedMsRef.current || event.updatedAtMs >= lastCommittedUpdatedMsRef.current;
+
+          if (event.fromCache && serverSnapshotConfirmedSeqRef.current !== loadSeq) {
+            // Wait for authoritative server snapshot before dropping loading indicator
+            return;
+          }
+
+          const isServerConfirmed = !event.fromCache && !event.hasPendingWrites;
+          if (!hasPendingLocalEdit && (isNewerThanCommitted || event.updatedAtMs > lastLocalEditMsRef.current)) {
+            if (isServerConfirmed) {
+              serverSnapshotConfirmedSeqRef.current = loadSeq;
+            }
+            normalizeAndApplyCompanyDb(incoming as any, targetDbKey, resolvedAuthUsername, true);
+            if (isServerConfirmed) {
+              setIsInitialCloudLoading(false);
+              setCloudSyncError("");
+              setLastCloudSavedAt(
+                typeof incoming.updatedAt === "string" ? incoming.updatedAt : new Date().toISOString()
+              );
+              setAutoSaveStatus((prev) => (prev === "loading_cloud" || prev === "offline_pending" ? "saved" : prev));
+            } else if (event.hasPendingWrites) {
+              setAutoSaveStatus((prev) => (prev === "loading_cloud" ? "offline_pending" : prev));
+            }
+          } else if (isServerConfirmed) {
+            serverSnapshotConfirmedSeqRef.current = loadSeq;
+            setIsInitialCloudLoading(false);
+          }
+        },
+        onError: (err) => {
+          if (dbLoadSeqRef.current !== loadSeq) return;
+          setIsInitialCloudLoading(false);
+          const code = String(err?.code || "").toLowerCase();
+          if (code.includes("permission-denied")) {
+            setCloudSyncError(
+              systemLang === "en"
+                ? "Cloud access denied by security rules."
+                : "Akses Cloud ditolak oleh peraturan keselamatan."
+            );
+            setAutoSaveStatus("error");
+          }
+        },
+      });
+      if (unsub) {
+        companyUnsubRef.current = unsub;
+      }
+    }
 
     // Sync active database & pull authoritative server workspace data across devices
     (async () => {
@@ -1289,93 +1600,134 @@ export default function App() {
               const body = await serverDataResp.json().catch(() => null);
               const serverDb = body?.data;
               if (body?.found && serverDb && Array.isArray(serverDb.templates) && serverDb.templates.length > 0) {
-                const localUpdatedMs = normalizedInitialDb?.updatedAt ? Date.parse(normalizedInitialDb.updatedAt) : 0;
-                const serverUpdatedMs = serverDb.updatedAt ? Date.parse(serverDb.updatedAt) : 1;
-                const shouldHydrateFromServer =
-                  !hadValidLocalDb ||
-                  isSeedOnlyLocal ||
-                  isLegacyPopiaInSabaideeDb ||
-                  isStaleDec8SabaideeSeed ||
-                  !Number.isFinite(localUpdatedMs) ||
-                  serverUpdatedMs >= localUpdatedMs;
+                const cleanServerDb = applyTombstonesToCompanyDb(serverDb);
+                const comparison = compareLocalAndCloudDb(
+                  hadValidLocalDb && !isSeedOnlyLocal ? normalizedInitialDb : null,
+                  cleanServerDb
+                );
+                normalizeAndApplyCompanyDb(cleanServerDb, targetDbKey, resolvedAuthUsername, true);
+                setLastCloudSavedAt(
+                  typeof cleanServerDb.updatedAt === "string" ? cleanServerDb.updatedAt : new Date().toISOString()
+                );
+                setIsInitialCloudLoading(false);
+                setAutoSaveStatus("idle");
 
-                if (shouldHydrateFromServer) {
-                  normalizeAndApplyCompanyDb(serverDb, targetDbKey, resolvedAuthUsername, true);
-                  return;
-                }
-                if (hadValidLocalDb && !isSeedOnlyLocal) {
-                  const ok = await pushCompanyDbToServer(targetDbKey, normalizedInitialDb);
-                  if (!ok && auth.currentUser) {
-                    await syncCompanyToFirestore(
-                      targetDbKey,
-                      { ...normalizedInitialDb, dbKey: targetDbKey },
-                      targetDbKey
-                    );
-                  }
+                // Offer safe one-time manual upload if local device genuinely has newer non-seed data
+                if (
+                  hadValidLocalDb &&
+                  !isSeedOnlyLocal &&
+                  !isLegacyPopiaInSabaideeDb &&
+                  !isStaleDec8SabaideeSeed &&
+                  comparison.localIsNewer
+                ) {
+                  setMigrationCandidate({
+                    dbKey: targetDbKey,
+                    localDb: normalizedInitialDb,
+                    comparison,
+                  });
                 }
                 return;
               }
 
-              // Primary GET did not find a document under targetDbKey — check legacy Firestore doc ID before writing anything
+              // Primary GET did not find a document under targetDbKey — check Firestore directly before concluding empty
               if (auth.currentUser && !isDev) {
-                const legacyRemote = await fetchCompanyFromFirestore(targetDbKey, companyName).catch(() => null);
+                const directRemote = await fetchCompanyFromFirestore(targetDbKey, companyName, true).catch(() => null);
                 if (dbLoadSeqRef.current !== loadSeq) return;
-                if (legacyRemote && Array.isArray(legacyRemote.templates) && legacyRemote.templates.length > 0) {
-                  const localUpdatedStr = (normalizedInitialDb as any)?.updatedAt || "";
-                  const localUpdatedMs = localUpdatedStr ? Date.parse(localUpdatedStr) : 0;
-                  const remoteUpdatedMs = legacyRemote.updatedAt ? Date.parse(legacyRemote.updatedAt) : 0;
-                  const shouldHydrateLegacy =
-                    !hadValidLocalDb ||
-                    isSeedOnlyLocal ||
-                    isLegacyPopiaInSabaideeDb ||
-                    isStaleDec8SabaideeSeed ||
-                    (Number.isFinite(remoteUpdatedMs) &&
-                      remoteUpdatedMs >= (Number.isFinite(localUpdatedMs) ? localUpdatedMs : 0));
-                  if (shouldHydrateLegacy) {
-                    normalizeAndApplyCompanyDb(legacyRemote as any, targetDbKey, resolvedAuthUsername, true);
-                  }
+                if (directRemote && Array.isArray(directRemote.templates) && directRemote.templates.length > 0) {
+                  const cleanRemote = applyTombstonesToCompanyDb(directRemote);
+                  normalizeAndApplyCompanyDb(cleanRemote as any, targetDbKey, resolvedAuthUsername, true);
+                  setLastCloudSavedAt(
+                    typeof cleanRemote.updatedAt === "string" ? cleanRemote.updatedAt : new Date().toISOString()
+                  );
+                  setIsInitialCloudLoading(false);
+                  setAutoSaveStatus("idle");
                   return;
                 }
               }
 
-              // Never auto-create seed documents if no existing server/legacy doc was found — only persist genuine local user data
-              if (
-                !body?.found &&
-                body?.syncProvider !== "local-cache" &&
-                hadValidLocalDb &&
-                !isSeedOnlyLocal
-              ) {
-                const localToPersist = {
-                  ...normalizedInitialDb,
-                  updatedAt: normalizedInitialDb?.updatedAt || new Date().toISOString(),
-                };
-                delete (localToPersist as any).isFallbackSeed;
-                normalizeAndApplyCompanyDb(localToPersist, targetDbKey, resolvedAuthUsername, true);
-                const ok = await pushCompanyDbToServer(targetDbKey, localToPersist);
-                if (!ok && auth.currentUser) {
-                  await syncCompanyToFirestore(targetDbKey, { ...localToPersist, dbKey: targetDbKey }, targetDbKey);
-                }
+              setIsInitialCloudLoading(false);
+              setAutoSaveStatus("idle");
+
+              // Never auto-upload local data or auto-seed Cloud silently — prompt user for one-time manual migration
+              if (!body?.found && hadValidLocalDb && !isSeedOnlyLocal && !isLegacyPopiaInSabaideeDb) {
+                const comparison = compareLocalAndCloudDb(normalizedInitialDb, null);
+                setMigrationCandidate({
+                  dbKey: targetDbKey,
+                  localDb: normalizedInitialDb,
+                  comparison,
+                });
               }
+              return;
             }
           }
         }
+
+        // Direct Firestore fallback if no Express/Worker session header exists yet
+        if (!isDev && auth.currentUser) {
+          const directRemote = await fetchCompanyFromFirestore(targetDbKey, companyName, true).catch(() => null);
+          if (dbLoadSeqRef.current !== loadSeq) return;
+          if (directRemote && Array.isArray(directRemote.templates) && directRemote.templates.length > 0) {
+            const cleanRemote = applyTombstonesToCompanyDb(directRemote);
+            normalizeAndApplyCompanyDb(cleanRemote as any, targetDbKey, resolvedAuthUsername, true);
+            setLastCloudSavedAt(
+              typeof cleanRemote.updatedAt === "string" ? cleanRemote.updatedAt : new Date().toISOString()
+            );
+          } else if (hadValidLocalDb && !isSeedOnlyLocal && !isLegacyPopiaInSabaideeDb) {
+            const comparison = compareLocalAndCloudDb(normalizedInitialDb, null);
+            setMigrationCandidate({
+              dbKey: targetDbKey,
+              localDb: normalizedInitialDb,
+              comparison,
+            });
+          }
+        }
+        setIsInitialCloudLoading(false);
+        setAutoSaveStatus((prev) => (prev === "loading_cloud" ? "idle" : prev));
       } catch (syncErr) {
         console.warn("[SmartCost DB] Cross-device load notice:", syncErr);
+        if (dbLoadSeqRef.current === loadSeq) {
+          setIsInitialCloudLoading(false);
+          setAutoSaveStatus("error");
+          setCloudSyncError(
+            systemLang === "en"
+              ? "Unable to reach Cloud database. Please retry."
+              : "Tidak dapat mencapai pangkalan data Cloud. Sila cuba semula."
+          );
+        }
       }
     })();
   };
 
-  const markAutoSaved = (saveSeq: number) => {
-    if (autoSaveSeqRef.current !== saveSeq) return;
-    setAutoSaveStatus("saved");
-    if (autoSaveBadgeTimerRef.current) {
-      clearTimeout(autoSaveBadgeTimerRef.current);
+  const handleConfirmManualMigration = async () => {
+    if (!migrationCandidate) return;
+    setIsMigratingToCloud(true);
+    const seq = ++autoSaveSeqRef.current;
+    setAutoSaveStatus("saving");
+    const res = await saveCompanyPayloadWithFallback(migrationCandidate.dbKey, {
+      ...migrationCandidate.localDb,
+      updatedAt: new Date().toISOString(),
+      clientUpdatedAt: new Date().toISOString(),
+    });
+    setIsMigratingToCloud(false);
+    applyCloudSaveOutcome(seq, res);
+    if (res.ok) {
+      setMigrationCandidate(null);
+      showToast(
+        systemLang === "en"
+          ? "Local data uploaded safely to Cloud!"
+          : "Data tempatan berjaya dimuat naik ke Cloud!",
+        "success"
+      );
+    } else {
+      showToast(
+        res.error || (systemLang === "en" ? "Migration failed." : "Muat naik ke Cloud gagal."),
+        "error"
+      );
     }
-    autoSaveBadgeTimerRef.current = setTimeout(() => {
-      if (autoSaveSeqRef.current === saveSeq) {
-        setAutoSaveStatus("idle");
-      }
-    }, 3200);
+  };
+
+  const markAutoSaved = (saveSeq: number) => {
+    applyCloudSaveOutcome(saveSeq, { ok: true, status: "saved", savedAt: new Date().toISOString() });
   };
 
   const saveStateToLocalStorage = (
@@ -1448,10 +1800,13 @@ export default function App() {
         ? `pengekosan_userdb_${currentUser.id}`
         : getCompanyDbKey(compName));
 
-    const compDb = {
+    const prevDb = lastCommittedDbRef.current;
+    const compDb: Record<string, any> = {
       version: "2.0",
       companyName: compName,
       updatedAt: nowIso,
+      clientUpdatedAt: nowIso,
+      updatedBy: currentUser?.username || auth.currentUser?.uid || "user",
       templates: nextTemplates,
       activeProductId: nextActiveId,
       config: safeConfigForStorage,
@@ -1461,6 +1816,16 @@ export default function App() {
       overheadTetap: ot,
     };
 
+    const nextDeletedIds = collectDeletedIds(prevDb, compDb, deletedIdsRef.current);
+    deletedIdsRef.current = nextDeletedIds;
+    syncRevisionRef.current += 1;
+    lastLocalEditMsRef.current = Date.parse(nowIso) || Date.now();
+    if (Object.keys(nextDeletedIds).length > 0) {
+      compDb.deletedIds = nextDeletedIds;
+    }
+    compDb.syncRevision = syncRevisionRef.current;
+    lastCommittedDbRef.current = compDb;
+
     try {
       const canonicalDbKey = activeDbKeyRef.current || activeLoadedDbKey || dbKey;
       localStorage.setItem(canonicalDbKey, JSON.stringify(compDb));
@@ -1468,7 +1833,7 @@ export default function App() {
         localStorage.setItem(currentUser.dbKey, JSON.stringify(compDb));
       }
 
-      // Single primary cloud save path (Worker PUT /api/databases/data with safe Firestore SDK fallback — zero double writes)
+      // Single primary cloud save path with honest status feedback (never reports saved on failure/offline)
       if (isLoggedIn && userRole !== "auditor") {
         if (firestoreSyncTimerRef.current) {
           clearTimeout(firestoreSyncTimerRef.current);
@@ -1479,29 +1844,27 @@ export default function App() {
           clearTimeout(dbSyncTimerRef.current);
           dbSyncTimerRef.current = null;
         }
-        const runPrimaryWithFallback = async (): Promise<boolean> => {
-          const ok = await pushCompanyDbToServer(canonicalDbKey, compDb).catch(() => false);
-          if (!ok && auth.currentUser) {
-            return syncCompanyToFirestore(canonicalDbKey, { ...compDb, dbKey: canonicalDbKey }, canonicalDbKey).catch(
-              () => false
-            );
-          }
-          return ok;
-        };
         if (immediateServerSync) {
           pendingServerSyncRef.current = null;
-          return runPrimaryWithFallback().finally(() => {
-            markAutoSaved(saveSeq);
+          return saveCompanyPayloadWithFallback(canonicalDbKey, compDb).then((res) => {
+            applyCloudSaveOutcome(saveSeq, res);
+            return res.ok;
           });
         }
         pendingServerSyncRef.current = { dbKey: canonicalDbKey, payload: compDb };
         dbSyncTimerRef.current = setTimeout(() => {
           dbSyncTimerRef.current = null;
           pendingServerSyncRef.current = null;
-          runPrimaryWithFallback().finally(() => {
-            markAutoSaved(saveSeq);
-          });
-        }, auth.currentUser ? 1200 : 200);
+          saveCompanyPayloadWithFallback(canonicalDbKey, compDb)
+            .then((res) => applyCloudSaveOutcome(saveSeq, res))
+            .catch(() => {
+              applyCloudSaveOutcome(saveSeq, {
+                ok: false,
+                status: "error",
+                error: "Gagal menyimpan ke Cloud.",
+              });
+            });
+        }, 400);
         return Promise.resolve(true);
       }
 
@@ -1516,16 +1879,23 @@ export default function App() {
           const pending = pendingFirestoreSyncRef.current;
           if (!pending) return;
           pendingFirestoreSyncRef.current = null;
-          syncCompanyToFirestore(pending.dbKey, { ...pending.payload, dbKey: pending.dbKey }, pending.dbKey).catch(
-            () => {}
-          );
-        }, 1200);
+          saveCompanyChangesToFirestore(pending.dbKey, { ...pending.payload, dbKey: pending.dbKey }).catch(() => {});
+        }, 400);
       }
 
-      markAutoSaved(saveSeq);
-      return Promise.resolve(true);
+      applyCloudSaveOutcome(saveSeq, {
+        ok: false,
+        status: "offline_pending",
+        error: "Perubahan disimpan dalam cache tempatan sahaja.",
+      });
+      return Promise.resolve(false);
     } catch (e) {
       console.warn("[SmartCost DB] Gagal menyimpan ke pangkalan data syarikat:", e);
+      applyCloudSaveOutcome(saveSeq, {
+        ok: false,
+        status: "error",
+        error: "Gagal menyimpan perubahan.",
+      });
       return Promise.resolve(false);
     }
   };
@@ -2393,8 +2763,17 @@ export default function App() {
     }
   }, [activeTab, isDevSuperuser, settingsInitialSubpage]);
 
-  // Centralized logout handler to clean all sessions & revoke server token cleanly
-  const handleLogout = () => {
+  // Centralized logout handler: flush pending Cloud edit first, detach listeners, wipe memory & local session cache (never delete Cloud data)
+  const handleLogout = async () => {
+    try {
+      if (pendingServerSyncRef.current || pendingFirestoreSyncRef.current) {
+        flushPendingSyncNow(true);
+      }
+    } catch {}
+    if (companyUnsubRef.current) {
+      companyUnsubRef.current();
+      companyUnsubRef.current = null;
+    }
     dbLoadSeqRef.current += 1;
     autoSaveSeqRef.current += 1;
     if (dbSyncTimerRef.current) {
@@ -2411,7 +2790,16 @@ export default function App() {
     }
     pendingServerSyncRef.current = null;
     pendingFirestoreSyncRef.current = null;
+    lastFailedSaveRef.current = null;
+    lastCommittedDbRef.current = null;
+    deletedIdsRef.current = {};
+    lastCommittedUpdatedMsRef.current = 0;
+    setMigrationCandidate(null);
+    setIsInitialCloudLoading(false);
+    setCloudSyncError("");
+    setLastCloudSavedAt(null);
     setAutoSaveStatus("idle");
+
     const headersPromise = getAuthFetchHeaders();
     try {
       localStorage.removeItem("pengekosan_current_session");
@@ -2424,6 +2812,17 @@ export default function App() {
       localStorage.removeItem("pengekosan_oht");
       localStorage.removeItem("pengekosan_active_db_key");
     } catch {}
+
+    // Reset in-memory business state so next user never glimpses previous company data
+    const emptyState = createEmptyBusinessDatabase("", "");
+    setTemplates(emptyState.templates);
+    setActiveProductId(emptyState.activeProductId);
+    setConfig(emptyState.config);
+    setBahanMentah([]);
+    setBuruhLangsung([]);
+    setOverheadBerubah([]);
+    setOverheadTetap([]);
+
     headersPromise
       .then((headers) =>
         fetch(apiUrl("/api/auth/logout"), {
@@ -2923,21 +3322,49 @@ export default function App() {
                 <div
                   id="auto-save-status-badge"
                   aria-live="polite"
+                  title={cloudSyncError || (lastCloudSavedAt ? `${systemLang === "en" ? "Last saved" : "Terakhir disimpan"}: ${new Date(lastCloudSavedAt).toLocaleTimeString()}` : "")}
                   className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-all ${
-                    autoSaveStatus === "saving"
+                    autoSaveStatus === "saving" || autoSaveStatus === "loading_cloud"
                       ? "bg-slate-100 dark:bg-[#182a44] text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700"
-                      : "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200/80 dark:border-emerald-800/60"
+                      : autoSaveStatus === "offline_pending"
+                        ? "bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border-amber-200/80 dark:border-amber-800/60"
+                        : autoSaveStatus === "error"
+                          ? "bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-rose-200/80 dark:border-rose-800/60"
+                          : "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200/80 dark:border-emerald-800/60"
                   }`}
                 >
-                  {autoSaveStatus === "saving" ? (
+                  {autoSaveStatus === "loading_cloud" ? (
                     <>
                       <Loader2 className="w-3 h-3 animate-spin shrink-0" />
-                      <span>{systemLang === "en" ? "Saving..." : "Menyimpan..."}</span>
+                      <span>{systemLang === "en" ? "Loading Cloud..." : "Memuatkan Cloud..."}</span>
+                    </>
+                  ) : autoSaveStatus === "saving" ? (
+                    <>
+                      <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                      <span>{systemLang === "en" ? "Saving to Cloud..." : "Menyimpan ke Cloud..."}</span>
+                    </>
+                  ) : autoSaveStatus === "offline_pending" ? (
+                    <>
+                      <CloudOff className="w-3 h-3 shrink-0" />
+                      <span>{systemLang === "en" ? "Offline (Queued)" : "Menunggu sambungan"}</span>
+                    </>
+                  ) : autoSaveStatus === "error" ? (
+                    <>
+                      <AlertCircle className="w-3 h-3 shrink-0" />
+                      <span>{systemLang === "en" ? "Save failed" : "Gagal simpan ke Cloud"}</span>
+                      <button
+                        type="button"
+                        onClick={handleRetryCloudSave}
+                        className="ml-1 inline-flex items-center gap-0.5 underline font-semibold hover:opacity-80 cursor-pointer"
+                      >
+                        <RefreshCw className="w-2.5 h-2.5" />
+                        <span>{systemLang === "en" ? "Retry" : "Cuba Semula"}</span>
+                      </button>
                     </>
                   ) : (
                     <>
-                      <CheckCircle2 className="w-3 h-3 shrink-0" />
-                      <span>{systemLang === "en" ? "Auto-saved" : "Disimpan automatik"}</span>
+                      <Cloud className="w-3 h-3 shrink-0" />
+                      <span>{systemLang === "en" ? "Saved to Cloud" : "Tersimpan di Cloud"}</span>
                     </>
                   )}
                 </div>
@@ -3033,8 +3460,58 @@ export default function App() {
             />
           )}
 
+          {/* CLOUD LOADING INDICATOR (blocks stale local cache from appearing official before Cloud responds) */}
+          {isInitialCloudLoading && (
+            <div className="flex items-center gap-3 px-4 py-3 rounded-xl border border-sky-200 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/40 text-sky-800 dark:text-sky-200 text-xs font-medium print:hidden">
+              <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+              <span>
+                {systemLang === "en"
+                  ? "Loading latest company data from Cloud..."
+                  : "Memuatkan data terkini dari Cloud..."}
+              </span>
+            </div>
+          )}
+
+          {/* ONE-TIME SAFE MANUAL MIGRATION BANNER (never auto-overwrites Cloud) */}
+          {migrationCandidate && !isInitialCloudLoading && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3.5 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 text-xs print:hidden">
+              <div className="space-y-0.5">
+                <p className="font-bold">
+                  {migrationCandidate.comparison.cloudMissing
+                    ? (systemLang === "en" ? "Local Data Detected (Cloud Empty)" : "Data Tempatan Dikesan (Cloud Kosong)")
+                    : (systemLang === "en" ? "Newer Local Data Detected" : "Data Tempatan Lebih Baharu Dikesan")}
+                </p>
+                <p className="opacity-90">
+                  {systemLang === "en"
+                    ? `Local: ${migrationCandidate.comparison.localProductCount} products / ${migrationCandidate.comparison.localItemCount} cost items vs Cloud: ${migrationCandidate.comparison.cloudProductCount} products / ${migrationCandidate.comparison.cloudItemCount} items. Upload manually only if you want to sync this device's data to Cloud.`
+                    : `Tempatan: ${migrationCandidate.comparison.localProductCount} produk / ${migrationCandidate.comparison.localItemCount} item kos berbanding Cloud: ${migrationCandidate.comparison.cloudProductCount} produk / ${migrationCandidate.comparison.cloudItemCount} item. Muat naik secara manual hanya jika anda mahu menyelaraskan data peranti ini ke Cloud.`}
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={isMigratingToCloud}
+                  onClick={handleConfirmManualMigration}
+                  className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  {isMigratingToCloud
+                    ? (systemLang === "en" ? "Uploading..." : "Memuat naik...")
+                    : (systemLang === "en" ? "Upload to Cloud" : "Banding & Muat Naik ke Cloud")}
+                </button>
+                <button
+                  type="button"
+                  disabled={isMigratingToCloud}
+                  onClick={() => setMigrationCandidate(null)}
+                  className="px-3 py-1.5 rounded-lg border border-amber-400 dark:border-amber-700 font-semibold hover:bg-amber-100 dark:hover:bg-amber-900/40 cursor-pointer"
+                >
+                  {systemLang === "en" ? "Dismiss" : "Abaikan"}
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Main Content Router with Smooth View Transition & UI States */}
-          {isProductSwitching ? (
+          {isProductSwitching || (isInitialCloudLoading && !isDevSuperuser) ? (
             <div className="py-4">
               <SkeletonLoader
                 type={activeTab === "standard" || activeTab === "sebenar" ? "table" : "dashboard"}

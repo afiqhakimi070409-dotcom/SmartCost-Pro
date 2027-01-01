@@ -25,7 +25,7 @@ import {
   signInWithEmailAndPassword, 
   createUserWithEmailAndPassword 
 } from "../firebase";
-import { syncUserProfileToFirestore } from "../utils/firestoreSync";
+import { syncUserProfileToFirestore, fetchUserProfileFromFirestore } from "../utils/firestoreSync";
 import { processGoogleUserAuth } from "../utils/googleAuthHelper";
 import { handleInputEnterKey } from "../utils/inputNavigation";
 import { formatCurrencyRM } from "../utils/costCalculations";
@@ -39,7 +39,10 @@ import {
   isEdgeStandaloneResponse,
   isOriginUnavailableError,
 } from "../utils/apiBase";
-import { edgeBootstrapAdmin, edgeLoginManual, edgeRegisterManual } from "../utils/edgeLocalAuth";
+import {
+  signInCloudWithUsernameOrEmail,
+  registerCloudWithUsernameOrEmail,
+} from "../utils/cloudAuth";
 
 export interface LoginUserPayload {
   id?: string;
@@ -275,17 +278,23 @@ export default function LoginScreen({
       (fbResp !== null && isEdgeStandaloneResponse(fbResp.status, fbData));
 
     if (shouldFallback) {
-      const cleanEmail = (fbUser.email || preferred.email || "").trim().toLowerCase();
-      const safeRole: UserRole =
-        preferred.role && preferred.role !== "developer" ? preferred.role : "staf";
+      const cloudProfile = await fetchUserProfileFromFirestore(fbUser.uid).catch(() => null);
+      const cleanEmail = (cloudProfile?.email || fbUser.email || preferred.email || "").trim().toLowerCase();
+      const profileRole = (cloudProfile?.role || preferred.role || "staf") as UserRole;
+      const safeRole: UserRole = profileRole !== "developer" ? profileRole : "staf";
       const safeUser = {
-        id: preferred.id || fbUser.uid,
-        username: preferred.username || (cleanEmail ? cleanEmail.split("@")[0] : "user"),
-        fullName: preferred.fullName || fbUser.displayName || (cleanEmail ? cleanEmail.split("@")[0] : t.login.fallbackUser),
-        companyName: preferred.companyName || namaSyarikat || "SCHOOL ENTERPRISE",
+        id: cloudProfile?.id || preferred.id || fbUser.uid,
+        username: String(cloudProfile?.username || preferred.username || (cleanEmail ? cleanEmail.split("@")[0] : "user")),
+        fullName: String(
+          cloudProfile?.fullName ||
+            preferred.fullName ||
+            fbUser.displayName ||
+            (cleanEmail ? cleanEmail.split("@")[0] : t.login.fallbackUser)
+        ),
+        companyName: String(cloudProfile?.companyName || preferred.companyName || namaSyarikat || "SCHOOL ENTERPRISE"),
         role: safeRole,
         email: cleanEmail || undefined,
-        dbKey: preferred.dbKey || `pengekosan_userdb_${fbUser.uid}`,
+        dbKey: String(cloudProfile?.dbKey || preferred.dbKey || `pengekosan_userdb_${fbUser.uid}`),
       };
       await mintEdgeSessionForVerifiedUser(safeUser);
       syncVerifiedUserToLocalStorage(safeUser, safeUser.companyName, safeUser.email);
@@ -453,24 +462,25 @@ export default function LoginScreen({
         fetchNetworkErr = err;
       }
 
-      // Cloudflare Standalone Edge Mode (only when truly running without an Express origin)
-      const shouldUseEdgeLogin =
+      // Cloudflare Standalone Edge Mode (or unreachable origin): authenticate directly against
+      // Firebase Auth + Firestore /users/{uid} — NEVER fall back to browser-local localStorage accounts.
+      const shouldUseCloudAuth =
         (fetchNetworkErr && canUseEdgeFallbackOnNetworkError() && isOriginUnavailableError(fetchNetworkErr)) ||
         (resp !== null && isEdgeStandaloneResponse(resp.status, data));
 
-      if (shouldUseEdgeLogin) {
-        const edgeRes = await edgeLoginManual({
+      if (shouldUseCloudAuth) {
+        const cloudRes = await signInCloudWithUsernameOrEmail({
           username: rawUser,
           email: rawEmail,
           password,
           requestedRole: loginRole,
           lang,
         });
-        resolvedStatus = edgeRes.status;
-        resolvedOk = edgeRes.success;
-        data = edgeRes;
-        if (edgeRes.success && edgeRes.user) {
-          await mintEdgeSessionForVerifiedUser(edgeRes.user);
+        resolvedStatus = cloudRes.status;
+        resolvedOk = cloudRes.success;
+        data = cloudRes;
+        if (cloudRes.success && cloudRes.user) {
+          await mintEdgeSessionForVerifiedUser(cloudRes.user);
         }
       } else if (fetchNetworkErr) {
         throw fetchNetworkErr;
@@ -493,13 +503,24 @@ export default function LoginScreen({
       if (resolvedOk && data.success && data.user) {
         saveServerSessionToken(data.sessionToken, data.csrfToken);
         const verifiedUser = data.user;
+        // Ensure Firebase JS SDK also has a live auto-refreshing session for real-time onSnapshot sync
+        if (data.authProvider === "firebase" && !auth.currentUser) {
+          await signInCloudWithUsernameOrEmail({
+            username: rawUser || verifiedUser.username,
+            email: rawEmail || verifiedUser.email,
+            password,
+            lang,
+          }).catch(() => {});
+        }
         const compName = verifiedUser.companyName || namaSyarikat || (lang === "en" ? "SCHOOL ENTERPRISE" : "PERNIAGAAN BAHARU");
         const userDbKey =
           verifiedUser.dbKey ||
-          `pengekosan_company_db_${String(verifiedUser.username || "user").toLowerCase()}_${String(verifiedUser.id || "usr").slice(0, 8)}`;
+          `pengekosan_userdb_${String(verifiedUser.id || "usr")}`;
 
         syncVerifiedUserToLocalStorage(verifiedUser, compName, rawEmail);
-        syncUserProfileToFirestore(verifiedUser).catch(console.warn);
+        if (auth.currentUser && auth.currentUser.uid === verifiedUser.id) {
+          syncUserProfileToFirestore(verifiedUser).catch(console.warn);
+        }
 
         onLoginSuccess({
           id: verifiedUser.id,
@@ -568,43 +589,35 @@ export default function LoginScreen({
         return;
       }
 
-      // 2. Fallback: Firebase Email/Password Login when email is provided and manual check did not match
-      const firebaseCandidateEmail =
-        rawEmail && rawEmail.includes("@")
-          ? rawEmail
-          : rawUser.includes("@")
-            ? rawUser.toLowerCase()
-            : "";
-
-      if (firebaseCandidateEmail) {
-        try {
-          const userCred = await signInWithEmailAndPassword(auth, firebaseCandidateEmail, password);
-          const fbUser = userCred.user;
+      // 2. Fallback: Firebase Cloud Auth (username OR email) when origin server returned 401/404
+      if (resolvedStatus === 401 || resolvedStatus === 404) {
+        const cloudFallback = await signInCloudWithUsernameOrEmail({
+          username: rawUser,
+          email: rawEmail,
+          password,
+          requestedRole: loginRole,
+          lang,
+        });
+        if (cloudFallback.success && cloudFallback.user && auth.currentUser) {
           await completeFirebaseLoginWithEdgeFallback(
-            fbUser,
-            {
-              id: fbUser.uid,
-              username: fbUser.email?.split("@")[0] || "user",
-              fullName: fbUser.displayName || t.login.fallbackUser,
-              companyName: namaSyarikat || "SCHOOL ENTERPRISE",
-              email: fbUser.email || firebaseCandidateEmail,
-            },
+            auth.currentUser,
+            cloudFallback.user,
             lang === "en"
-              ? "Firebase authentication failed on server."
-              : "Pengesahan Firebase di pelayan gagal."
+              ? "Cloud authentication verification failed."
+              : "Pengesahan akaun Cloud di pelayan gagal."
           );
           return;
-        } catch (fbErr: any) {
-          const fbCode = String(fbErr?.code || "");
-          if (
-            fbCode &&
-            fbCode !== "auth/invalid-credential" &&
-            fbCode !== "auth/wrong-password" &&
-            fbCode !== "auth/user-not-found"
-          ) {
-            setError(formatAuthErrorMessage(fbErr, lang === "en" ? "en" : "ms"));
-            return;
-          }
+        }
+        if (
+          cloudFallback.code &&
+          (cloudFallback.code.includes("operation-not-allowed") ||
+            cloudFallback.code.includes("too-many-requests") ||
+            cloudFallback.code.includes("network-request-failed") ||
+            cloudFallback.code === "DEVELOPER_USE_ALT_D" ||
+            cloudFallback.code === "ROLE_MISMATCH")
+        ) {
+          setError(cloudFallback.error || (lang === "en" ? "Cloud authentication failed." : "Pengesahan Cloud gagal."));
+          return;
         }
       }
 
@@ -674,16 +687,12 @@ export default function LoginScreen({
         (netErr && canUseEdgeFallbackOnNetworkError() && isOriginUnavailableError(netErr)) ||
         (resp !== null && isEdgeStandaloneResponse(resp.status, data))
       ) {
-        const edgeRes = await edgeBootstrapAdmin({
-          password: bootstrapPassword,
-          email: loginEmail.trim().toLowerCase() || undefined,
-          lang,
-        });
-        resolvedOk = edgeRes.success;
-        data = edgeRes;
-        if (edgeRes.success && edgeRes.user) {
-          await mintEdgeSessionForVerifiedUser(edgeRes.user);
-        }
+        setError(
+          lang === "en"
+            ? "Initial admin activation requires the Cloud auth server. Please register a Cloud account or sign in with Google."
+            : "Pengaktifan awal Admin memerlukan pelayan pengesahan Cloud. Sila daftar akaun Cloud baharu atau log masuk menggunakan Google."
+        );
+        return;
       } else if (netErr) {
         throw netErr;
       }
@@ -793,7 +802,7 @@ export default function LoginScreen({
         (netErr && canUseEdgeFallbackOnNetworkError() && isOriginUnavailableError(netErr)) ||
         (resp !== null && isEdgeStandaloneResponse(resp.status, data))
       ) {
-        const edgeRes = await edgeRegisterManual({
+        const cloudRes = await registerCloudWithUsernameOrEmail({
           username,
           fullName,
           companyName: company,
@@ -801,8 +810,8 @@ export default function LoginScreen({
           email,
           lang,
         });
-        resolvedOk = edgeRes.success;
-        data = edgeRes;
+        resolvedOk = cloudRes.success;
+        data = cloudRes;
       } else if (netErr) {
         throw netErr;
       }
@@ -812,32 +821,36 @@ export default function LoginScreen({
       }
 
       const newUser = data.user;
-      const userDbKey = newUser.dbKey || `pengekosan_company_db_${username}_${newUser.id.slice(0, 8)}`;
+      const userDbKey = newUser.dbKey || `pengekosan_userdb_${newUser.id}`;
 
-      // Create isolated business database locally
+      // Cache registered user entry locally only for display convenience (Cloud is single source of truth)
       try {
-        const newDb = createEmptyBusinessDatabase(newUser.companyName, username);
-        localStorage.setItem(userDbKey, JSON.stringify(newDb));
-
-        const updated = [...registeredUsers, {
-          id: newUser.id,
-          username: newUser.username,
-          fullName: newUser.fullName,
-          companyName: newUser.companyName,
-          role: newUser.role,
-          email: newUser.email,
-          password: "[VERIFIED_SERVER_HASH]",
-          dbKey: userDbKey,
-          registeredAt: newUser.createdAt || new Date().toISOString(),
-        }];
+        const updated = [
+          ...registeredUsers.filter(
+            (u) => u.id !== newUser.id && u.username.trim().toLowerCase() !== String(newUser.username || username).trim().toLowerCase()
+          ),
+          {
+            id: newUser.id,
+            username: newUser.username,
+            fullName: newUser.fullName,
+            companyName: newUser.companyName,
+            role: newUser.role,
+            email: newUser.email,
+            password: "[VERIFIED_CLOUD_AUTH]",
+            dbKey: userDbKey,
+            registeredAt: newUser.createdAt || new Date().toISOString(),
+          },
+        ];
         setRegisteredUsers(updated);
         localStorage.setItem("pengekosan_registered_users", JSON.stringify(updated));
       } catch (storageErr) {
         console.warn("[Register] Storage warning:", storageErr);
       }
 
-      // Sync profile to Firestore
-      syncUserProfileToFirestore(newUser).catch(console.warn);
+      // Sync profile to Firestore if caller is authenticated in Firebase (safe non-overwriting upsert)
+      if (auth.currentUser && auth.currentUser.uid === newUser.id) {
+        syncUserProfileToFirestore(newUser).catch(console.warn);
+      }
 
       // Reset form fields
       setRegFullName("");
